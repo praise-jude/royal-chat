@@ -27,7 +27,13 @@
     "plugins": [
       "expo-router",
       "expo-font",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Royal Chat uses your contacts to show which of your friends are already on Royal Chat. Numbers are only used to find matches."
+        }
+      ]
     ],
     "extra": {
       "router": {

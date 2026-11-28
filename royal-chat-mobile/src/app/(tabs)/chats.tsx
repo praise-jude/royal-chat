@@ -90,7 +90,7 @@ export default function Chats() {
         }
         renderItem={({ item: c }) => (
           <Row onPress={() => router.push(`/chat/${c.id}`)}>
-            <Avatar initials={c.other.displayName.slice(0, 2).toUpperCase()} size={48} />
+            <Avatar initials={c.other.displayName.slice(0, 2).toUpperCase()} size={48} online={c.online} />
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
                 <T semi numberOfLines={1} style={{ flexShrink: 1 }}>
