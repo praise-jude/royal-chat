@@ -1,10 +1,13 @@
+import AuthGate from "@/components/AuthGate";
 import Rail from "@/components/Rail";
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
-    <div className="shell">
-      <Rail />
-      <main>{children}</main>
-    </div>
+    <AuthGate>
+      <div className="shell">
+        <Rail />
+        <main>{children}</main>
+      </div>
+    </AuthGate>
   );
 }

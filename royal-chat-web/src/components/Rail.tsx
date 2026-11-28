@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CircleDashed, MessageSquare, Phone, Settings, Sparkles, Users } from "lucide-react";
+import { CircleDashed, LogOut, MessageSquare, Phone, Settings, Sparkles, Users } from "lucide-react";
+import { initials } from "@/lib/api";
+import { useAuth } from "./AuthGate";
 import ThemeToggle from "./ThemeToggle";
 
 const items = [
@@ -16,6 +18,7 @@ const items = [
 // Left rail on desktop; becomes the bottom tab bar on phones (see globals.css).
 export default function Rail() {
   const pathname = usePathname();
+  const { me, logout } = useAuth();
   const current = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
   return (
@@ -48,8 +51,12 @@ export default function Rail() {
           <Settings size={22} strokeWidth={1.8} />
           <span className="rail-label">Settings</span>
         </Link>
-        <div className="avatar rail-avatar" style={{ width: 40, height: 40, fontSize: 14 }} title="Amara Chen">
-          AC
+        <button type="button" className="rail-link" onClick={logout} aria-label="Log out" title="Log out">
+          <LogOut size={22} strokeWidth={1.8} />
+          <span className="rail-label">Log out</span>
+        </button>
+        <div className="avatar rail-avatar" style={{ width: 40, height: 40, fontSize: 14 }} title={me.displayName}>
+          {initials(me.displayName)}
         </div>
       </div>
     </nav>

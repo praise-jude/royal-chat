@@ -2,25 +2,39 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Camera } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
+import { api } from "@/lib/api";
 
-type Step = "welcome" | "phone" | "otp" | "profile";
+type Step = "welcome" | "register" | "login";
 
-// UI only: no SMS or account is created. Any 6 digits "verify".
 export default function Onboarding() {
   const router = useRouter();
   const [step, setStep] = useState<Step>("welcome");
-  const [code, setCode] = useState("+234");
-  const [phone, setPhone] = useState("");
-  const [otp, setOtp] = useState("");
-  const [name, setName] = useState("");
+  const [displayName, setDisplayName] = useState("");
   const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  const back = (to: Step) => (
-    <button type="button" className="btn btn-ghost btn-icon" aria-label="Back" onClick={() => setStep(to)}>
-      <ArrowLeft size={20} />
-    </button>
-  );
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await api(step === "register" ? "/auth/register" : "/auth/login", {
+        body: step === "register" ? { username, displayName, password } : { username, password },
+      });
+      router.replace("/");
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  }
+
+  const go = (s: Step) => {
+    setStep(s);
+    setError("");
+  };
 
   return (
     <main className="onboard">
@@ -31,116 +45,68 @@ export default function Onboarding() {
           </div>
           <h1>Royal Chat</h1>
           <p className="text-muted">Messaging built for the world. Private, fast, and yours.</p>
-          <button type="button" className="btn btn-primary block" onClick={() => setStep("phone")}>
+          <button type="button" className="btn btn-primary block" onClick={() => go("register")}>
             Create an account
           </button>
-          <button type="button" className="btn btn-secondary block" onClick={() => router.push("/")}>
+          <button type="button" className="btn btn-secondary block" onClick={() => go("login")}>
             I already have an account
           </button>
         </div>
       )}
 
-      {step === "phone" && (
-        <form
-          className="onboard-card"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setStep("otp");
-          }}
-        >
-          {back("welcome")}
-          <h2>Enter your number</h2>
-          <p className="text-muted">We&apos;ll send a verification code by SMS.</p>
-          <div style={{ display: "flex", gap: 8 }}>
-            <input
-              className="input"
-              style={{ width: 84 }}
-              aria-label="Country code"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              inputMode="tel"
-            />
-            <input
-              className="input"
-              aria-label="Phone number"
-              placeholder="801 234 5678"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              inputMode="tel"
-              autoFocus
-            />
-          </div>
-          <button type="submit" className="btn btn-primary block" disabled={phone.replace(/\D/g, "").length < 6}>
-            Send code
+      {step !== "welcome" && (
+        <form className="onboard-card" onSubmit={submit}>
+          <button type="button" className="btn btn-ghost btn-icon" aria-label="Back" onClick={() => go("welcome")}>
+            <ArrowLeft size={20} />
           </button>
-        </form>
-      )}
-
-      {step === "otp" && (
-        <form
-          className="onboard-card"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setStep("profile");
-          }}
-        >
-          {back("phone")}
-          <h2>Verify your number</h2>
-          <p className="text-muted">
-            Enter the 6-digit code sent to {code} {phone}.
-          </p>
-          <input
-            className="input otp"
-            aria-label="Verification code"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            placeholder="······"
-            value={otp}
-            onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
-            autoFocus
-          />
-          <p className="text-muted" style={{ fontSize: 13 }}>
-            Resend code (0:42)
-          </p>
-          <button type="submit" className="btn btn-primary block" disabled={otp.length !== 6}>
-            Verify
-          </button>
-        </form>
-      )}
-
-      {step === "profile" && (
-        <form
-          className="onboard-card"
-          onSubmit={(e) => {
-            e.preventDefault();
-            router.push("/");
-          }}
-        >
-          {back("otp")}
-          <h2>Set up your profile</h2>
-          <div className="avatar-upload" aria-hidden>
-            <Camera size={26} />
-          </div>
-          <label className="field">
-            Display name
-            <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Amara Chen" />
-          </label>
+          <h2>{step === "register" ? "Create your account" : "Welcome back"}</h2>
+          {step === "register" && (
+            <label className="field">
+              Display name
+              <input
+                className="input"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="Amara Chen"
+                autoComplete="name"
+                maxLength={60}
+                required
+              />
+            </label>
+          )}
           <label className="field">
             Username
             <input
               className="input"
               value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="@amara.chen"
+              onChange={(e) => setUsername(e.target.value.toLowerCase())}
+              placeholder="amara.chen"
+              autoComplete="username"
+              autoCapitalize="none"
+              maxLength={30}
+              required
             />
           </label>
           <label className="field">
-            Email (optional)
-            <input className="input" type="email" placeholder="name@email.com" />
+            Password
+            <input
+              className="input"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={step === "register" ? "At least 8 characters" : "Your password"}
+              autoComplete={step === "register" ? "new-password" : "current-password"}
+              minLength={step === "register" ? 8 : undefined}
+              required
+            />
           </label>
-          <button type="submit" className="btn btn-primary block" disabled={!name.trim()}>
-            Continue
+          {error && (
+            <p role="alert" style={{ margin: 0, color: "var(--danger)", fontSize: 14 }}>
+              {error}
+            </p>
+          )}
+          <button type="submit" className="btn btn-primary block" disabled={busy}>
+            {busy ? "Please wait…" : step === "register" ? "Create account" : "Log in"}
           </button>
         </form>
       )}
