@@ -1,0 +1,57 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { CircleDashed, MessageSquare, Phone, Settings, Sparkles, Users } from "lucide-react";
+import ThemeToggle from "./ThemeToggle";
+
+const items = [
+  { href: "/", label: "Chats", Icon: MessageSquare },
+  { href: "/calls", label: "Calls", Icon: Phone },
+  { href: "/communities", label: "Communities", Icon: Users },
+  { href: "/updates", label: "Updates", Icon: CircleDashed },
+  { href: "/ai", label: "Royal AI", Icon: Sparkles },
+];
+
+// Left rail on desktop; becomes the bottom tab bar on phones (see globals.css).
+export default function Rail() {
+  const pathname = usePathname();
+  const current = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+
+  return (
+    <nav className="rail" aria-label="Main">
+      <div className="rail-brand" aria-hidden>
+        R
+      </div>
+      {items.map(({ href, label, Icon }) => (
+        <Link
+          key={label}
+          href={href}
+          className="rail-link"
+          aria-label={label}
+          title={label}
+          aria-current={current(href) ? "page" : undefined}
+        >
+          <Icon size={22} strokeWidth={1.8} />
+          <span className="rail-label">{label}</span>
+        </Link>
+      ))}
+      <div className="rail-bottom">
+        <ThemeToggle />
+        <Link
+          href="/settings"
+          className="rail-link"
+          aria-label="Settings"
+          title="Settings"
+          aria-current={current("/settings") ? "page" : undefined}
+        >
+          <Settings size={22} strokeWidth={1.8} />
+          <span className="rail-label">Settings</span>
+        </Link>
+        <div className="avatar rail-avatar" style={{ width: 40, height: 40, fontSize: 14 }} title="Amara Chen">
+          AC
+        </div>
+      </div>
+    </nav>
+  );
+}

@@ -1,0 +1,328 @@
+/* Royal Chat — "midnight glass" theme. Loaded after globals.css; overrides the Modernist tokens. */
+
+:root,
+:root[data-theme="dark"] {
+  --color-bg: #0a0a26;
+  --color-surface: rgba(255, 255, 255, 0.07);
+  --color-text: #f2f3ff;
+  --color-accent: #4a6cff;
+  --color-accent-600: #3a58e6;
+  --color-accent-700: #2f49c4;
+  --color-accent-text: #9fb1ff;
+  --color-divider: rgba(255, 255, 255, 0.1);
+  --grad: linear-gradient(135deg, #4a6cff 0%, #8a4dff 100%);
+  --glass: rgba(255, 255, 255, 0.06);
+  --glass-strong: rgba(255, 255, 255, 0.11);
+  --online: #2ed47a;
+  --danger: #ff3b4e;
+  --radius-md: 14px;
+  --bg-art:
+    radial-gradient(900px 600px at 85% -10%, rgba(110, 70, 255, 0.45), transparent 60%),
+    radial-gradient(700px 500px at -10% 100%, rgba(40, 90, 255, 0.4), transparent 60%);
+}
+
+:root[data-theme="light"] {
+  --color-bg: #eef0ff;
+  --color-surface: rgba(255, 255, 255, 0.85);
+  --color-text: #14153a;
+  --color-accent-text: #3a58e6;
+  --color-divider: rgba(20, 21, 58, 0.1);
+  --glass: rgba(255, 255, 255, 0.7);
+  --glass-strong: rgba(255, 255, 255, 0.95);
+  --bg-art:
+    radial-gradient(900px 600px at 85% -10%, rgba(138, 77, 255, 0.22), transparent 60%),
+    radial-gradient(700px 500px at -10% 100%, rgba(74, 108, 255, 0.2), transparent 60%);
+}
+
+body {
+  background: var(--bg-art), var(--color-bg);
+  background-attachment: fixed;
+}
+h1, h2, h3, h4 {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.text-muted {
+  color: color-mix(in srgb, var(--color-text) 58%, transparent);
+}
+::selection {
+  background: rgba(74, 108, 255, 0.4);
+}
+:focus-visible {
+  outline-color: #8fa5ff;
+}
+
+/* buttons & inputs */
+.btn {
+  border-radius: 14px;
+}
+.btn-primary {
+  background: var(--grad);
+  color: #fff;
+  border-color: transparent;
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--grad);
+  filter: brightness(1.1);
+}
+.btn-primary:active:not(:disabled) {
+  filter: brightness(0.95);
+}
+.btn-secondary {
+  background: var(--glass);
+}
+.btn-ghost:hover,
+.btn-icon:hover {
+  background: var(--glass-strong);
+}
+.btn-icon {
+  border-radius: 12px;
+}
+.input {
+  border-radius: 16px;
+  min-height: 42px;
+  padding: 8px 14px;
+  background: var(--glass);
+  border-color: var(--color-divider);
+  backdrop-filter: blur(12px);
+}
+.input:focus-visible {
+  border-color: #6f86ff;
+  box-shadow: 0 0 0 3px rgba(74, 108, 255, 0.25);
+}
+.seg {
+  border-radius: 12px;
+  background: var(--glass);
+}
+.seg button[aria-pressed="true"] {
+  background: var(--grad);
+  color: #fff;
+}
+
+/* layout: glass panes with thin dividers */
+.rail {
+  border-right: 1px solid var(--color-divider);
+  background: var(--glass);
+  backdrop-filter: blur(16px);
+}
+.rail-brand {
+  background: var(--grad);
+  border-radius: 14px;
+  color: #fff;
+  box-shadow: 0 6px 20px rgba(90, 80, 255, 0.5);
+}
+.rail-link {
+  border-radius: 14px;
+  margin-inline: 8px;
+  width: 46px;
+}
+.rail-link[aria-current="page"] {
+  color: #fff;
+  background: var(--grad);
+  box-shadow: 0 6px 18px rgba(90, 80, 255, 0.45);
+}
+.list-pane,
+.settings-nav,
+.page {
+  border-right: 1px solid var(--color-divider);
+}
+.pane-head,
+.convo-head {
+  border-bottom: 1px solid var(--color-divider);
+}
+.composer {
+  border-top: 1px solid var(--color-divider);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+.search {
+  border-bottom: 0;
+  padding-bottom: var(--space-2);
+}
+.pane-head h2 {
+  font-size: 26px;
+}
+
+/* rows */
+.rows {
+  padding: var(--space-2);
+}
+.row {
+  border-bottom: 0;
+  border-radius: 18px;
+  margin-bottom: 2px;
+}
+.row:hover {
+  background: var(--glass);
+}
+.row[aria-current="true"] {
+  background: var(--glass-strong);
+  box-shadow: none;
+}
+.settings-nav .row {
+  margin-inline: var(--space-2);
+  width: calc(100% - 16px);
+}
+.row-top {
+  font-weight: 600;
+}
+.setting-row {
+  border-bottom: 1px solid var(--color-divider);
+}
+
+/* avatars */
+.avatar {
+  position: relative;
+  background: linear-gradient(135deg, #6a85ff, #9b5cff);
+  color: #fff;
+}
+.avatar.neutral {
+  background: linear-gradient(135deg, #2fb8c9, #3a7bd5);
+  color: #fff;
+}
+.avatar.alt {
+  background: linear-gradient(135deg, #ff7eb3, #ff6a4d);
+  color: #fff;
+}
+.avatar.add {
+  background: transparent;
+  color: var(--color-accent-text);
+  border: 2px dashed #6f86ff;
+}
+.avatar.ring-new {
+  box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 4px #6f86ff;
+}
+.avatar.ring-seen {
+  box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-divider);
+}
+.online-dot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--online);
+  border: 2px solid var(--color-bg);
+}
+.avatar-wrap {
+  position: relative;
+  flex: none;
+  display: grid;
+}
+
+/* badges, status */
+.badge {
+  background: var(--grad);
+  color: #fff;
+  border-radius: 999px;
+}
+.status-online {
+  color: var(--online);
+}
+
+/* conversation */
+.bubble {
+  border-radius: 20px 20px 20px 6px;
+  background: var(--glass-strong);
+  padding: 10px 14px;
+  backdrop-filter: blur(10px);
+}
+.bubble.mine {
+  border-radius: 20px 20px 6px 20px;
+  background: var(--grad);
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(90, 80, 255, 0.3);
+}
+.file-card {
+  border-radius: 18px;
+  background: var(--glass-strong);
+  border-color: var(--color-divider);
+}
+.typing {
+  border-radius: 18px;
+  background: var(--glass-strong);
+}
+.thread {
+  gap: 10px;
+}
+
+/* cards, onboarding */
+.card {
+  border-radius: 22px;
+  background: var(--glass);
+  border-color: var(--color-divider);
+  backdrop-filter: blur(14px);
+}
+.kicker {
+  color: var(--color-accent-text);
+}
+.logo-mark {
+  background: var(--grad);
+  border-radius: 26px;
+  color: #fff;
+  box-shadow: 0 12px 36px rgba(90, 80, 255, 0.55);
+}
+.avatar-upload {
+  border-color: #6f86ff;
+}
+
+@media (max-width: 900px) {
+  .rail {
+    margin: 0;
+    border-right: 0;
+    border-top: 1px solid var(--color-divider);
+    background: color-mix(in srgb, var(--color-bg) 85%, transparent);
+  }
+  .rail-link {
+    margin-inline: 0;
+    width: auto;
+  }
+  .rail-link[aria-current="page"] {
+    background: transparent;
+    box-shadow: none;
+    color: #9fb1ff;
+  }
+  .settings-nav {
+    border-bottom: 1px solid var(--color-divider);
+  }
+}
+
+.search svg {
+  top: 33px !important;
+  left: 30px !important;
+  opacity: 0.6 !important;
+  color: var(--color-text);
+}
+
+@media (max-width: 900px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .shell > main,
+  .chats,
+  .list-pane,
+  .convo {
+    min-width: 0;
+  }
+  .chats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rail {
+    justify-content: space-between;
+    padding-inline: 4px;
+  }
+  .rail-link {
+    min-width: 0;
+    flex: 1;
+    width: auto;
+  }
+  .rail-bottom {
+    display: contents;
+  }
+  .rail-bottom > button.rail-link {
+    display: none; /* theme toggle lives in Settings on phones */
+  }
+  .rail-label {
+    font-size: 9.5px;
+  }
+}

@@ -1,0 +1,29 @@
+# Deploys royal-chat-web to your own server (www.royalmancloud.com) on every push to main.
+# Needs these repository secrets (Settings > Secrets and variables > Actions):
+#   SERVER_HOST      server IP or hostname
+#   SERVER_USER      SSH user (must be allowed to run docker)
+#   SERVER_SSH_KEY   private key for that user
+name: Deploy web
+on:
+  push:
+    branches: [main]
+    paths: ["royal-chat-web/**", ".github/workflows/deploy.yml"]
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check secrets
+        env:
+          HOST: ${{ secrets.SERVER_HOST }}
+        run: test -n "$HOST" || { echo "SERVER_HOST secret is not set yet - skipping deploy."; exit 1; }
+      - name: Copy app to server
+        run: |
+          install -m 600 /dev/null key
+          printf '%s\n' "${{ secrets.SERVER_SSH_KEY }}" > key
+          ssh-keyscan -H "${{ secrets.SERVER_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null || { mkdir -p ~/.ssh; ssh-keyscan -H "${{ secrets.SERVER_HOST }}" >> ~/.ssh/known_hosts; }
+          ssh -i key "${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}" "mkdir -p ~/royal-chat-web"
+          rsync -az --delete -e "ssh -i key" --exclude node_modules --exclude .next --exclude .vercel royal-chat-web/ "${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}:~/royal-chat-web/"
+      - name: Build and restart
+        run: ssh -i key "${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}" "cd ~/royal-chat-web && docker compose up -d --build"

@@ -1,0 +1,7 @@
+www.royalmancloud.com {
+	reverse_proxy web:3000
+}
+
+royalmancloud.com {
+	redir https://www.royalmancloud.com{uri} permanent
+}

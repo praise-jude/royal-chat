@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="_ds/modernist-fb0ade87-764c-4e1d-a416-8407c6f239cf/styles.css">
+  <script src="_ds/modernist-fb0ade87-764c-4e1d-a416-8407c6f239cf/_ds_bundle.js"></script>
+</helmet>
+
+<div style="{{ rootStyle }}">
+
+  <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap;margin-bottom:8px">
+    <div>
+      <h6 style="color:{{ accentText }};margin-bottom:6px">Phase 1 prototype — static screens</h6>
+      <h1 style="margin:0 0 10px;font-size:40px">ROYAL CHAT</h1>
+      <p style="max-width:640px;font-size:14px;opacity:0.75;margin:0">Onboarding, core messaging, calls, communities, updates, settings and the Royal AI assistant — mobile and web, in the Modernist system. Static screens: no live navigation between them, only the theme switch below is interactive.</p>
+    </div>
+    <button class="btn btn-secondary" onClick="{{ toggleTheme }}" style="flex:none;display:flex;align-items:center;gap:8px">
+      <sc-if value="{{ isDark }}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></sc-if>
+      <sc-if value="{{ isLight }}" hint-placeholder-val="{{ true }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></svg></sc-if>
+      {{ themeLabel }}</button>
+  </div>
+
+  <hr class="hr" style="margin:28px 0 40px">
+
+  <h3 style="margin-bottom:4px">01 · Onboarding</h3>
+  <p class="text-muted" style="font-size:13px;margin-bottom:20px">Welcome, phone verification, OTP, profile setup</p>
+  <div style="display:flex;flex-wrap:wrap;gap:28px;margin-bottom:48px">
+
+    <div>
+      <div style="font-size:10.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--color-text);opacity:0.55;margin-bottom:10px">Welcome</div>
+      <x-import component-from-global-scope="IOSDevice" from="./ios-frame.jsx" dark="{{ isDark }}" hint-size="402px,874px">
+        <div style="padding-top:54px;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:space-between;background:var(--color-bg);text-align:center">
+          <div></div>
+          <div style="display:flex;flex-direction:column;align-items:center;gap:18px;padding:0 32px">
+            <div style="width:84px;height:84px;background:var(--color-accent);display:flex;align-items:center;justify-content:center"><span style="font-family:var(--font-heading);font-weight:800;color:#f8f4f4;font-size:36px">R</span></div>
+            <h1 style="font-size:34px;letter-spacing:-0.02em">Royal Chat</h1>
+            <p style="font-size:14px;opacity:0.7;margin:0">Messaging built for the world. Private, fast, and yours.</p>
+          </div>
+          <div style="width:100%;padding:0 28px 36px;display:flex;flex-direction:column;gap:10px">
+            <button class="btn btn-primary" style="width:100%;color:#f8f4f4;height:48px">Create an account</button>
+            <button class="btn btn-ghost" style="width:100%;height:40px;justify-content:center">I already have an account</button>
+          </div>
+        </div>
+      </x-import>
+    </div>
+
+    <div>
+      <div style="font-size:10.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--color-text);opacity:0.55;margin-bottom:10px">Phone number</div>
+      <x-import component-from-global-scope="IOSDevice" from="./ios-frame.jsx" dark="{{ isDark }}" keyboard="{{ true }}" hint-size="402px,874px">
+        <div style="padding-top:54px;height:100%;display:flex;flex-direction:column;background:var(--color-bg)">
+          <div style="padding:10px 16px 24px;display:flex;align-items:center;gap:12px">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+          </div>
+          <div style="padding:0 24px;flex:1">
+            <h2 style="margin-bottom:8px">Enter your number</h2>
+            <p class="text-muted" style="font-size:13px;margin-bottom:24px">We'll send a verification code by SMS.</p>
+            <div class="field" style="display:flex;gap:8px">
+              <div class="input" style="width:72px;flex:none;text-align:center">+234</div>
+              <div class="input" style="flex:1">801 234 5678</div>
+            </div>
+          </div>
+          <div style="padding:0 24px 20px"><button class="btn btn-primary" style="width:100%;color:#f8f4f4;height:48px">Send code</button></div>
+        </div>
+      </x-import>
+    </div>
+
+    <div>
+      <div style="font-size:10.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--color-text);opacity:0.55;margin-bottom:10px">OTP verification</div>
+      <x-import component-from-global-scope="IOSDevice" from="./ios-frame.jsx" dark="{{ isDark }}" keyboard="{{ true }}" hint-size="402px,874px">
+        <div style="padding-top:54px;height:100%;display:flex;flex-direction:column;background:var(--color-bg)">
+          <div style="padding:10px 16px 24px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></div>
+          <div style="padding:0 24px;flex:1">
+            <h2 style="margin-bottom:8px">Verify your number</h2>
+            <p class="text-muted" style="font-size:13px;margin-bottom:28px">Code sent to +234 801 234 5678</p>
+            <div style="display:flex;gap:10px;margin-bottom:20px">
+              <div class="input" style="text-align:center;font-size:20px;font-family:var(--font-heading)">4</div>
+              <div class="input" style="text-align:center;font-size:20px;font-family:var(--font-heading)">8</div>
+              <div class="input" style="text-align:center;font-size:20px;font-family:var(--font-heading);border-color:var(--color-accent)">2</div>
+              <div class="input" style="text-align:center"></div>
+              <div class="input" style="text-align:center"></div>
+              <div class="input" style="text-align:center"></div>
+            </div>
+            <a href="#" style="font-size:13px">Resend code (0:42)</a>
+          </div>
+          <div style="padding:0 24px 20px"><button class="btn btn-primary" style="width:100%;color:#f8f4f4;height:48px">Verify</button></div>
+        </div>
+      </x-import>
+    </div>
+
+    <div>
+      <div style="font-size:10.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--color-text);opacity:0.55;margin-bottom:10px">Profile setup</div>
+      <x-import component-from-global-scope="IOSDevice" from="./ios-frame.jsx" dark="{{ isDark }}" keyboard="{{ true }}" hint-size="402px,874px">
+        <div style="padding-top:54px;height:100%;display:flex;flex-direction:column;background:var(--color-bg)">
+          <div style="padding:10px 16px 20px"><h4 style="margin:0">Set up your profile</h4></div>
+          <div style="flex:1;padding:0 24px">
+            <div style="display:flex;justify-content:center;margin-bottom:28px">
+              <div style="width:96px;height:96px;border-radius:50%;background:var(--color-surface);border:2px dashed var(--color-divider);display:flex;align-items:center;justify-content:center">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>
+              </div>
+            </div>
+            <div class="field" style="margin-bottom:16px"><label>Display name</label><div class="input">Amara Chen</div></div>
+            <div class="field" style="margin-bottom:16px"><label>Username</label><div class="input">@amara.chen</div></div>
+            <div class="field"><label>Email (optional)</label><div class="input" style="opacity:0.5">name@email.com</div></div>
+          </div>
+          <div style="padding:0 24px 20px"><button class="btn btn-primary" style="width:100%;color:#f8f4f4;height:48px">Continue</button></div>
+        </div>
+      </x-import>
+    </div>
+
+  </div>
+
+  <h3 style="margin-bottom:4px">02 · Core messaging</h3>
+  <p class="text-muted" style="font-size:13px;margin-bottom:20px">Chats, conversation, new chat / contacts</p>
+  <div style="display:flex;flex-wrap:wrap;gap:28px;margin-bottom:48px">
+
+    <div>
+      <div style="font-size:10.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--color-text);opacity:0.55;margin-bottom:10px">Chats</div>
+      <x-import component-from-global-scope="IOSDevice" from="./ios-frame.jsx" dark="{{ isDark }}" hint-size="402px,874px">
+        <div style="padding-top:54px;height:100%;display:flex;flex-direction:column;background:var(--color-bg)">
+          <div style="padding:8px 16px 14px;display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid var(--color-divider)">
+            <h3 style="margin:0">Chats</h3>
+            <div style="display:flex;gap:16px;align-items:center;color:var(--color-text)">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+              <span style="color:var(--color-accent)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.6 4.8L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.2L12 3z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z"/></svg></span>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+            </div>
+          </div>
+          <div style="flex:1;overflow:auto">
+            <div style="display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--color-divider)">
+              <div style="width:46px;height:46px;border-radius:50%;background:var(--color-accent-200);color:var(--color-accent-800);display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800">AC</div>
+              <div style="flex:1;min-width:0">
+                <div style="display:flex;justify-content:space-between"><strong style="font-size:15px">Amara Chen</strong><span style="font-size:11px" class="text-muted">9:42</span></div>
+                <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:13px;opacity:0.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Sent the files, check when free</span><span style="background:var(--color-accent);color:#f8f4f4;font-size:10px;font-weight:800;border-radius:50%;width:18px;height:18px;display:flex;align-items:center;justify-content:center;flex:none">2</span></div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--color-divider)">
+              <div style="width:46px;height:46px;border-radius:50%;background:var(--color-neutral-300);color:var(--color-neutral-800);display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800">TA</div>
+              <div style="flex:1;min-width:0">
+                <div style="display:flex;justify-content:space-between"><strong style="font-size:15px">Tunde Alabi</strong><span style="font-size:11px" class="text-muted">9:10</span></div>
+                <div style="font-size:13px;opacity:0.7;display:flex;align-items:center;gap:4px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0014 0M12 17v4M8 21h8"/></svg> Voice note · 0:42</div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--color-divider)">
+              <div style="width:46px;height:46px;border-radius:50%;background:var(--color-accent-2-200);color:var(--color-accent-2-800);display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800">DT</div>
+              <div style="flex:1;min-width:0">
+                <div style="display:flex;justify-content:space-between"><strong style="font-size:15px">Design Team</strong><span style="font-size:11px" class="text-muted">Yesterday</span></div>
+                <div style="font-size:13px;opacity:0.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Grace: Updated the deck, take a look</div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--color-divider)">
+              <div style="width:46px;height:46px;border-radius:50%;background:var(--color-neutral-200);color:var(--color-neutral-800);display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800">PN</div>
+              <div style="flex:1;min-width:0">
+                <div style="display:flex;justify-content:space-between"><strong style="font-size:15px">Priya Nair</strong><span style="font-size:11px" class="text-muted">Tue</span></div>
+                <div style="font-size:13px;opacity:0.6">Call ended · 12:04</div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:12px;padding:12px 16px">
+              <div style="width:46px;height:46px;border-radius:50%;background:var(--color-accent-100);color:var(--color-accent-700);display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800">LM</div>
+              <div style="flex:1;min-width:0">
+                <div style="display:flex;justify-content:space-between"><strong style="font-size:15px">Lucas Mensah</strong><span style="font-size:11px" class="text-muted">Mon</span></div>
+                <div style="font-size:13px;opacity:0.7;display:flex;align-items:center;gap:4px">See you at 6 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12l5 5L18 6"/><path d="M8 12l5 5L24 6"/></svg></div>
+              </div>
+            </div>
+          </div>
+          <div style="display:flex;border-top:2px solid var(--color-divider);background:var(--color-bg);flex:none">
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-accent);font-weight:700"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 01-8.9 8.4 9 9 0 01-3.3-.6L3 21l1.7-5a8.3 8.3 0 01-.7-3.4A8.4 8.4 0 0112 3.5a8.5 8.5 0 019 8z"/></svg>Chats</div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-text);opacity:0.45"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3A19.5 19.5 0 015.1 13 19.8 19.8 0 012 4.2 2 2 0 014 2h3a2 2 0 012 1.7c.1 1.1.4 2.2.7 3.2a2 2 0 01-.5 2.1L8 10.3a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.5c1 .4 2.1.6 3.2.7a2 2 0 011.7 2z"/></svg>Calls</div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-text);opacity:0.45"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H7a4 4 0 00-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8"/></svg>Communities</div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-text);opacity:0.45"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg>Updates</div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-text);opacity:0.45"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1-1.6 1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.6-1 1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3h.1a1.7 1.7 0 001-1.6V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9v.1a1.7 1.7 0 001.6 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.6 1z"/></svg>Settings</div>
+          </div>
+        </div>
+      </x-import>
+    </div>
+
+    <div>
+      <div style="font-size:10.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--color-text);opacity:0.55;margin-bottom:10px">Chat conversation</div>
+      <x-import component-from-global-scope="IOSDevice" from="./ios-frame.jsx" dark="{{ isDark }}" keyboard="{{ true }}" hint-size="402px,874px">
+        <div style="padding-top:54px;height:100%;display:flex;flex-direction:column;background:var(--color-bg)">
+          <div style="padding:10px 16px;display:flex;align-items:center;gap:10px;border-bottom:2px solid var(--color-divider)">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+            <div style="width:34px;height:34px;border-radius:50%;background:var(--color-accent-200);color:var(--color-accent-800);display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800;font-size:12px">AC</div>
+            <div style="flex:1"><div style="font-weight:800;font-family:var(--font-heading);font-size:15px">Amara Chen</div><div style="font-size:11px;color:{{ accentText }}">online</div></div>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3A19.5 19.5 0 015.1 13 19.8 19.8 0 012 4.2 2 2 0 014 2h3a2 2 0 012 1.7c.1 1.1.4 2.2.7 3.2a2 2 0 01-.5 2.1L8 10.3a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.5c1 .4 2.1.6 3.2.7a2 2 0 011.7 2z"/></svg>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M22 8l-6 4 6 4V8z"/></svg>
+          </div>
+          <div style="flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px">
+            <div style="align-self:flex-start;max-width:78%;background:var(--color-surface);padding:9px 12px;font-size:14px">Hey! Did you get a chance to look at the proposal?</div>
+            <div style="align-self:flex-end;max-width:78%;background:var(--color-accent);color:#f8f4f4;padding:9px 12px;font-size:14px">Yes, reviewing now. Looks solid.</div>
+            <div style="align-self:flex-start;max-width:78%;background:var(--color-surface);padding:9px 12px;font-size:14px">Great, sent the updated files too.</div>
+            <div style="align-self:flex-start;max-width:78%;background:var(--color-surface);padding:10px 12px;display:flex;align-items:center;gap:10px">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6"/></svg>
+              <div><div style="font-size:12.5px;font-weight:700">Q4_Proposal.pdf</div><div style="font-size:11px;opacity:0.6">2.4 MB</div></div>
+            </div>
+            <div style="align-self:flex-end;max-width:78%;background:var(--color-accent);color:#f8f4f4;padding:9px 12px;font-size:14px;display:flex;align-items:center;gap:6px">Perfect, thank you! <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#f8f4f4" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12l5 5L18 6"/><path d="M8 12l5 5L24 6"/></svg></div>
+            <div style="align-self:flex-start;background:var(--color-surface);padding:10px 14px;display:flex;gap:4px"><span style="width:6px;height:6px;border-radius:50%;background:var(--color-text);opacity:0.4"></span><span style="width:6px;height:6px;border-radius:50%;background:var(--color-text);opacity:0.4"></span><span style="width:6px;height:6px;border-radius:50%;background:var(--color-text);opacity:0.4"></span></div>
+          </div>
+          <div style="padding:10px 12px;display:flex;align-items:center;gap:10px;border-top:2px solid var(--color-divider)">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5L12 20.5a5 5 0 01-7-7l9-9a3.3 3.3 0 014.7 4.7l-9 9a1.7 1.7 0 01-2.4-2.4l8.5-8.5"/></svg>
+            <div class="input" style="flex:1">Message</div>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0014 0M12 17v4M8 21h8"/></svg>
+          </div>
+        </div>
+      </x-import>
+    </div>
+
+    <div>
+      <div style="font-size:10.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--color-text);opacity:0.55;margin-bottom:10px">New chat / contacts</div>
+      <x-import component-from-global-scope="IOSDevice" from="./ios-frame.jsx" dark="{{ isDark }}" keyboard="{{ true }}" hint-size="402px,874px">
+        <div style="padding-top:54px;height:100%;display:flex;flex-direction:column;background:var(--color-bg)">
+          <div style="padding:10px 16px;display:flex;align-items:center;gap:10px;border-bottom:2px solid var(--color-divider)">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+            <h4 style="margin:0">New chat</h4>
+          </div>
+          <div style="padding:12px 16px"><div class="input">Search contacts</div></div>
+          <div style="padding:0 16px 8px;display:flex;flex-direction:column;gap:2px">
+            <div style="display:flex;align-items:center;gap:10px;padding:8px 0;color:{{ accentText }}"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H7a4 4 0 00-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8"/></svg><span style="font-weight:700;font-size:14px">New group</span></div>
+            <div style="display:flex;align-items:center;gap:10px;padding:8px 0;color:{{ accentText }}"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.6 4.8L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.2L12 3z"/></svg><span style="font-weight:700;font-size:14px">New community</span></div>
+          </div>
+          <div style="flex:1;overflow:auto">
+            <div style="padding:6px 16px 4px;font-size:11px;font-weight:700;color:{{ accentText }}">A</div>
+            <div style="display:flex;align-items:center;gap:12px;padding:10px 16px;font-size:14px;border-bottom:1px solid var(--color-divider)"><div style="width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800;font-size:12px;flex:none;background:var(--color-accent-200);color:var(--color-accent-800)">AC</div>Amara Chen</div>
+            <div style="padding:6px 16px 4px;font-size:11px;font-weight:700;color:{{ accentText }}">D</div>
+            <div style="display:flex;align-items:center;gap:12px;padding:10px 16px;font-size:14px;border-bottom:1px solid var(--color-divider)"><div style="width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800;font-size:12px;flex:none;background:var(--color-neutral-300);color:var(--color-neutral-800)">DO</div>Daniel Osei</div>
+            <div style="padding:6px 16px 4px;font-size:11px;font-weight:700;color:{{ accentText }}">F</div>
+            <div style="display:flex;align-items:center;gap:12px;padding:10px 16px;font-size:14px;border-bottom:1px solid var(--color-divider)"><div style="width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800;font-size:12px;flex:none;background:var(--color-accent-100);color:var(--color-accent-700)">FB</div>Fatima Bello</div>
+            <div style="padding:6px 16px 4px;font-size:11px;font-weight:700;color:{{ accentText }}">G</div>
+            <div style="display:flex;align-items:center;gap:12px;padding:10px 16px;font-size:14px;border-bottom:1px solid var(--color-divider)"><div style="width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800;font-size:12px;flex:none;background:var(--color-accent-2-200);color:var(--color-accent-2-800)">GN</div>Grace Nwosu</div>
+            <div style="padding:6px 16px 4px;font-size:11px;font-weight:700;color:{{ accentText }}">L</div>
+            <div style="display:flex;align-items:center;gap:12px;padding:10px 16px;font-size:14px;border-bottom:1px solid var(--color-divider)"><div style="width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800;font-size:12px;flex:none;background:var(--color-neutral-200);color:var(--color-neutral-800)">LM</div>Lucas Mensah</div>
+            <div style="padding:6px 16px 4px;font-size:11px;font-weight:700;color:{{ accentText }}">P</div>
+            <div style="display:flex;align-items:center;gap:12px;padding:10px 16px;font-size:14px;border-bottom:1px solid var(--color-divider)"><div style="width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800;font-size:12px;flex:none;background:var(--color-neutral-300);color:var(--color-neutral-800)">PN</div>Priya Nair</div>
+          </div>
+        </div>
+      </x-import>
+    </div>
+
+  </div>
+
+  <h3 style="margin-bottom:4px">03 · Calls, communities & updates</h3>
+  <p class="text-muted" style="font-size:13px;margin-bottom:20px">Call history, community directory, status rings and channels</p>
+  <div style="display:flex;flex-wrap:wrap;gap:28px;margin-bottom:48px">
+
+    <div>
+      <div style="font-size:10.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--color-text);opacity:0.55;margin-bottom:10px">Calls</div>
+      <x-import component-from-global-scope="IOSDevice" from="./ios-frame.jsx" dark="{{ isDark }}" hint-size="402px,874px">
+        <div style="padding-top:54px;height:100%;display:flex;flex-direction:column;background:var(--color-bg)">
+          <div style="padding:8px 16px 14px;display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid var(--color-divider)">
+            <h3 style="margin:0">Calls</h3>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+          </div>
+          <div style="flex:1;overflow:auto">
+            <div style="display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--color-divider)"><div style="width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800;font-size:12px;flex:none;background:var(--color-neutral-300);color:var(--color-neutral-800)">TA</div><div style="flex:1"><div style="font-weight:700;font-size:14.5px">Tunde Alabi</div><div style="font-size:12px;color:var(--color-accent-700)">Missed · Today, 2:14 PM</div></div><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3A19.5 19.5 0 015.1 13 19.8 19.8 0 012 4.2 2 2 0 014 2h3a2 2 0 012 1.7c.1 1.1.4 2.2.7 3.2a2 2 0 01-.5 2.1L8 10.3a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.5c1 .4 2.1.6 3.2.7a2 2 0 011.7 2z"/></svg></div>
+            <div style="display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--color-divider)"><div style="width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800;font-size:12px;flex:none;background:var(--color-neutral-200);color:var(--color-neutral-800)">PN</div><div style="flex:1"><div style="font-weight:700;font-size:14.5px">Priya Nair</div><div style="font-size:12px;opacity:0.65">Outgoing video · Yesterday</div></div><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M22 8l-6 4 6 4V8z"/></svg></div>
+            <div style="display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--color-divider)"><div style="width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800;font-size:12px;flex:none;background:var(--color-accent-2-200);color:var(--color-accent-2-800)">DT</div><div style="flex:1"><div style="font-weight:700;font-size:14.5px">Design Team</div><div style="font-size:12px;opacity:0.65">Incoming group call · Yesterday</div></div><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3A19.5 19.5 0 015.1 13 19.8 19.8 0 012 4.2 2 2 0 014 2h3a2 2 0 012 1.7c.1 1.1.4 2.2.7 3.2a2 2 0 01-.5 2.1L8 10.3a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.5c1 .4 2.1.6 3.2.7a2 2 0 011.7 2z"/></svg></div>
+            <div style="display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--color-divider)"><div style="width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800;font-size:12px;flex:none;background:var(--color-accent-100);color:var(--color-accent-700)">LM</div><div style="flex:1"><div style="font-weight:700;font-size:14.5px">Lucas Mensah</div><div style="font-size:12px;opacity:0.65">Outgoing · Monday</div></div><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3A19.5 19.5 0 015.1 13 19.8 19.8 0 012 4.2 2 2 0 014 2h3a2 2 0 012 1.7c.1 1.1.4 2.2.7 3.2a2 2 0 01-.5 2.1L8 10.3a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.5c1 .4 2.1.6 3.2.7a2 2 0 011.7 2z"/></svg></div>
+          </div>
+          <div style="display:flex;border-top:2px solid var(--color-divider);background:var(--color-bg);flex:none">
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-text);opacity:0.45"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 01-8.9 8.4 9 9 0 01-3.3-.6L3 21l1.7-5a8.3 8.3 0 01-.7-3.4A8.4 8.4 0 0112 3.5a8.5 8.5 0 019 8z"/></svg>Chats</div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-accent);font-weight:700"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3A19.5 19.5 0 015.1 13 19.8 19.8 0 012 4.2 2 2 0 014 2h3a2 2 0 012 1.7c.1 1.1.4 2.2.7 3.2a2 2 0 01-.5 2.1L8 10.3a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.5c1 .4 2.1.6 3.2.7a2 2 0 011.7 2z"/></svg>Calls</div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-text);opacity:0.45"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H7a4 4 0 00-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8"/></svg>Communities</div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-text);opacity:0.45"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg>Updates</div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-text);opacity:0.45"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1-1.6 1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.6-1 1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3h.1a1.7 1.7 0 001-1.6V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9v.1a1.7 1.7 0 001.6 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.6 1z"/></svg>Settings</div>
+          </div>
+        </div>
+      </x-import>
+    </div>
+
+    <div>
+      <div style="font-size:10.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--color-text);opacity:0.55;margin-bottom:10px">Communities</div>
+      <x-import component-from-global-scope="IOSDevice" from="./ios-frame.jsx" dark="{{ isDark }}" hint-size="402px,874px">
+        <div style="padding-top:54px;height:100%;display:flex;flex-direction:column;background:var(--color-bg)">
+          <div style="padding:8px 16px 14px;display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid var(--color-divider)">
+            <h3 style="margin:0">Communities</h3>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+          </div>
+          <div style="flex:1;overflow:auto;padding:12px 16px;display:flex;flex-direction:column;gap:12px">
+            <div class="card elev-sm"><div class="card-kicker">128 members</div><div class="card-title">Royal Chat Product Team</div><div class="card-meta">3 new announcements</div></div>
+            <div class="card elev-sm"><div class="card-kicker">2,340 members</div><div class="card-title">Lagos Founders Circle</div><div class="card-meta">Grace posted a poll · 2h</div></div>
+            <div class="card elev-sm"><div class="card-kicker">18,900 followers · Channel</div><div class="card-title">Global Remote Workers</div><div class="card-meta">New broadcast · Yesterday</div></div>
+          </div>
+          <div style="display:flex;border-top:2px solid var(--color-divider);background:var(--color-bg);flex:none">
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-text);opacity:0.45"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 01-8.9 8.4 9 9 0 01-3.3-.6L3 21l1.7-5a8.3 8.3 0 01-.7-3.4A8.4 8.4 0 0112 3.5a8.5 8.5 0 019 8z"/></svg>Chats</div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-text);opacity:0.45"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3A19.5 19.5 0 015.1 13 19.8 19.8 0 012 4.2 2 2 0 014 2h3a2 2 0 012 1.7c.1 1.1.4 2.2.7 3.2a2 2 0 01-.5 2.1L8 10.3a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.5c1 .4 2.1.6 3.2.7a2 2 0 011.7 2z"/></svg>Calls</div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-accent);font-weight:700"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H7a4 4 0 00-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8"/></svg>Communities</div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-text);opacity:0.45"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg>Updates</div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-text);opacity:0.45"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1-1.6 1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.6-1 1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3h.1a1.7 1.7 0 001-1.6V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9v.1a1.7 1.7 0 001.6 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.6 1z"/></svg>Settings</div>
+          </div>
+        </div>
+      </x-import>
+    </div>
+
+    <div>
+      <div style="font-size:10.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--color-text);opacity:0.55;margin-bottom:10px">Updates / status</div>
+      <x-import component-from-global-scope="IOSDevice" from="./ios-frame.jsx" dark="{{ isDark }}" hint-size="402px,874px">
+        <div style="padding-top:54px;height:100%;display:flex;flex-direction:column;background:var(--color-bg)">
+          <div style="padding:8px 16px 14px;border-bottom:2px solid var(--color-divider)"><h3 style="margin:0">Updates</h3></div>
+          <div style="flex:1;overflow:auto">
+            <h6 style="padding:14px 16px 8px;margin:0;color:var(--color-text);opacity:0.55">Status</h6>
+            <div style="display:flex;gap:16px;padding:0 16px 16px;overflow:auto">
+              <div style="display:flex;flex-direction:column;align-items:center;gap:6px;flex:none">
+                <div style="width:56px;height:56px;border-radius:50%;border:2px dashed var(--color-divider);display:flex;align-items:center;justify-content:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></div>
+                <span style="font-size:10.5px">My status</span>
+              </div>
+              <div style="display:flex;flex-direction:column;align-items:center;gap:6px;flex:none">
+                <div style="width:56px;height:56px;border-radius:50%;border:2.5px solid var(--color-accent);padding:2px"><div style="width:100%;height:100%;border-radius:50%;background:var(--color-accent-200);color:var(--color-accent-800);display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800">FB</div></div>
+                <span style="font-size:10.5px">Fatima</span>
+              </div>
+              <div style="display:flex;flex-direction:column;align-items:center;gap:6px;flex:none">
+                <div style="width:56px;height:56px;border-radius:50%;border:2.5px solid var(--color-accent);padding:2px"><div style="width:100%;height:100%;border-radius:50%;background:var(--color-neutral-300);color:var(--color-neutral-800);display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800">KW</div></div>
+                <span style="font-size:10.5px">Kenji</span>
+              </div>
+              <div style="display:flex;flex-direction:column;align-items:center;gap:6px;flex:none">
+                <div style="width:56px;height:56px;border-radius:50%;border:2.5px solid var(--color-divider);padding:2px"><div style="width:100%;height:100%;border-radius:50%;background:var(--color-accent-2-200);color:var(--color-accent-2-800);display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800">NW</div></div>
+                <span style="font-size:10.5px">Noah</span>
+              </div>
+            </div>
+            <div class="hr" style="margin:0 16px"></div>
+            <h6 style="padding:14px 16px 8px;margin:0;color:var(--color-text);opacity:0.55">Channels</h6>
+            <div style="display:flex;align-items:center;gap:12px;padding:10px 16px;font-size:14px;border-bottom:1px solid var(--color-divider)"><div style="width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800;font-size:12px;flex:none;background:var(--color-accent);color:#f8f4f4">RC</div><div style="flex:1"><div style="font-weight:700;font-size:14px">Royal Chat Official</div><div style="font-size:12px;opacity:0.6">New features in this release · 3h</div></div></div>
+            <div style="display:flex;align-items:center;gap:12px;padding:10px 16px;font-size:14px;border-bottom:1px solid var(--color-divider)"><div style="width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800;font-size:12px;flex:none;background:var(--color-neutral-300);color:var(--color-neutral-800)">LF</div><div style="flex:1"><div style="font-weight:700;font-size:14px">Lagos Founders Circle</div><div style="font-size:12px;opacity:0.6">Demo day photos · Yesterday</div></div></div>
+          </div>
+          <div style="display:flex;border-top:2px solid var(--color-divider);background:var(--color-bg);flex:none">
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-text);opacity:0.45"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 01-8.9 8.4 9 9 0 01-3.3-.6L3 21l1.7-5a8.3 8.3 0 01-.7-3.4A8.4 8.4 0 0112 3.5a8.5 8.5 0 019 8z"/></svg>Chats</div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-text);opacity:0.45"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3A19.5 19.5 0 015.1 13 19.8 19.8 0 012 4.2 2 2 0 014 2h3a2 2 0 012 1.7c.1 1.1.4 2.2.7 3.2a2 2 0 01-.5 2.1L8 10.3a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.5c1 .4 2.1.6 3.2.7a2 2 0 011.7 2z"/></svg>Calls</div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-text);opacity:0.45"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H7a4 4 0 00-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8"/></svg>Communities</div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-accent);font-weight:700"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg>Updates</div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-text);opacity:0.45"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1-1.6 1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.6-1 1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3h.1a1.7 1.7 0 001-1.6V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9v.1a1.7 1.7 0 001.6 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.6 1z"/></svg>Settings</div>
+          </div>
+        </div>
+      </x-import>
+    </div>
+
+  </div>
+
+  <h3 style="margin-bottom:4px">04 · Settings & Royal AI</h3>
+  <p class="text-muted" style="font-size:13px;margin-bottom:20px">Account settings and the AI assistant</p>
+  <div style="display:flex;flex-wrap:wrap;gap:28px;margin-bottom:48px">
+
+    <div>
+      <div style="font-size:10.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--color-text);opacity:0.55;margin-bottom:10px">Settings</div>
+      <x-import component-from-global-scope="IOSDevice" from="./ios-frame.jsx" dark="{{ isDark }}" hint-size="402px,874px">
+        <div style="padding-top:54px;height:100%;display:flex;flex-direction:column;background:var(--color-bg)">
+          <div style="padding:8px 16px 14px;border-bottom:2px solid var(--color-divider)"><h3 style="margin:0">Settings</h3></div>
+          <div style="flex:1;overflow:auto">
+            <div style="display:flex;align-items:center;gap:14px;padding:16px">
+              <div style="width:56px;height:56px;border-radius:50%;background:var(--color-accent-200);color:var(--color-accent-800);display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800;font-size:18px">AC</div>
+              <div style="flex:1"><div style="font-weight:800;font-family:var(--font-heading);font-size:16px">Amara Chen</div><div style="font-size:12.5px;opacity:0.6">@amara.chen · Available for chat</div></div>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+            </div>
+            <div class="hr" style="margin:0"></div>
+            <div style="display:flex;align-items:center;gap:12px;padding:13px 16px;font-size:14px;border-bottom:1px solid var(--color-divider)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5z"/></svg>Privacy & security<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left:auto;opacity:0.4"><path d="M9 18l6-6-6-6"/></svg></div>
+            <div style="display:flex;align-items:center;gap:12px;padding:13px 16px;font-size:14px;border-bottom:1px solid var(--color-divider)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 01-8.9 8.4 9 9 0 01-3.3-.6L3 21l1.7-5a8.3 8.3 0 01-.7-3.4A8.4 8.4 0 0112 3.5a8.5 8.5 0 019 8z"/></svg>Chats & theme<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left:auto;opacity:0.4"><path d="M9 18l6-6-6-6"/></svg></div>
+            <div style="display:flex;align-items:center;gap:12px;padding:13px 16px;font-size:14px;border-bottom:1px solid var(--color-divider)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10a6 6 0 1112 0c0 5 2 6 2 6H4s2-1 2-6z"/><path d="M10 21a2 2 0 004 0"/></svg>Notifications<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left:auto;opacity:0.4"><path d="M9 18l6-6-6-6"/></svg></div>
+            <div style="display:flex;align-items:center;gap:12px;padding:13px 16px;font-size:14px;border-bottom:1px solid var(--color-divider)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.6 4.8L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.2L12 3z"/></svg>Royal AI<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left:auto;opacity:0.4"><path d="M9 18l6-6-6-6"/></svg></div>
+            <div style="display:flex;align-items:center;gap:12px;padding:13px 16px;font-size:14px;border-bottom:1px solid var(--color-divider)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 3v4M8 3v4M2 11h20"/></svg>Royal Business<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left:auto;opacity:0.4"><path d="M9 18l6-6-6-6"/></svg></div>
+            <div style="display:flex;align-items:center;gap:12px;padding:13px 16px;font-size:14px;border-bottom:1px solid var(--color-divider)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>Royal Pay<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left:auto;opacity:0.4"><path d="M9 18l6-6-6-6"/></svg></div>
+            <div class="hr" style="margin:8px 0"></div>
+            <div style="display:flex;align-items:center;gap:12px;padding:13px 16px;font-size:14px;border-bottom:1px solid var(--color-divider);color:{{ accentText }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/></svg>Log out</div>
+          </div>
+          <div style="display:flex;border-top:2px solid var(--color-divider);background:var(--color-bg);flex:none">
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-text);opacity:0.45"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 01-8.9 8.4 9 9 0 01-3.3-.6L3 21l1.7-5a8.3 8.3 0 01-.7-3.4A8.4 8.4 0 0112 3.5a8.5 8.5 0 019 8z"/></svg>Chats</div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-text);opacity:0.45"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3A19.5 19.5 0 015.1 13 19.8 19.8 0 012 4.2 2 2 0 014 2h3a2 2 0 012 1.7c.1 1.1.4 2.2.7 3.2a2 2 0 01-.5 2.1L8 10.3a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.5c1 .4 2.1.6 3.2.7a2 2 0 011.7 2z"/></svg>Calls</div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-text);opacity:0.45"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H7a4 4 0 00-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8"/></svg>Communities</div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-text);opacity:0.45"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg>Updates</div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 10px;font-size:9.5px;color:var(--color-accent);font-weight:700"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1-1.6 1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.6-1 1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3h.1a1.7 1.7 0 001-1.6V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9v.1a1.7 1.7 0 001.6 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.6 1z"/></svg>Settings</div>
+          </div>
+        </div>
+      </x-import>
+    </div>
+
+    <div>
+      <div style="font-size:10.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--color-text);opacity:0.55;margin-bottom:10px">Royal AI assistant</div>
+      <x-import component-from-global-scope="IOSDevice" from="./ios-frame.jsx" dark="{{ isDark }}" keyboard="{{ true }}" hint-size="402px,874px">
+        <div style="padding-top:54px;height:100%;display:flex;flex-direction:column;background:var(--color-bg)">
+          <div style="padding:10px 16px;display:flex;align-items:center;gap:10px;border-bottom:2px solid var(--color-divider)">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+            <div style="width:32px;height:32px;background:var(--color-accent);display:flex;align-items:center;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="#f8f4f4" stroke="none"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8L12 2z"/></svg></div>
+            <div><div style="font-weight:800;font-family:var(--font-heading);font-size:15px">Royal AI</div><div style="font-size:11px;opacity:0.6">Private to you</div></div>
+          </div>
+          <div style="flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px">
+            <div style="align-self:flex-end;max-width:80%;background:var(--color-accent);color:#f8f4f4;padding:9px 12px;font-size:14px">Summarize my unread messages</div>
+            <div style="align-self:flex-start;max-width:85%;background:var(--color-surface);padding:12px 14px;font-size:13.5px;line-height:1.5">
+              <strong style="display:block;margin-bottom:6px;font-family:var(--font-heading)">3 conversations need a reply</strong>
+              · Amara Chen sent Q4 proposal files, waiting on your review<br>
+              · Tunde Alabi left a voice note about tomorrow's meeting<br>
+              · Design Team shared the updated deck
+            </div>
+            <div style="align-self:flex-end;max-width:80%;background:var(--color-accent);color:#f8f4f4;padding:9px 12px;font-size:14px">Translate Amara's last message to French</div>
+            <div style="align-self:flex-start;max-width:85%;background:var(--color-surface);padding:10px 12px;font-size:13.5px">"Super, merci de l'avoir envoyé rapidement."<div style="font-size:11px;opacity:0.55;margin-top:4px">Original: English · Tap to view</div></div>
+          </div>
+          <div style="padding:10px 12px;display:flex;align-items:center;gap:10px;border-top:2px solid var(--color-divider)">
+            <div class="input" style="flex:1">Ask Royal AI anything</div>
+            <div style="width:34px;height:34px;background:var(--color-accent);display:flex;align-items:center;justify-content:center;flex:none"><svg width="16" height="16" viewBox="0 0 24 24" fill="#f8f4f4" stroke="none"><path d="M3 11l18-8-8 18-2-8-8-2z"/></svg></div>
+          </div>
+        </div>
+      </x-import>
+    </div>
+
+  </div>
+
+  <h3 style="margin-bottom:4px">05 · Web</h3>
+  <p class="text-muted" style="font-size:13px;margin-bottom:20px">Desktop layout: persistent rail, list + conversation panes</p>
+  <div style="display:flex;flex-wrap:wrap;gap:28px">
+
+    <div>
+      <div style="font-size:10.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--color-text);opacity:0.55;margin-bottom:10px">Web — Chats</div>
+      <x-import component-from-global-scope="ChromeWindow" from="./browser-window.jsx" url="chat.royalchat.app" hint-size="1180px,740px" width="{{ 1180 }}" height="{{ 740 }}">
+        <div style="height:100%;display:flex;background:var(--color-bg);color:var(--color-text);font-family:var(--font-body)">
+          <div style="width:72px;flex:none;border-right:2px solid var(--color-divider);display:flex;flex-direction:column;align-items:center;gap:22px;padding:20px 0">
+            <div style="width:34px;height:34px;background:var(--color-accent);display:flex;align-items:center;justify-content:center"><span style="color:#f8f4f4;font-family:var(--font-heading);font-weight:800">R</span></div>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 01-8.9 8.4 9 9 0 01-3.3-.6L3 21l1.7-5a8.3 8.3 0 01-.7-3.4A8.4 8.4 0 0112 3.5a8.5 8.5 0 019 8z"/></svg>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.5"><path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3A19.5 19.5 0 015.1 13 19.8 19.8 0 012 4.2 2 2 0 014 2h3a2 2 0 012 1.7c.1 1.1.4 2.2.7 3.2a2 2 0 01-.5 2.1L8 10.3a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.5c1 .4 2.1.6 3.2.7a2 2 0 011.7 2z"/></svg>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.5"><path d="M17 21v-2a4 4 0 00-4-4H7a4 4 0 00-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8"/></svg>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="opacity:0.5"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg>
+            <div style="flex:1"></div>
+            <div style="width:34px;height:34px;border-radius:50%;background:var(--color-accent-200);color:var(--color-accent-800);display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800;font-size:12px">AC</div>
+          </div>
+          <div style="width:320px;flex:none;border-right:2px solid var(--color-divider);display:flex;flex-direction:column">
+            <div style="padding:16px 16px 12px"><h4 style="margin:0 0 10px">Chats</h4><div class="input">Search</div></div>
+            <div style="flex:1;overflow:auto">
+              <div style="display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--color-surface)">
+                <div style="width:40px;height:40px;border-radius:50%;background:var(--color-accent-200);color:var(--color-accent-800);display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800;font-size:13px">AC</div>
+                <div style="flex:1"><div style="font-weight:700;font-size:13.5px">Amara Chen</div><div style="font-size:12px;opacity:0.65">Perfect, thank you!</div></div>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;padding:12px 16px;border-top:1px solid var(--color-divider)">
+                <div style="width:40px;height:40px;border-radius:50%;background:var(--color-neutral-300);color:var(--color-neutral-800);display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800;font-size:13px">TA</div>
+                <div style="flex:1"><div style="font-weight:700;font-size:13.5px">Tunde Alabi</div><div style="font-size:12px;opacity:0.65">Voice note · 0:42</div></div>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;padding:12px 16px;border-top:1px solid var(--color-divider)">
+                <div style="width:40px;height:40px;border-radius:50%;background:var(--color-accent-2-200);color:var(--color-accent-2-800);display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800;font-size:13px">DT</div>
+                <div style="flex:1"><div style="font-weight:700;font-size:13.5px">Design Team</div><div style="font-size:12px;opacity:0.65">Grace: Updated the deck</div></div>
+              </div>
+            </div>
+          </div>
+          <div style="flex:1;display:flex;flex-direction:column;min-width:0">
+            <div style="padding:14px 20px;border-bottom:2px solid var(--color-divider);display:flex;align-items:center;gap:12px">
+              <div style="width:36px;height:36px;border-radius:50%;background:var(--color-accent-200);color:var(--color-accent-800);display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:800;font-size:13px">AC</div>
+              <div style="flex:1"><div style="font-weight:800;font-family:var(--font-heading)">Amara Chen</div><div style="font-size:12px;color:{{ accentText }}">online</div></div>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3A19.5 19.5 0 015.1 13 19.8 19.8 0 012 4.2 2 2 0 014 2h3a2 2 0 012 1.7c.1 1.1.4 2.2.7 3.2a2 2 0 01-.5 2.1L8 10.3a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.5c1 .4 2.1.6 3.2.7a2 2 0 011.7 2z"/></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M22 8l-6 4 6 4V8z"/></svg>
+            </div>
+            <div style="flex:1;overflow:auto;padding:24px 28px;display:flex;flex-direction:column;gap:10px">
+              <div style="align-self:flex-start;max-width:50%;background:var(--color-surface);padding:10px 14px;font-size:14px">Hey! Did you get a chance to look at the proposal?</div>
+              <div style="align-self:flex-end;max-width:50%;background:var(--color-accent);color:#f8f4f4;padding:10px 14px;font-size:14px">Yes, reviewing now. Looks solid.</div>
+              <div style="align-self:flex-start;max-width:50%;background:var(--color-surface);padding:10px 14px;font-size:14px">Great, sent the updated files too.</div>
+              <div style="align-self:flex-end;max-width:50%;background:var(--color-accent);color:#f8f4f4;padding:10px 14px;font-size:14px;display:flex;align-items:center;gap:6px">Perfect, thank you! <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#f8f4f4" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12l5 5L18 6"/><path d="M8 12l5 5L24 6"/></svg></div>
+            </div>
+            <div style="padding:14px 20px;border-top:2px solid var(--color-divider);display:flex;align-items:center;gap:12px">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5L12 20.5a5 5 0 01-7-7l9-9a3.3 3.3 0 014.7 4.7l-9 9a1.7 1.7 0 01-2.4-2.4l8.5-8.5"/></svg>
+              <div class="input" style="flex:1">Message Amara</div>
+              <button class="btn btn-primary" style="color:#f8f4f4">Send</button>
+            </div>
+          </div>
+        </div>
+      </x-import>
+    </div>
+
+    <div>
+      <div style="font-size:10.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--color-text);opacity:0.55;margin-bottom:10px">Web — Settings</div>
+      <x-import component-from-global-scope="ChromeWindow" from="./browser-window.jsx" url="chat.royalchat.app/settings" hint-size="1180px,740px" width="{{ 1180 }}" height="{{ 740 }}">
+        <div style="height:100%;display:flex;background:var(--color-bg);color:var(--color-text);font-family:var(--font-body)">
+          <div style="width:72px;flex:none;border-right:2px solid var(--color-divider);display:flex;flex-direction:column;align-items:center;gap:22px;padding:20px 0">
+            <div style="width:34px;height:34px;background:var(--color-accent);display:flex;align-items:center;justify-content:center"><span style="color:#f8f4f4;font-family:var(--font-heading);font-weight:800">R</span></div>
+          </div>
+          <div style="width:260px;flex:none;border-right:2px solid var(--color-divider);padding:20px 0">
+            <div style="padding:0 20px 16px"><h4 style="margin:0">Settings</h4></div>
+            <div style="display:flex;align-items:center;gap:12px;padding:13px 16px 13px 20px;font-size:14px;border-bottom:1px solid var(--color-divider);color:{{ accentText }};background:var(--color-surface)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5z"/></svg>Privacy & security</div>
+            <div style="display:flex;align-items:center;gap:12px;padding:13px 16px;font-size:14px;border-bottom:1px solid var(--color-divider);padding-left:20px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 01-8.9 8.4 9 9 0 01-3.3-.6L3 21l1.7-5a8.3 8.3 0 01-.7-3.4A8.4 8.4 0 0112 3.5a8.5 8.5 0 019 8z"/></svg>Chats & theme</div>
+            <div style="display:flex;align-items:center;gap:12px;padding:13px 16px;font-size:14px;border-bottom:1px solid var(--color-divider);padding-left:20px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10a6 6 0 1112 0c0 5 2 6 2 6H4s2-1 2-6z"/><path d="M10 21a2 2 0 004 0"/></svg>Notifications</div>
+            <div style="display:flex;align-items:center;gap:12px;padding:13px 16px;font-size:14px;border-bottom:1px solid var(--color-divider);padding-left:20px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 3v4M8 3v4M2 11h20"/></svg>Royal Business</div>
+          </div>
+          <div style="flex:1;padding:32px 40px;overflow:auto">
+            <h2 style="margin-bottom:4px">Privacy & security</h2>
+            <p class="text-muted" style="font-size:13px;margin-bottom:24px">Control who can see your activity and how your account is protected.</p>
+            <div class="hr"></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 0"><div><div style="font-weight:700;font-size:14px">Last seen & online</div><div style="font-size:12.5px;opacity:0.6">Everyone</div></div><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.4"><path d="M9 18l6-6-6-6"/></svg></div>
+            <div class="hr" style="margin:0"></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 0"><div><div style="font-weight:700;font-size:14px">Read receipts</div><div style="font-size:12.5px;opacity:0.6">On</div></div><div class="seg"><label class="seg-opt"><input type="checkbox" checked/>On</label><label class="seg-opt"><input type="checkbox"/>Off</label></div></div>
+            <div class="hr" style="margin:0"></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 0"><div><div style="font-weight:700;font-size:14px">Two-step verification</div><div style="font-size:12.5px;opacity:0.6">Adds a PIN when registering your number</div></div><button class="btn btn-secondary">Enable</button></div>
+            <div class="hr" style="margin:0"></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 0"><div><div style="font-weight:700;font-size:14px">Blocked contacts</div><div style="font-size:12.5px;opacity:0.6">2 contacts</div></div><a href="#" style="font-size:13px">Manage</a></div>
+            <div class="hr" style="margin:0"></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 0"><div><div style="font-weight:700;font-size:14px">Active sessions</div><div style="font-size:12.5px;opacity:0.6">MacBook Pro · Lagos, NG — current</div></div><a href="#" style="font-size:13px">View all</a></div>
+          </div>
+        </div>
+      </x-import>
+    </div>
+
+  </div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;theme&quot;: {&quot;editor&quot;: &quot;enum&quot;, &quot;default&quot;: &quot;light&quot;, &quot;options&quot;: [&quot;light&quot;, &quot;dark&quot;], &quot;tsType&quot;: &quot;string&quot;}}">
+class Component extends DCLogic {
+  state = { theme: this.props.theme || 'light' };
+
+  toggleTheme = () => this.setState(s => ({ theme: s.theme === 'dark' ? 'light' : 'dark' }));
+
+  renderVals() {
+    const isDark = this.state.theme === 'dark';
+    const rootStyle = {
+      '--color-bg': isDark ? '#171515' : '#f3f2f2',
+      '--color-surface': isDark ? '#262323' : '#eae9e9',
+      '--color-text': isDark ? '#f3f2f2' : '#201e1d',
+      '--color-divider': isDark ? 'color-mix(in srgb, #f3f2f2 25%, transparent)' : 'color-mix(in srgb, #201e1d 40%, transparent)',
+      background: 'var(--color-bg)', color: 'var(--color-text)', fontFamily: 'var(--font-body)',
+      minHeight: '100vh', padding: '48px 40px 90px', transition: 'background 0.2s, color 0.2s',
+    };
+    return {
+      isDark,
+      rootStyle,
+      toggleTheme: this.toggleTheme,
+      themeLabel: isDark ? 'Light mode' : 'Dark mode',
+      isLight: !isDark,
+      accentText: isDark ? '#ff9783' : '#ae1800',
+    };
+  }
+}
+</script>
+</body>
+</html>

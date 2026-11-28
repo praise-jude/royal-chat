@@ -1,0 +1,21 @@
+# Royal Chat web + automatic HTTPS for www.royalmancloud.com.
+# Run on the server:  docker compose up -d --build
+services:
+  web:
+    build: .
+    restart: unless-stopped
+    expose:
+      - "3000"
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - web
+volumes:
+  caddy_data:
