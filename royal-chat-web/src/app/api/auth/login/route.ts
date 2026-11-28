@@ -13,7 +13,7 @@ export async function POST(req: Request) {
   ]);
   const u = rows[0];
   // Same message whether the user or the password is wrong.
-  if (!u || !(await verifyPassword(password, u.password_hash))) return fail("Wrong username or password.", 401);
+  if (!u || !(await verifyPassword(password, u.password_hash ?? ""))) return fail("Wrong username or password.", 401);
 
   const token = await createSession(u.id);
   return json({ token, user: { id: u.id, username: u.username, displayName: u.display_name } }, 200, {

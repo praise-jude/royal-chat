@@ -3,10 +3,11 @@ import { useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 import { ArrowLeft } from "lucide-react-native";
 import { fixed, useTheme } from "@/lib/theme";
+import { api, ApiError } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { Button, Grad, Screen, T, inputStyle } from "@/components/ui";
 
-type Step = "welcome" | "register" | "login";
+type Step = "welcome" | "register" | "login" | "phone" | "code";
 
 function Field({ label, ...rest }: { label: string } & React.ComponentProps<typeof TextInput>) {
   const { colors } = useTheme();
@@ -29,18 +30,46 @@ function Field({ label, ...rest }: { label: string } & React.ComponentProps<type
 export default function Welcome() {
   const router = useRouter();
   const { colors } = useTheme();
-  const { signIn } = useSession();
+  const { signIn, signInWithPhone } = useSession();
   const [step, setStep] = useState<Step>("welcome");
   const [displayName, setDisplayName] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [phone, setPhone] = useState("");
+  const [code, setCode] = useState("");
+  const [needsName, setNeedsName] = useState(false);
 
   const go = (s: Step) => {
     setStep(s);
     setError("");
   };
+
+  async function sendCode() {
+    setBusy(true);
+    setError("");
+    try {
+      await api("/auth/phone/start", { body: { phone } });
+      setStep("code");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    setBusy(false);
+  }
+
+  async function verifyCode() {
+    setBusy(true);
+    setError("");
+    try {
+      await signInWithPhone({ phone, code, displayName: needsName ? displayName.trim() : undefined });
+      router.replace("/chats");
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 422) setNeedsName(true);
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
 
   async function submit() {
     setBusy(true);
@@ -78,9 +107,57 @@ export default function Welcome() {
               <T muted style={{ textAlign: "center", marginBottom: 12 }}>
                 Messaging built for the world. Private, fast, and yours.
               </T>
-              <Button label="Create an account" onPress={() => go("register")} style={{ alignSelf: "stretch" }} />
+              <Button label="Sign up with phone number" onPress={() => go("phone")} style={{ alignSelf: "stretch" }} />
+              <Button label="Create an account with a username" kind="secondary" onPress={() => go("register")} style={{ alignSelf: "stretch" }} />
               <Button label="I already have an account" kind="secondary" onPress={() => go("login")} style={{ alignSelf: "stretch" }} />
             </View>
+          ) : step === "phone" ? (
+            <>
+              <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => go("welcome")} hitSlop={8}>
+                <ArrowLeft size={24} color={colors.text} />
+              </Pressable>
+              <T heavy size={26}>
+                Enter your number
+              </T>
+              <T muted>We&apos;ll text you a verification code. Include your country code.</T>
+              <Field label="Phone number" value={phone} onChangeText={setPhone} placeholder="+234 801 234 5678" keyboardType="phone-pad" textContentType="telephoneNumber" autoFocus />
+              {error ? (
+                <T size={14} style={{ color: "#ff6b7a" }}>
+                  {error}
+                </T>
+              ) : null}
+              <View style={{ flex: 1 }} />
+              <Button label={busy ? "Sending…" : "Send code"} disabled={busy || phone.replace(/\D/g, "").length < 8} onPress={sendCode} />
+            </>
+          ) : step === "code" ? (
+            <>
+              <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => { setCode(""); go("phone"); }} hitSlop={8}>
+                <ArrowLeft size={24} color={colors.text} />
+              </Pressable>
+              <T heavy size={26}>
+                Verify your number
+              </T>
+              <T muted>Enter the 6-digit code we sent to {phone}.</T>
+              <Field
+                label="Verification code"
+                value={code}
+                onChangeText={(v) => setCode(v.replace(/\D/g, "").slice(0, 6))}
+                placeholder="······"
+                keyboardType="number-pad"
+                textContentType="oneTimeCode"
+                maxLength={6}
+                autoFocus
+              />
+              {needsName ? <Field label="Your name" value={displayName} onChangeText={setDisplayName} placeholder="Amara Chen" maxLength={60} /> : null}
+              {error ? (
+                <T size={14} style={{ color: "#ff6b7a" }}>
+                  {error}
+                </T>
+              ) : null}
+              <Button label="Resend code" kind="secondary" disabled={busy} onPress={sendCode} />
+              <View style={{ flex: 1 }} />
+              <Button label={busy ? "Checking…" : "Verify"} disabled={busy || code.length !== 6 || (needsName && !displayName.trim())} onPress={verifyCode} />
+            </>
           ) : (
             <>
               <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => go("welcome")} hitSlop={8}>

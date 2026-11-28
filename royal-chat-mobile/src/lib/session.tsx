@@ -7,6 +7,8 @@ type Session = {
   token: string | null;
   signIn: (mode: "login" | "register", fields: { username: string; password: string; displayName?: string }) => Promise<void>;
   signOut: () => Promise<void>;
+  /** Phone sign-up: POST the verified code; the server returns a session for a new or existing account. */
+  signInWithPhone: (fields: { phone: string; code: string; displayName?: string }) => Promise<void>;
 };
 const Ctx = createContext<Session | null>(null);
 
@@ -40,6 +42,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setMe(r.user);
   }, []);
 
+  const signInWithPhone = useCallback<Session["signInWithPhone"]>(async (fields) => {
+    const r = await api<{ token: string; user: Me }>("/auth/phone/verify", { body: fields });
+    await tokenStore.set(r.token);
+    setToken(r.token);
+    setMe(r.user);
+  }, []);
+
   const signOut = useCallback(async () => {
     if (token) await api("/auth/logout", { token, body: {} }).catch(() => {});
     await tokenStore.clear();
@@ -47,7 +56,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setMe(null);
   }, [token]);
 
-  const value = useMemo(() => ({ ready, me, token, signIn, signOut }), [ready, me, token, signIn, signOut]);
+  const value = useMemo(() => ({ ready, me, token, signIn, signOut, signInWithPhone }), [ready, me, token, signIn, signOut, signInWithPhone]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
