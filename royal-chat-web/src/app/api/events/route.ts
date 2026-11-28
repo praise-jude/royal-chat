@@ -2,8 +2,6 @@ import { fail, getUser } from "@/server/auth";
 import { pool } from "@/server/db";
 import { subscribe } from "@/server/events";
 
-export const dynamic = "force-dynamic";
-
 // Live event stream (SSE). Clients refetch the affected data when an event arrives. While connected the user counts as online.
 export async function GET(req: Request) {
   const me = await getUser(req);
