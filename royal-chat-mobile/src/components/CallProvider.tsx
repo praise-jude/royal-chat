@@ -1,0 +1,254 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { PermissionsAndroid, Platform, Pressable, StyleSheet, View } from "react-native";
+import { Mic, MicOff, Phone, PhoneOff, Video, VideoOff } from "lucide-react-native";
+import { MediaStream, RTCIceCandidate, RTCPeerConnection, RTCSessionDescription, RTCView, mediaDevices } from "react-native-webrtc";
+import { T } from "@/components/ui";
+import { api } from "@/lib/api";
+import { useSession } from "@/lib/session";
+
+type CallView = { id: string; conversationId: string; video: boolean; state: "ringing" | "active" | "ended"; incoming: boolean; peerName: string; answeredAt: number | null };
+type Poll = { call: CallView | null; iceServers?: { urls: string | string[]; username?: string; credential?: string }[] };
+type Signal = { n: number; data: { type: "offer" | "answer"; sdp: string } | { type: "ice"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } };
+
+const Ctx = createContext<{ startCall: (conversationId: string, video: boolean) => Promise<void>; inCall: boolean } | null>(null);
+export const useCall = () => useContext(Ctx);
+
+/** One-to-one voice/video calls (WebRTC). Signaling via the server; media flows phone-to-phone (or via TURN when configured). */
+export default function CallProvider({ children }: { children: ReactNode }) {
+  const { token } = useSession();
+  const [call, setCall] = useState<CallView | null>(null);
+  const [error, setError] = useState("");
+  const [muted, setMuted] = useState(false);
+  const [camOff, setCamOff] = useState(false);
+  const [localUrl, setLocalUrl] = useState<string | null>(null);
+  const [remoteUrl, setRemoteUrl] = useState<string | null>(null);
+  const [secs, setSecs] = useState(0);
+  const pc = useRef<RTCPeerConnection | null>(null);
+  const local = useRef<MediaStream | null>(null);
+  const setupId = useRef<string | null>(null);
+  const lastSig = useRef(0);
+  const ice = useRef<Poll["iceServers"]>([{ urls: "stun:stun.l.google.com:19302" }]);
+  const pendingIce = useRef<Signal["data"][]>([]);
+  const busy = useRef(false);
+
+  const teardown = useCallback(() => {
+    pc.current?.close();
+    pc.current = null;
+    local.current?.getTracks().forEach((t) => t.stop());
+    local.current = null;
+    setupId.current = null;
+    lastSig.current = 0;
+    pendingIce.current = [];
+    setLocalUrl(null);
+    setRemoteUrl(null);
+    setMuted(false);
+    setCamOff(false);
+    setSecs(0);
+  }, []);
+
+  const send = useCallback((id: string, data: unknown) => api(`/calls/${id}/signal`, { token, body: { data } }).catch(() => {}), [token]);
+
+  const setup = useCallback(
+    async (c: { id: string; video: boolean }, caller: boolean) => {
+      setupId.current = c.id;
+      try {
+        if (Platform.OS === "android") {
+          const need = [PermissionsAndroid.PERMISSIONS.RECORD_AUDIO, ...(c.video ? [PermissionsAndroid.PERMISSIONS.CAMERA] : [])];
+          const r = await PermissionsAndroid.requestMultiple(need);
+          if (need.some((p) => r[p] !== "granted")) throw new Error("denied");
+        }
+        local.current = (await mediaDevices.getUserMedia({ audio: true, video: c.video ? { facingMode: "user" } : false })) as MediaStream;
+      } catch {
+        setError(c.video ? "Allow camera and microphone access to make video calls." : "Allow microphone access to make calls.");
+        await api(`/calls/${c.id}`, { token, body: { action: caller ? "end" : "decline" } }).catch(() => {});
+        teardown();
+        return;
+      }
+      setLocalUrl(local.current.toURL());
+      const conn = new RTCPeerConnection({ iceServers: ice.current });
+      pc.current = conn;
+      local.current.getTracks().forEach((t) => conn.addTrack(t, local.current!));
+      conn.addEventListener("icecandidate", (e) => e.candidate && send(c.id, { type: "ice", candidate: e.candidate.toJSON() }));
+      conn.addEventListener("track", (e) => {
+        if (e.streams[0]) setRemoteUrl(e.streams[0].toURL());
+      });
+      if (caller) {
+        const offer = await conn.createOffer({});
+        await conn.setLocalDescription(offer);
+        await send(c.id, { type: "offer", sdp: offer.sdp });
+      }
+    },
+    [send, teardown, token],
+  );
+
+  const flushIce = useCallback(async () => {
+    const conn = pc.current;
+    if (!conn) return;
+    for (const d of pendingIce.current.splice(0)) if (d.type === "ice") await conn.addIceCandidate(new RTCIceCandidate(d.candidate)).catch(() => {});
+  }, []);
+
+  const handleSignal = useCallback(
+    async (id: string, s: Signal) => {
+      const conn = pc.current;
+      if (!conn) return;
+      const d = s.data;
+      if (d.type === "offer") {
+        await conn.setRemoteDescription(new RTCSessionDescription({ type: "offer", sdp: d.sdp }));
+        await flushIce();
+        const answer = await conn.createAnswer();
+        await conn.setLocalDescription(answer);
+        await send(id, { type: "answer", sdp: answer.sdp });
+      } else if (d.type === "answer") {
+        if (conn.signalingState === "have-local-offer") await conn.setRemoteDescription(new RTCSessionDescription({ type: "answer", sdp: d.sdp }));
+        await flushIce();
+      } else if (d.type === "ice") {
+        if (conn.remoteDescription) await conn.addIceCandidate(new RTCIceCandidate(d.candidate)).catch(() => {});
+        else pendingIce.current.push(d);
+      }
+    },
+    [flushIce, send],
+  );
+
+  const refresh = useCallback(async () => {
+    if (!token || busy.current) return;
+    busy.current = true;
+    try {
+      const r = await api<Poll>("/calls", { token });
+      if (r.iceServers) ice.current = r.iceServers;
+      setCall(r.call);
+      const c = r.call;
+      if (!c || c.state === "ended") {
+        if (setupId.current) teardown();
+        return;
+      }
+      if (setupId.current === c.id) {
+        const { signals } = await api<{ signals: Signal[] }>(`/calls/${c.id}/signal?after=${lastSig.current}`, { token });
+        for (const s of signals) {
+          lastSig.current = s.n;
+          await handleSignal(c.id, s);
+        }
+      }
+    } catch {
+      /* transient */
+    } finally {
+      busy.current = false;
+    }
+  }, [handleSignal, teardown, token]);
+
+  const live = !!call && call.state !== "ended";
+  useEffect(() => {
+    if (!token) return;
+    const first = setTimeout(refresh, 0);
+    const t = setInterval(refresh, live ? 1200 : 3000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(t);
+    };
+  }, [live, refresh, token]);
+
+  useEffect(() => {
+    if (call?.state !== "active" || !call.answeredAt) return;
+    const t = setInterval(() => setSecs(Math.round((Date.now() - call.answeredAt!) / 1000)), 1000);
+    return () => clearInterval(t);
+  }, [call?.state, call?.answeredAt]);
+
+  const startCall = useCallback(
+    async (conversationId: string, video: boolean) => {
+      if (live) return;
+      setError("");
+      try {
+        const r = await api<{ id: string; iceServers: Poll["iceServers"] }>("/calls", { token, body: { conversationId, video } });
+        ice.current = r.iceServers;
+        void setup({ id: r.id, video }, true);
+        await refresh();
+      } catch (e) {
+        setError((e as Error).message);
+      }
+    },
+    [live, refresh, setup, token],
+  );
+
+  async function answer() {
+    if (!call) return;
+    await api(`/calls/${call.id}`, { token, body: { action: "accept" } }).catch((e) => setError((e as Error).message));
+    await setup(call, false);
+    await refresh();
+  }
+  async function hangUp(action: "decline" | "end") {
+    if (!call) return;
+    await api(`/calls/${call.id}`, { token, body: { action } }).catch(() => {});
+    teardown();
+    await refresh();
+  }
+
+  const value = useMemo(() => ({ startCall, inCall: live }), [startCall, live]);
+  const ringing = call?.state === "ringing";
+  const label = !call ? "" : call.state === "active" ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}` : call.incoming ? `Incoming ${call.video ? "video" : "voice"} call` : "Calling…";
+  const Round = ({ onPress, bg, label: l, children }: { onPress: () => void; bg?: string; label: string; children: ReactNode }) => (
+    <Pressable accessibilityRole="button" accessibilityLabel={l} onPress={onPress} style={{ width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center", backgroundColor: bg ?? "rgba(255,255,255,0.2)" }}>
+      {children}
+    </Pressable>
+  );
+  return (
+    <Ctx.Provider value={value}>
+      {children}
+      {error && !live ? (
+        <Pressable onPress={() => setError("")} style={{ position: "absolute", bottom: 40, left: 20, right: 20, padding: 12, borderRadius: 12, backgroundColor: "#3a1620" }}>
+          <T style={{ color: "#ffb3bd" }}>{error}</T>
+        </Pressable>
+      ) : null}
+      {live && call ? (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: "#070b24", alignItems: "center", justifyContent: "center", zIndex: 100 }]}>
+          {call.video && remoteUrl ? <RTCView streamURL={remoteUrl} style={StyleSheet.absoluteFill} objectFit="cover" /> : null}
+          <View style={{ position: "absolute", top: 110, alignItems: "center", gap: 6 }}>
+            <T heavy size={26} style={{ color: "#fff" }}>
+              {call.peerName}
+            </T>
+            <T style={{ color: "#fff" }}>{label}</T>
+          </View>
+          {call.video && localUrl ? (
+            <RTCView streamURL={localUrl} mirror style={{ position: "absolute", right: 16, bottom: 150, width: 110, height: 150, borderRadius: 16, overflow: "hidden" }} objectFit="cover" zOrder={1} />
+          ) : null}
+          <View style={{ position: "absolute", bottom: 50, flexDirection: "row", gap: 22 }}>
+            {ringing && call.incoming ? (
+              <>
+                <Round label="Decline" bg="#e5384f" onPress={() => hangUp("decline")}>
+                  <PhoneOff size={26} color="#fff" />
+                </Round>
+                <Round label="Answer" bg="#1fb26b" onPress={answer}>
+                  {call.video ? <Video size={26} color="#fff" /> : <Phone size={26} color="#fff" />}
+                </Round>
+              </>
+            ) : (
+              <>
+                <Round
+                  label={muted ? "Unmute" : "Mute"}
+                  onPress={() => {
+                    local.current?.getAudioTracks().forEach((t) => (t.enabled = muted));
+                    setMuted(!muted);
+                  }}
+                >
+                  {muted ? <MicOff size={24} color="#fff" /> : <Mic size={24} color="#fff" />}
+                </Round>
+                {call.video ? (
+                  <Round
+                    label={camOff ? "Camera on" : "Camera off"}
+                    onPress={() => {
+                      local.current?.getVideoTracks().forEach((t) => (t.enabled = camOff));
+                      setCamOff(!camOff);
+                    }}
+                  >
+                    {camOff ? <VideoOff size={24} color="#fff" /> : <Video size={24} color="#fff" />}
+                  </Round>
+                ) : null}
+                <Round label="End call" bg="#e5384f" onPress={() => hangUp("end")}>
+                  <PhoneOff size={26} color="#fff" />
+                </Round>
+              </>
+            )}
+          </View>
+        </View>
+      ) : null}
+    </Ctx.Provider>
+  );
+}

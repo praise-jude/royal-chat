@@ -49,7 +49,14 @@
           "cameraPermission": "Royal Chat lets you take photos to share in chats."
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "cameraPermission": "Royal Chat uses the camera for video calls.",
+          "microphonePermission": "Royal Chat uses the microphone for calls."
+        }
+      ]
     ],
     "extra": {
       "router": {

@@ -6,6 +6,7 @@ import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { ArrowLeft, Camera, Check, CheckCheck, CornerUpLeft, FileText, Image as ImageIcon, Info, Mic, Paperclip, Phone, Send, Trash2, Video, X } from "lucide-react-native";
 import { AttachmentView } from "@/components/attachments";
+import { useCall } from "@/components/CallProvider";
 import { Avatar, Grad, Header, IconButton, Screen, T, inputStyle } from "@/components/ui";
 import { REACTIONS, api, presenceText, shortTime, uploadFile, type ChatMessage, type Conversation, type Peer } from "@/lib/api";
 import { useSession } from "@/lib/session";
@@ -78,6 +79,7 @@ export default function Conversation_() {
   const [conv, setConv] = useState<Conversation | null>(null);
   const other = conv?.other ?? null;
   const group = conv?.kind === "group";
+  const calls = useCall();
   const [attachSheet, setAttachSheet] = useState(false);
   const [recording, setRecording] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -262,10 +264,10 @@ export default function Conversation_() {
                 <Info size={22} color={colors.accentText} strokeWidth={1.8} />
               </IconButton>
             ) : null}
-            <IconButton label="Voice call (coming soon)" disabled>
+            <IconButton label="Voice call" disabled={group || !!calls?.inCall} onPress={() => calls?.startCall(id, false)}>
               <Phone size={22} color={colors.accentText} strokeWidth={1.8} />
             </IconButton>
-            <IconButton label="Video call (coming soon)" disabled>
+            <IconButton label="Video call" disabled={group || !!calls?.inCall} onPress={() => calls?.startCall(id, true)}>
               <Video size={22} color={colors.accentText} strokeWidth={1.8} />
             </IconButton>
           </>

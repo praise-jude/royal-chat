@@ -9,6 +9,7 @@ import { Stack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import CallProvider from "@/components/CallProvider";
 import { registerForPush } from "@/lib/push";
 import { SessionProvider, useSession } from "@/lib/session";
 import { ThemeProvider, useTheme } from "@/lib/theme";
@@ -45,7 +46,9 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ThemeProvider>
         <SessionProvider>
-          <Shell />
+          <CallProvider>
+            <Shell />
+          </CallProvider>
         </SessionProvider>
       </ThemeProvider>
     </SafeAreaProvider>
