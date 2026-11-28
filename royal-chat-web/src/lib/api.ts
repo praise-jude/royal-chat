@@ -40,3 +40,15 @@ export function shortTime(iso: string) {
   const days = (now.getTime() - d.getTime()) / 86_400_000;
   return days < 7 ? d.toLocaleDateString([], { weekday: "short" }) : d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
+
+export type Community = {
+  id: string;
+  name: string;
+  description: string;
+  members: number;
+  joined: boolean;
+  last: { body: string; at: string } | null;
+};
+export type Post = { id: number; body: string; at: string; author: { username: string; displayName: string } };
+export type StatusItem = { id: number; body: string; at: string; viewed: boolean };
+export type StatusGroup = { user: Me; mine: boolean; statuses: StatusItem[] };

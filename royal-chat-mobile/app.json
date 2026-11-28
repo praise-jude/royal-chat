@@ -1,14 +1,15 @@
 {
   "expo": {
     "name": "Royal Chat",
-    "slug": "royal-chat-mobile",
+    "slug": "royal-chat",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "scheme": "royalchat",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.royalmancloud.chat"
     },
     "android": {
       "adaptiveIcon": {
@@ -17,7 +18,8 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.royalmancloud.chat"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -26,6 +28,17 @@
       "expo-router",
       "expo-font",
       "expo-secure-store"
-    ]
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "dcbb2fee-e03a-490c-965c-a1d3ff36ba53"
+      }
+    },
+    "owner": "judeewah"
   }
 }
