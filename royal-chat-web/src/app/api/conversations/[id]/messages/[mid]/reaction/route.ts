@@ -1,5 +1,8 @@
 import { fail, getUser, json, readJson } from "@/server/auth";
 import { pool } from "@/server/db";
+import { publish } from "@/server/events";
+import { memberIds } from "@/server/conv";
+
 
 const ALLOWED = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
@@ -30,5 +33,6 @@ export async function PUT(req: Request, ctx: RouteContext<"/api/conversations/[i
       [messageId, me.id, emoji],
     );
   }
+  publish(await memberIds(id), { type: "chat", conversationId: id });
   return json({ ok: true });
 }

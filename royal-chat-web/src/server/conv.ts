@@ -15,6 +15,11 @@ export async function membership(convId: string, userId: string): Promise<Member
   return rows[0] ?? null;
 }
 
+export async function memberIds(convId: string): Promise<string[]> {
+  const { rows } = await pool.query("SELECT user_id FROM conversation_members WHERE conversation_id = $1", [convId]);
+  return rows.map((r) => r.user_id);
+}
+
 export async function otherMembers(convId: string, userId: string) {
   const { rows } = await pool.query(
     `SELECT u.id, u.username, u.display_name, u.last_seen FROM conversation_members m JOIN users u ON u.id = m.user_id

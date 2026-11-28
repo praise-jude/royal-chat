@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Bell, Check, CheckCheck, CornerUpLeft, FileText, Info, Mic, MoreHorizontal, Paperclip, Phone, Search, Send, SquarePen, Trash2, Users, Video, X } from "lucide-react";
 import GroupPanel from "@/components/GroupPanel";
+import { useCall } from "@/components/CallProvider";
+import { useLive } from "@/lib/live";
 import { enablePush, pushState } from "@/lib/push";
 import {
   REACTIONS,
@@ -67,6 +69,7 @@ export default function ChatApp() {
   const [picking, setPicking] = useState(false);
   const [find, setFind] = useState("");
   const [found, setFound] = useState<Me[]>([]);
+  const calls = useCall();
   const [groupMode, setGroupMode] = useState(false);
   const [groupName, setGroupName] = useState("");
   const [groupSel, setGroupSel] = useState<Me[]>([]);
@@ -96,7 +99,7 @@ export default function ChatApp() {
   // Chat list refreshes every 4 seconds.
   useEffect(() => {
     const first = setTimeout(loadConvs, 0);
-    const t = setInterval(loadConvs, 4000);
+    const t = setInterval(loadConvs, 15000);
     return () => {
       clearTimeout(first);
       clearInterval(t);
@@ -118,12 +121,26 @@ export default function ChatApp() {
   useEffect(() => {
     if (!activeId) return;
     const first = setTimeout(pull, 0);
-    const t = setInterval(pull, 1500);
+    const t = setInterval(pull, 8000);
     return () => {
       clearTimeout(first);
       clearInterval(t);
     };
   }, [activeId, pull]);
+
+  // Instant updates: the server pushes an event whenever something changes in a chat I belong to.
+  useLive((e) => {
+    if (e.type !== "chat") return;
+    loadConvs();
+    if (e.conversationId === activeId) void pull();
+  });
+  // "typing…" has no end event, so re-check shortly after it was last seen.
+  const typing = peer?.typing;
+  useEffect(() => {
+    if (!typing) return;
+    const t = setTimeout(pull, 4500);
+    return () => clearTimeout(t);
+  }, [typing, pull]);
 
   const lastId = messages.length ? messages[messages.length - 1].id : 0;
   useEffect(() => {
@@ -442,10 +459,10 @@ export default function ChatApp() {
                   <Info size={20} strokeWidth={1.8} />
                 </button>
               )}
-              <button type="button" className="btn btn-ghost btn-icon" aria-label="Voice call (coming soon)" disabled>
+              <button type="button" className="btn btn-ghost btn-icon" aria-label="Voice call" disabled={isGroup || !!calls?.inCall} onClick={() => calls?.startCall(active.id, false)}>
                 <Phone size={20} strokeWidth={1.8} />
               </button>
-              <button type="button" className="btn btn-ghost btn-icon" aria-label="Video call (coming soon)" disabled>
+              <button type="button" className="btn btn-ghost btn-icon" aria-label="Video call" disabled={isGroup || !!calls?.inCall} onClick={() => calls?.startCall(active.id, true)}>
                 <Video size={20} strokeWidth={1.8} />
               </button>
             </header>

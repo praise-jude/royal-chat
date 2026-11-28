@@ -2,6 +2,9 @@ import { fail, getUser, json } from "@/server/auth";
 import { unlink } from "node:fs/promises";
 import path from "node:path";
 import { pool } from "@/server/db";
+import { publish } from "@/server/events";
+import { memberIds } from "@/server/conv";
+
 
 const UPLOAD_DIR = process.env.UPLOAD_DIR ?? path.join(process.cwd(), ".uploads");
 
@@ -21,5 +24,6 @@ export async function DELETE(req: Request, ctx: RouteContext<"/api/conversations
   // Remove the attached file too.
   const att = await pool.query("DELETE FROM attachments WHERE id = (SELECT attachment_id FROM messages WHERE id = $1) RETURNING id", [messageId]);
   if (att.rows[0]) await unlink(path.join(UPLOAD_DIR, att.rows[0].id)).catch(() => {});
+  publish(await memberIds(id), { type: "chat", conversationId: id });
   return json({ ok: true });
 }

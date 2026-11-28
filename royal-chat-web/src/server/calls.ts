@@ -1,0 +1,81 @@
+import { randomUUID } from "node:crypto";
+
+// In-memory call signaling (single server process). A call lives only while it is ringing or in progress.
+export type Signal = { n: number; to: string; data: unknown };
+export type Call = {
+  id: string;
+  convId: string;
+  caller: { id: string; name: string };
+  callee: { id: string; name: string };
+  video: boolean;
+  state: "ringing" | "active" | "ended";
+  reason?: "declined" | "missed" | "ended" | "failed";
+  createdAt: number;
+  answeredAt?: number;
+  signals: Signal[];
+  seq: number;
+  summarized?: boolean;
+};
+
+const g = globalThis as unknown as { __calls?: Map<string, Call> };
+const calls = (g.__calls ??= new Map<string, Call>());
+const RING_MS = 45_000;
+
+/** Applies ring timeouts and forgets calls that ended a while ago. */
+function sweep() {
+  const now = Date.now();
+  for (const c of calls.values()) {
+    if (c.state === "ringing" && now - c.createdAt > RING_MS) {
+      c.state = "ended";
+      c.reason = "missed";
+    }
+    if (c.state === "ended" && now - c.createdAt > 10 * 60_000) calls.delete(c.id);
+  }
+}
+
+export function createCall(c: Omit<Call, "id" | "state" | "createdAt" | "signals" | "seq">): Call | null {
+  sweep();
+  for (const x of calls.values()) {
+    if (x.state !== "ended" && [x.caller.id, x.callee.id].some((u) => u === c.caller.id || u === c.callee.id)) return null; // busy
+  }
+  const call: Call = { ...c, id: randomUUID(), state: "ringing", createdAt: Date.now(), signals: [], seq: 0 };
+  calls.set(call.id, call);
+  return call;
+}
+
+export function getCall(id: string, userId: string): Call | null {
+  sweep();
+  const c = calls.get(id);
+  return c && (c.caller.id === userId || c.callee.id === userId) ? c : null;
+}
+
+/** The newest call involving the user that is still live (or ended within the last 20 seconds, so clients learn it ended). */
+export function currentCall(userId: string): Call | null {
+  sweep();
+  let best: Call | null = null;
+  for (const c of calls.values()) {
+    if (c.caller.id !== userId && c.callee.id !== userId) continue;
+    if (c.state === "ended" && Date.now() - c.createdAt > 20_000 + (c.answeredAt ? Date.now() - c.answeredAt : 0)) continue;
+    if (!best || c.createdAt > best.createdAt) best = c;
+  }
+  return best;
+}
+
+export function pushSignal(c: Call, to: string, data: unknown) {
+  c.signals.push({ n: ++c.seq, to, data });
+  if (c.signals.length > 300) c.signals.shift();
+}
+
+export function endCall(c: Call, reason: NonNullable<Call["reason"]>) {
+  if (c.state === "ended") return;
+  c.state = "ended";
+  c.reason = reason;
+}
+
+/** ICE servers: public STUN always; TURN relay when configured (TURN_URLS, TURN_USER, TURN_PASS). */
+export function iceServers() {
+  const servers: { urls: string | string[]; username?: string; credential?: string }[] = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
+  const urls = process.env.TURN_URLS?.split(",").map((s) => s.trim()).filter(Boolean);
+  if (urls?.length && process.env.TURN_USER && process.env.TURN_PASS) servers.push({ urls, username: process.env.TURN_USER, credential: process.env.TURN_PASS });
+  return servers;
+}

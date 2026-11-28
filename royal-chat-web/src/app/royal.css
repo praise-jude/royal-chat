@@ -470,3 +470,16 @@ h1, h2, h3, h4 {
 .group-rename { display: flex; gap: 8px; padding: 0 16px; }
 .role-tag { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: rgba(111, 134, 255, 0.25); }
 .convo { position: relative; }
+
+/* ---- Calls ---- */
+.call-overlay { position: fixed; inset: 0; z-index: 100; background: radial-gradient(circle at 50% 30%, #1d2563, #070b24); display: grid; place-items: center; }
+.call-remote { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.call-info { position: absolute; top: 12%; left: 0; right: 0; display: grid; gap: 6px; text-align: center; color: #fff; text-shadow: 0 1px 8px rgba(0,0,0,.6); }
+.call-info strong { font-size: 26px; }
+.call-err { color: #ff9aa5; font-size: 13px; }
+.call-local { position: absolute; right: 16px; bottom: 120px; width: 110px; height: 150px; object-fit: cover; border-radius: 16px; border: 2px solid rgba(255,255,255,.4); background: #000; transform: scaleX(-1); }
+.call-actions { position: absolute; bottom: 36px; display: flex; gap: 20px; }
+.call-btn { width: 60px; height: 60px; border-radius: 50%; border: 0; display: grid; place-items: center; color: #fff; background: rgba(255,255,255,.2); backdrop-filter: blur(8px); cursor: pointer; }
+.call-btn.bad { background: #e5384f; }
+.call-btn.good { background: #1fb26b; }
+.call-toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 100; padding: 10px 16px; border-radius: 12px; background: #3a1620; color: #ffb3bd; cursor: pointer; }
