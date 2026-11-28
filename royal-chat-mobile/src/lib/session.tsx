@@ -1,0 +1,58 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { api, tokenStore, type Me } from "./api";
+
+type Session = {
+  ready: boolean;
+  me: Me | null;
+  token: string | null;
+  signIn: (mode: "login" | "register", fields: { username: string; password: string; displayName?: string }) => Promise<void>;
+  signOut: () => Promise<void>;
+};
+const Ctx = createContext<Session | null>(null);
+
+export function SessionProvider({ children }: { children: ReactNode }) {
+  const [ready, setReady] = useState(false);
+  const [me, setMe] = useState<Me | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+
+  // Restore a saved session on launch; an expired or revoked token just means "signed out".
+  useEffect(() => {
+    (async () => {
+      try {
+        const saved = await tokenStore.get();
+        if (saved) {
+          const r = await api<{ user: Me }>("/me", { token: saved });
+          setToken(saved);
+          setMe(r.user);
+        }
+      } catch (e) {
+        if ((e as { status?: number }).status === 401) await tokenStore.clear();
+      } finally {
+        setReady(true);
+      }
+    })();
+  }, []);
+
+  const signIn = useCallback<Session["signIn"]>(async (mode, fields) => {
+    const r = await api<{ token: string; user: Me }>(mode === "register" ? "/auth/register" : "/auth/login", { body: fields });
+    await tokenStore.set(r.token);
+    setToken(r.token);
+    setMe(r.user);
+  }, []);
+
+  const signOut = useCallback(async () => {
+    if (token) await api("/auth/logout", { token, body: {} }).catch(() => {});
+    await tokenStore.clear();
+    setToken(null);
+    setMe(null);
+  }, [token]);
+
+  const value = useMemo(() => ({ ready, me, token, signIn, signOut }), [ready, me, token, signIn, signOut]);
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export function useSession() {
+  const v = useContext(Ctx);
+  if (!v) throw new Error("useSession must be used inside SessionProvider");
+  return v;
+}

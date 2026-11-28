@@ -7,7 +7,7 @@ import {
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { ChatsProvider } from "@/lib/chats";
+import { SessionProvider } from "@/lib/session";
 import { ThemeProvider, useTheme } from "@/lib/theme";
 
 function Shell() {
@@ -26,9 +26,9 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <ChatsProvider>
+        <SessionProvider>
           <Shell />
-        </ChatsProvider>
+        </SessionProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );

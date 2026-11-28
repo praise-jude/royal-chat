@@ -1,23 +1,50 @@
-import { useRouter } from "expo-router";
-import { useMemo, useState } from "react";
-import { Alert, FlatList, TextInput, View } from "react-native";
-import { Pin, Search, Sparkles, SquarePen } from "lucide-react-native";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useMemo, useState } from "react";
+import { FlatList, TextInput, View } from "react-native";
+import { Search, Sparkles, SquarePen } from "lucide-react-native";
 import { Avatar, Grad, Header, IconButton, Row, Screen, T, inputStyle } from "@/components/ui";
-import { useChats } from "@/lib/chats";
+import { api, shortTime, type Conversation } from "@/lib/api";
+import { useSession } from "@/lib/session";
 import { fixed, useTheme } from "@/lib/theme";
 
 export default function Chats() {
   const router = useRouter();
   const { colors } = useTheme();
-  const { chats, togglePin } = useChats();
+  const { token } = useSession();
+  const [convs, setConvs] = useState<Conversation[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState("");
   const [query, setQuery] = useState("");
 
-  // Pinned chats float to the top; otherwise keep the stored order.
+  // Refresh when the tab is focused, then every 4 seconds while it stays focused (no push yet).
+  useFocusEffect(
+    useCallback(() => {
+      let stop = false;
+      const load = async () => {
+        try {
+          const r = await api<{ conversations: Conversation[] }>("/conversations", { token });
+          if (!stop) {
+            setConvs(r.conversations);
+            setError("");
+            setLoaded(true);
+          }
+        } catch (e) {
+          if (!stop) setError((e as Error).message);
+        }
+      };
+      load();
+      const t = setInterval(load, 4000);
+      return () => {
+        stop = true;
+        clearInterval(t);
+      };
+    }, [token]),
+  );
+
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = q ? chats.filter((c) => c.contact.name.toLowerCase().includes(q)) : chats;
-    return [...list].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
-  }, [chats, query]);
+    return q ? convs.filter((c) => c.other.displayName.toLowerCase().includes(q) || c.other.username.includes(q)) : convs;
+  }, [convs, query]);
 
   return (
     <Screen>
@@ -46,39 +73,35 @@ export default function Chats() {
           style={[inputStyle(colors), { paddingLeft: 38 }]}
         />
       </View>
+      {error ? (
+        <T size={13} style={{ color: "#ff6b7a", paddingHorizontal: 16, paddingBottom: 6 }}>
+          {error}
+        </T>
+      ) : null}
       <FlatList
         data={visible}
-        keyExtractor={(c) => c.contact.id}
+        keyExtractor={(c) => c.id}
         ListEmptyComponent={
-          <T muted style={{ padding: 16 }}>
-            No chats match “{query}”.
-          </T>
+          loaded ? (
+            <T muted style={{ padding: 16 }}>
+              {convs.length === 0 ? "No chats yet. Tap the pencil to find someone by username." : `No chats match “${query}”.`}
+            </T>
+          ) : undefined
         }
         renderItem={({ item: c }) => (
-          <Row
-            onPress={() => router.push(`/chat/${c.contact.id}`)}
-            onLongPress={() =>
-              Alert.alert(c.contact.name, undefined, [
-                { text: c.pinned ? "Unpin chat" : "Pin chat", onPress: () => togglePin(c.contact.id) },
-                { text: "Cancel", style: "cancel" },
-              ])
-            }
-          >
-            <Avatar initials={c.contact.initials} tone={c.contact.tone} size={48} online={c.online} />
+          <Row onPress={() => router.push(`/chat/${c.id}`)}>
+            <Avatar initials={c.other.displayName.slice(0, 2).toUpperCase()} size={48} />
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 }}>
-                  <T semi numberOfLines={1} style={{ flexShrink: 1 }}>
-                    {c.contact.name}
-                  </T>
-                  {c.pinned ? <Pin size={12} color={colors.muted} /> : null}
-                </View>
+                <T semi numberOfLines={1} style={{ flexShrink: 1 }}>
+                  {c.other.displayName}
+                </T>
                 <T muted size={11}>
-                  {c.time}
+                  {c.last ? shortTime(c.last.at) : ""}
                 </T>
               </View>
               <T muted size={13} numberOfLines={1}>
-                {c.typing ? "typing…" : c.preview}
+                {c.last ? `${c.last.mine ? "You: " : ""}${c.last.body}` : "Say hello"}
               </T>
             </View>
             {c.unread ? (

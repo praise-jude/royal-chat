@@ -2,9 +2,9 @@ import { useRouter } from "expo-router";
 import type { ComponentType } from "react";
 import { ScrollView, Switch, View } from "react-native";
 import { Bell, Briefcase, ChevronRight, Lock, Moon, Palette, Sparkles, Wallet } from "lucide-react-native";
-import { Alert } from "react-native";
 import { Avatar, Row, Screen, Header, T } from "@/components/ui";
-import { useChats } from "@/lib/chats";
+import { initials } from "@/lib/api";
+import { useSession } from "@/lib/session";
 import { fixed, useTheme } from "@/lib/theme";
 
 type IconType = ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
@@ -12,7 +12,7 @@ type IconType = ComponentType<{ size?: number; color?: string; strokeWidth?: num
 export default function SettingsTab() {
   const router = useRouter();
   const { colors, mode, setMode } = useTheme();
-  const { reset } = useChats();
+  const { me, signOut } = useSession();
 
   const items: { label: string; Icon: IconType; onPress?: () => void; soon?: boolean }[] = [
     { label: "Privacy & security", Icon: Lock, soon: true },
@@ -28,13 +28,13 @@ export default function SettingsTab() {
       <Header title="Settings" />
       <ScrollView>
         <Row>
-          <Avatar initials="AC" size={56} />
+          <Avatar initials={initials(me?.displayName ?? "")} size={56} />
           <View style={{ flex: 1 }}>
             <T heavy size={17}>
-              Amara Chen
+              {me?.displayName}
             </T>
             <T muted size={13}>
-              @amara.chen · Available for chat
+              @{me?.username}
             </T>
           </View>
           <ChevronRight size={20} color={colors.muted} />
@@ -69,23 +69,13 @@ export default function SettingsTab() {
           />
         </Row>
 
-        <Row
-          onPress={() =>
-            Alert.alert("Reset demo chats?", "Restores the sample conversations and removes messages you sent.", [
-              { text: "Reset", style: "destructive", onPress: reset },
-              { text: "Cancel", style: "cancel" },
-            ])
-          }
-        >
-          <T semi style={{ flex: 1 }}>
-            Reset demo chats
-          </T>
-        </Row>
-        <T muted size={12} style={{ paddingHorizontal: 20, paddingVertical: 8 }}>
-          Messages are stored on this phone only and replies are simulated until the server is connected.
-        </T>
         <View style={{ height: 1, backgroundColor: colors.divider, marginTop: 8 }} />
-        <Row onPress={() => router.replace("/welcome")}>
+        <Row
+          onPress={async () => {
+            await signOut();
+            router.replace("/welcome");
+          }}
+        >
           <T semi accent>
             Log out
           </T>

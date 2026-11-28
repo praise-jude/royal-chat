@@ -1,28 +1,41 @@
 import { useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { ScrollView, TextInput, View } from "react-native";
 import { ArrowLeft, Users } from "lucide-react-native";
 import { Avatar, Header, IconButton, Row, Screen, T, inputStyle } from "@/components/ui";
-import { chats } from "@/lib/data";
+import { api, type Me } from "@/lib/api";
+import { useSession } from "@/lib/session";
 import { fixed, useTheme } from "@/lib/theme";
 
 export default function NewChat() {
   const router = useRouter();
   const { colors } = useTheme();
+  const { token } = useSession();
   const [query, setQuery] = useState("");
+  const [found, setFound] = useState<Me[]>([]);
+  const [error, setError] = useState("");
 
-  // Contacts sectioned by first letter; the group chat is not a person.
-  const sections = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const people = chats
-      .map((c) => c.contact)
-      .filter((c) => c.id !== "design" && c.name.toLowerCase().includes(q))
-      .sort((a, b) => a.name.localeCompare(b.name));
-    const map = new Map<string, typeof people>();
-    for (const p of people) map.set(p.name[0].toUpperCase(), [...(map.get(p.name[0].toUpperCase()) ?? []), p]);
-    return [...map.entries()];
-  }, [query]);
+  // Debounced people search by username or display name.
+  useEffect(() => {
+    if (query.trim().length < 2) return;
+    const t = setTimeout(() => {
+      api<{ users: Me[] }>(`/users?q=${encodeURIComponent(query.trim())}`, { token })
+        .then((r) => setFound(r.users))
+        .catch(() => setFound([]));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [query, token]);
 
+  async function start(username: string) {
+    try {
+      const { id } = await api<{ id: string }>("/conversations", { token, body: { username } });
+      router.replace(`/chat/${id}`);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  const short = query.trim().length < 2;
   return (
     <Screen>
       <Header
@@ -36,12 +49,14 @@ export default function NewChat() {
       <ScrollView keyboardShouldPersistTaps="handled">
         <View style={{ padding: 12 }}>
           <TextInput
-            accessibilityLabel="Search contacts"
+            accessibilityLabel="Find people"
             value={query}
             onChangeText={setQuery}
-            placeholder="Search contacts"
+            placeholder="Find people by username or name"
             placeholderTextColor={colors.muted}
             selectionColor={fixed.accent}
+            autoCapitalize="none"
+            autoFocus
             style={inputStyle(colors)}
           />
         </View>
@@ -56,23 +71,31 @@ export default function NewChat() {
             </T>
           </Row>
         ))}
-        {sections.map(([letter, people]) => (
-          <View key={letter}>
-            <T heavy size={13} muted style={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 }}>
-              {letter}
-            </T>
-            {people.map((p) => (
-              <Row key={p.id} onPress={() => router.replace(`/chat/${p.id}`)}>
-                <Avatar initials={p.initials} tone={p.tone} size={40} />
-                <T semi>{p.name}</T>
-              </Row>
-            ))}
-          </View>
-        ))}
-        {sections.length === 0 && (
-          <T muted style={{ padding: 16 }}>
-            No contacts match “{query}”.
+        {error ? (
+          <T size={13} style={{ color: "#ff6b7a", padding: 16 }}>
+            {error}
           </T>
+        ) : null}
+        {short ? (
+          <T muted style={{ padding: 16 }}>
+            Type at least 2 letters.
+          </T>
+        ) : found.length === 0 ? (
+          <T muted style={{ padding: 16 }}>
+            No one found.
+          </T>
+        ) : (
+          found.map((u) => (
+            <Row key={u.id} onPress={() => start(u.username)}>
+              <Avatar initials={u.displayName.slice(0, 2).toUpperCase()} size={44} />
+              <View>
+                <T semi>{u.displayName}</T>
+                <T muted size={13}>
+                  @{u.username}
+                </T>
+              </View>
+            </Row>
+          ))
         )}
       </ScrollView>
     </Screen>

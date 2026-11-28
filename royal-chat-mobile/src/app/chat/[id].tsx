@@ -1,140 +1,107 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from "react-native";
-import { ArrowLeft, CheckCheck, FileText, Phone, Send, Video } from "lucide-react-native";
+import { FlatList, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from "react-native";
+import { ArrowLeft, Check, CheckCheck, Phone, Send, Video } from "lucide-react-native";
 import { Avatar, Grad, Header, IconButton, Screen, T, inputStyle } from "@/components/ui";
-import { useChats } from "@/lib/chats";
-import type { Message } from "@/lib/data";
+import { api, shortTime, type ChatMessage, type Conversation } from "@/lib/api";
+import { useSession } from "@/lib/session";
 import { fixed, useTheme } from "@/lib/theme";
 
-function Bubble({ m, onDelete }: { m: Message; onDelete: () => void }) {
+function Bubble({ m }: { m: ChatMessage }) {
   const { colors } = useTheme();
-  const mine = m.from === "me";
-  const align = { maxWidth: "78%" as const, alignSelf: mine ? ("flex-end" as const) : ("flex-start" as const) };
-  const askDelete = () => {
-    if (!mine) return;
-    Alert.alert("Delete message?", "This removes it from this device.", [
-      { text: "Delete", style: "destructive", onPress: onDelete },
-      { text: "Cancel", style: "cancel" },
-    ]);
-  };
-
-  if (m.kind === "file") {
-    return (
-      <Pressable
-        onLongPress={askDelete}
-        style={[
-          align,
-          {
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 12,
-            padding: 12,
-            borderRadius: 18,
-            backgroundColor: colors.surfaceStrong,
-            borderWidth: 1,
-            borderColor: colors.divider,
-          },
-        ]}
-      >
-        <FileText size={28} color={colors.text} strokeWidth={1.8} />
-        <View>
-          <T semi>{m.name}</T>
-          <T muted size={12}>
-            {m.size}
-          </T>
-        </View>
-      </Pressable>
-    );
-  }
-
+  const align = { maxWidth: "78%" as const, alignSelf: m.mine ? ("flex-end" as const) : ("flex-start" as const) };
   const body = (
     <>
-      <T style={mine ? { color: fixed.onAccent } : undefined}>{m.text}</T>
-      {mine && (
-        <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 4 }}>
-          <T size={11} style={{ color: fixed.onAccent, opacity: 0.8 }}>
-            {m.time}
-          </T>
-          {m.read && <CheckCheck size={14} color={fixed.onAccent} />}
-        </View>
-      )}
+      <T style={m.mine ? { color: fixed.onAccent } : undefined}>{m.body}</T>
+      <View style={{ flexDirection: "row", justifyContent: m.mine ? "flex-end" : "flex-start", alignItems: "center", gap: 4 }}>
+        <T size={11} style={m.mine ? { color: fixed.onAccent, opacity: 0.8 } : { opacity: 0.6 }}>
+          {shortTime(m.at)}
+        </T>
+        {m.mine && (m.read ? <CheckCheck size={14} color={fixed.onAccent} /> : <Check size={14} color={fixed.onAccent} />)}
+      </View>
     </>
   );
-  return (
-    <Pressable onLongPress={askDelete} style={align}>
-      {mine ? (
-        <Grad style={{ paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20, borderBottomRightRadius: 6 }}>{body}</Grad>
-      ) : (
-        <View
-          style={{
-            paddingHorizontal: 14,
-            paddingVertical: 9,
-            borderRadius: 20,
-            borderBottomLeftRadius: 6,
-            backgroundColor: colors.surfaceStrong,
-          }}
-        >
-          {body}
-        </View>
-      )}
-    </Pressable>
+  return m.mine ? (
+    <Grad style={[align, { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20, borderBottomRightRadius: 6 }]}>{body}</Grad>
+  ) : (
+    <View style={[align, { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20, borderBottomLeftRadius: 6, backgroundColor: colors.surfaceStrong }]}>
+      {body}
+    </View>
   );
 }
 
-export default function Conversation() {
+export default function Conversation_() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { colors } = useTheme();
-  const { chats, markRead, send, deleteMessage } = useChats();
+  const { token } = useSession();
+  const [other, setOther] = useState<Conversation["other"] | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
-  const list = useRef<FlatList<Message>>(null);
-  const chat = chats.find((c) => c.contact.id === id);
+  const [error, setError] = useState("");
+  const list = useRef<FlatList<ChatMessage>>(null);
+  const lastId = useRef(0);
 
+  // Who is this chat with?
   useEffect(() => {
-    if (id) markRead(id);
-  }, [id, markRead]);
+    api<{ conversations: Conversation[] }>("/conversations", { token })
+      .then((r) => setOther(r.conversations.find((c) => c.id === id)?.other ?? null))
+      .catch(() => {});
+  }, [id, token]);
 
-  const back = (
-    <IconButton label="Back" onPress={() => router.back()}>
-      <ArrowLeft size={22} color={colors.text} />
-    </IconButton>
-  );
+  // Load, then poll for new messages every 2.5s while the screen is open.
+  useEffect(() => {
+    let stop = false;
+    lastId.current = 0;
+    const pull = async (reset: boolean) => {
+      try {
+        const r = await api<{ messages: ChatMessage[] }>(`/conversations/${id}/messages${reset ? "" : `?after=${lastId.current}`}`, { token });
+        if (stop) return;
+        if (reset) setMessages(r.messages);
+        else if (r.messages.length) setMessages((m) => [...m, ...r.messages]);
+        if (r.messages.length) lastId.current = r.messages[r.messages.length - 1].id;
+      } catch (e) {
+        if (!stop && (e as { status?: number }).status === 404) setError("This conversation doesn't exist.");
+      }
+    };
+    pull(true);
+    const t = setInterval(() => pull(false), 2500);
+    return () => {
+      stop = true;
+      clearInterval(t);
+    };
+  }, [id, token]);
 
-  if (!chat) {
-    return (
-      <Screen>
-        <Header left={back} />
-        <T muted style={{ padding: 16 }}>
-          This conversation doesn&apos;t exist.
-        </T>
-      </Screen>
-    );
-  }
-
-  function submit() {
-    const text = draft.trim();
-    if (!text) return;
-    send(chat!.contact.id, text);
+  async function submit() {
+    const body = draft.trim();
+    if (!body) return;
     setDraft("");
+    setError("");
+    try {
+      const { message } = await api<{ message: ChatMessage }>(`/conversations/${id}/messages`, { token, body: { body } });
+      setMessages((m) => [...m, message]);
+      lastId.current = message.id;
+    } catch (e) {
+      setDraft(body);
+      setError((e as Error).message);
+    }
   }
 
+  const name = other?.displayName ?? "Chat";
   return (
     <Screen edges={["top", "bottom"]}>
       <Header
         left={
           <>
-            {back}
-            <Avatar initials={chat.contact.initials} tone={chat.contact.tone} size={38} online={chat.online} />
+            <IconButton label="Back" onPress={() => router.back()}>
+              <ArrowLeft size={22} color={colors.text} />
+            </IconButton>
+            <Avatar initials={name.slice(0, 2).toUpperCase()} size={38} />
             <View>
-              <T heavy>{chat.contact.name}</T>
-              {chat.typing ? (
-                <T size={12} style={{ color: fixed.online }}>
-                  typing…
-                </T>
-              ) : chat.online ? (
-                <T size={12} style={{ color: fixed.online }}>
-                  online
+              <T heavy>{name}</T>
+              {other ? (
+                <T muted size={12}>
+                  @{other.username}
                 </T>
               ) : null}
             </View>
@@ -151,54 +118,35 @@ export default function Conversation() {
           </>
         }
       />
-
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <FlatList
           ref={list}
-          data={chat.messages}
-          keyExtractor={(m) => m.id}
+          data={messages}
+          keyExtractor={(m) => String(m.id)}
           contentContainerStyle={{ padding: 16, gap: 10 }}
           onContentSizeChange={() => list.current?.scrollToEnd({ animated: true })}
-          renderItem={({ item }) => <Bubble m={item} onDelete={() => deleteMessage(chat.contact.id, item.id)} />}
-          ListFooterComponent={
-            chat.typing ? (
-              <View
-                accessibilityLabel={`${chat.contact.name} is typing`}
-                style={{
-                  alignSelf: "flex-start",
-                  flexDirection: "row",
-                  gap: 4,
-                  padding: 13,
-                  borderRadius: 18,
-                  backgroundColor: colors.surfaceStrong,
-                }}
-              >
-                {[0, 1, 2].map((i) => (
-                  <View key={i} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.text, opacity: 0.45 }} />
-                ))}
-              </View>
-            ) : undefined
-          }
+          ListEmptyComponent={<T muted>No messages yet. Say hello.</T>}
+          renderItem={({ item }) => <Bubble m={item} />}
         />
+        {error ? (
+          <T size={13} style={{ color: "#ff6b7a", paddingHorizontal: 16 }}>
+            {error}
+          </T>
+        ) : null}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 12 }}>
           <TextInput
             accessibilityLabel="Message"
             value={draft}
             onChangeText={setDraft}
             onSubmitEditing={submit}
-            placeholder={`Message ${chat.contact.name.split(" ")[0]}`}
+            placeholder={`Message ${name.split(" ")[0]}`}
             placeholderTextColor={colors.muted}
             selectionColor={fixed.accent}
             returnKeyType="send"
+            maxLength={4000}
             style={[inputStyle(colors), { flex: 1, borderRadius: 22 }]}
           />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Send"
-            disabled={!draft.trim()}
-            onPress={submit}
-            style={{ opacity: draft.trim() ? 1 : 0.45 }}
-          >
+          <Pressable accessibilityRole="button" accessibilityLabel="Send" disabled={!draft.trim()} onPress={submit} style={{ opacity: draft.trim() ? 1 : 0.45 }}>
             <Grad style={{ width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center" }}>
               <Send size={20} color={fixed.onAccent} />
             </Grad>
