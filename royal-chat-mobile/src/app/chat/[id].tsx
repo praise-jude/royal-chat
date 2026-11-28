@@ -1,30 +1,42 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, TextInput, View } from "react-native";
-import { ArrowLeft, Check, CheckCheck, CornerUpLeft, Phone, Send, Trash2, Video, X } from "lucide-react-native";
+import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder } from "expo-audio";
+import * as DocumentPicker from "expo-document-picker";
+import * as ImagePicker from "expo-image-picker";
+import { ArrowLeft, Camera, Check, CheckCheck, CornerUpLeft, FileText, Image as ImageIcon, Info, Mic, Paperclip, Phone, Send, Trash2, Video, X } from "lucide-react-native";
+import { AttachmentView } from "@/components/attachments";
 import { Avatar, Grad, Header, IconButton, Screen, T, inputStyle } from "@/components/ui";
-import { REACTIONS, api, presenceText, shortTime, type ChatMessage, type Conversation, type Peer } from "@/lib/api";
+import { REACTIONS, api, presenceText, shortTime, uploadFile, type ChatMessage, type Conversation, type Peer } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { fixed, useTheme } from "@/lib/theme";
 
-function Bubble({ m, other, onLongPress }: { m: ChatMessage; other: string; onLongPress: () => void }) {
+function Bubble({ m, other, group, token, onLongPress }: { m: ChatMessage; other: string; group: boolean; token: string | null; onLongPress: () => void }) {
   const { colors } = useTheme();
   const align = { maxWidth: "80%" as const, alignSelf: m.mine ? ("flex-end" as const) : ("flex-start" as const) };
   const body = (
     <>
+      {group && !m.mine && !m.deleted ? (
+        <T semi size={12} style={{ color: "#9fb1ff", marginBottom: 2 }}>
+          {m.sender}
+        </T>
+      ) : null}
       {m.replyTo && !m.deleted ? (
         <View style={{ marginBottom: 6, paddingVertical: 4, paddingHorizontal: 8, borderLeftWidth: 3, borderLeftColor: "#9fb1ff", borderRadius: 6, backgroundColor: "rgba(255,255,255,0.12)" }}>
           <T semi size={12} style={m.mine ? { color: fixed.onAccent } : undefined}>
-            {m.replyTo.mine ? "You" : other}
+            {m.replyTo.mine ? "You" : group ? "Reply" : other}
           </T>
           <T size={13} numberOfLines={2} style={m.mine ? { color: fixed.onAccent } : { opacity: 0.8 }}>
             {m.replyTo.deleted ? "Message deleted" : m.replyTo.body}
           </T>
         </View>
       ) : null}
-      <T style={[m.mine ? { color: fixed.onAccent } : undefined, m.deleted ? { fontStyle: "italic", opacity: 0.7 } : undefined]}>
-        {m.deleted ? "This message was deleted" : m.body}
-      </T>
+      {m.attachment && !m.deleted ? <AttachmentView a={m.attachment} token={token} mine={m.mine} /> : null}
+      {m.deleted || m.body ? (
+        <T style={[m.mine ? { color: fixed.onAccent } : undefined, m.deleted ? { fontStyle: "italic", opacity: 0.7 } : undefined]}>
+          {m.deleted ? "This message was deleted" : m.body}
+        </T>
+      ) : null}
       <View style={{ flexDirection: "row", justifyContent: m.mine ? "flex-end" : "flex-start", alignItems: "center", gap: 4 }}>
         <T size={11} style={m.mine ? { color: fixed.onAccent, opacity: 0.8 } : { opacity: 0.6 }}>
           {shortTime(m.at)}
@@ -63,7 +75,14 @@ export default function Conversation_() {
   const router = useRouter();
   const { colors } = useTheme();
   const { token } = useSession();
-  const [other, setOther] = useState<Conversation["other"] | null>(null);
+  const [conv, setConv] = useState<Conversation | null>(null);
+  const other = conv?.other ?? null;
+  const group = conv?.kind === "group";
+  const [attachSheet, setAttachSheet] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recStart = useRef(0);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [peer, setPeer] = useState<Peer | null>(null);
   const [draft, setDraft] = useState("");
@@ -75,7 +94,7 @@ export default function Conversation_() {
 
   useEffect(() => {
     api<{ conversations: Conversation[] }>("/conversations", { token })
-      .then((r) => setOther(r.conversations.find((c) => c.id === id)?.other ?? null))
+      .then((r) => setConv(r.conversations.find((c) => c.id === id) ?? null))
       .catch(() => {});
   }, [id, token]);
 
@@ -150,7 +169,73 @@ export default function Conversation_() {
     ]);
   }
 
+  async function sendAttachment(file: { uri: string; name: string; mime: string }, durationMs?: number) {
+    setBusy(true);
+    setError("");
+    try {
+      const att = await uploadFile(token, id, file, durationMs);
+      await api(`/conversations/${id}/messages`, { token, body: { attachmentId: att.id, replyTo: replyTo?.id } });
+      setReplyTo(null);
+      await pull();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function pickPhoto(camera: boolean) {
+    setAttachSheet(false);
+    const perm = camera ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      setError(camera ? "Allow camera access in Settings to take photos." : "Allow photo access in Settings to share pictures.");
+      return;
+    }
+    const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], quality: 0.8 };
+    const r = camera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
+    const a = r.canceled ? null : r.assets[0];
+    if (a) await sendAttachment({ uri: a.uri, name: a.fileName ?? `photo-${Date.now()}.jpg`, mime: a.mimeType ?? "image/jpeg" });
+  }
+
+  async function pickFile() {
+    setAttachSheet(false);
+    const r = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true });
+    const a = r.canceled ? null : r.assets[0];
+    if (a) await sendAttachment({ uri: a.uri, name: a.name, mime: a.mimeType ?? "application/octet-stream" });
+  }
+
+  async function startRecording() {
+    const perm = await AudioModule.requestRecordingPermissionsAsync();
+    if (!perm.granted) {
+      setError("Allow microphone access in Settings to record voice notes.");
+      return;
+    }
+    try {
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+      recStart.current = Date.now();
+      setRecording(true);
+    } catch {
+      setError("Couldn't start recording.");
+    }
+  }
+
+  async function stopRecording(send: boolean) {
+    setRecording(false);
+    try {
+      await recorder.stop();
+      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
+      const uri = recorder.uri;
+      const ms = Date.now() - recStart.current;
+      if (send && uri && ms > 500) await sendAttachment({ uri, name: "voice-note.m4a", mime: "audio/mp4" }, ms);
+    } catch {
+      setError("Couldn't save the recording.");
+    }
+  }
+
   const name = other?.displayName ?? "Chat";
+  const subtitle = group ? (peer?.typing ? `${peer.typingNames.join(", ") || "Someone"} typing…` : `${conv?.memberCount ?? ""} members`) : peer ? presenceText(peer) : "";
   return (
     <Screen edges={["top", "bottom"]}>
       <Header
@@ -159,12 +244,12 @@ export default function Conversation_() {
             <IconButton label="Back" onPress={() => router.back()}>
               <ArrowLeft size={22} color={colors.text} />
             </IconButton>
-            <Avatar initials={name.slice(0, 2).toUpperCase()} size={38} online={peer?.online} />
+            <Avatar initials={name.slice(0, 2).toUpperCase()} size={38} online={group ? false : peer?.online} />
             <View>
               <T heavy>{name}</T>
-              {peer ? (
-                <T size={12} style={peer.online || peer.typing ? { color: fixed.online } : { opacity: 0.6 }}>
-                  {presenceText(peer)}
+              {subtitle ? (
+                <T size={12} style={peer?.typing || (!group && peer?.online) ? { color: fixed.online } : { opacity: 0.6 }}>
+                  {subtitle}
                 </T>
               ) : null}
             </View>
@@ -172,6 +257,11 @@ export default function Conversation_() {
         }
         right={
           <>
+            {group ? (
+              <IconButton label="Group info" onPress={() => router.push(`/group/${id}`)}>
+                <Info size={22} color={colors.accentText} strokeWidth={1.8} />
+              </IconButton>
+            ) : null}
             <IconButton label="Voice call (coming soon)" disabled>
               <Phone size={22} color={colors.accentText} strokeWidth={1.8} />
             </IconButton>
@@ -198,7 +288,7 @@ export default function Conversation_() {
               </View>
             ) : undefined
           }
-          renderItem={({ item }) => <Bubble m={item} other={name} onLongPress={() => setSheet(item)} />}
+          renderItem={({ item }) => <Bubble m={item} other={name} group={group} token={token} onLongPress={() => setSheet(item)} />}
         />
         {error ? (
           <T size={13} style={{ color: "#ff6b7a", paddingHorizontal: 16 }}>
@@ -209,10 +299,10 @@ export default function Conversation_() {
           <View style={{ flexDirection: "row", alignItems: "center", marginHorizontal: 12, padding: 8, gap: 8, borderLeftWidth: 3, borderLeftColor: "#6f86ff", borderRadius: 10, backgroundColor: colors.surface }}>
             <View style={{ flex: 1 }}>
               <T semi size={12}>
-                Replying to {replyTo.mine ? "yourself" : name}
+                Replying to {replyTo.mine ? "yourself" : group ? replyTo.sender : name}
               </T>
               <T muted size={13} numberOfLines={1}>
-                {replyTo.body}
+                {replyTo.body || (replyTo.attachment ? "Attachment" : "")}
               </T>
             </View>
             <IconButton label="Cancel reply" onPress={() => setReplyTo(null)}>
@@ -220,26 +310,71 @@ export default function Conversation_() {
             </IconButton>
           </View>
         ) : null}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 12 }}>
-          <TextInput
-            accessibilityLabel="Message"
-            value={draft}
-            onChangeText={onType}
-            onSubmitEditing={submit}
-            placeholder={`Message ${name.split(" ")[0]}`}
-            placeholderTextColor={colors.muted}
-            selectionColor={fixed.accent}
-            returnKeyType="send"
-            maxLength={4000}
-            style={[inputStyle(colors), { flex: 1, borderRadius: 22 }]}
-          />
-          <Pressable accessibilityRole="button" accessibilityLabel="Send" disabled={!draft.trim()} onPress={submit} style={{ opacity: draft.trim() ? 1 : 0.45 }}>
-            <Grad style={{ width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center" }}>
-              <Send size={20} color={fixed.onAccent} />
-            </Grad>
-          </Pressable>
-        </View>
+        {recording ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 12 }}>
+            <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: "#ff6b7a" }} />
+            <T semi style={{ flex: 1, color: "#ff6b7a" }}>
+              Recording…
+            </T>
+            <IconButton label="Cancel recording" onPress={() => stopRecording(false)}>
+              <X size={22} color={colors.text} />
+            </IconButton>
+            <Pressable accessibilityRole="button" accessibilityLabel="Send voice note" onPress={() => stopRecording(true)}>
+              <Grad style={{ width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center" }}>
+                <Send size={20} color={fixed.onAccent} />
+              </Grad>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 12 }}>
+            <IconButton label="Attach" disabled={busy} onPress={() => setAttachSheet(true)}>
+              <Paperclip size={22} color={colors.accentText} strokeWidth={1.8} />
+            </IconButton>
+            <TextInput
+              accessibilityLabel="Message"
+              value={draft}
+              onChangeText={onType}
+              onSubmitEditing={submit}
+              placeholder={busy ? "Uploading…" : `Message ${name.split(" ")[0]}`}
+              placeholderTextColor={colors.muted}
+              selectionColor={fixed.accent}
+              returnKeyType="send"
+              maxLength={4000}
+              style={[inputStyle(colors), { flex: 1, borderRadius: 22 }]}
+            />
+            {draft.trim() ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="Send" onPress={submit}>
+                <Grad style={{ width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center" }}>
+                  <Send size={20} color={fixed.onAccent} />
+                </Grad>
+              </Pressable>
+            ) : (
+              <Pressable accessibilityRole="button" accessibilityLabel="Record a voice note" disabled={busy} onPress={startRecording} style={{ opacity: busy ? 0.45 : 1 }}>
+                <Grad style={{ width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center" }}>
+                  <Mic size={20} color={fixed.onAccent} />
+                </Grad>
+              </Pressable>
+            )}
+          </View>
+        )}
       </KeyboardAvoidingView>
+
+      <Modal visible={attachSheet} transparent animationType="fade" onRequestClose={() => setAttachSheet(false)}>
+        <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }} onPress={() => setAttachSheet(false)}>
+          <Pressable style={{ padding: 16, gap: 6, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
+            {[
+              { label: "Photo library", icon: ImageIcon, run: () => pickPhoto(false) },
+              { label: "Camera", icon: Camera, run: () => pickPhoto(true) },
+              { label: "File", icon: FileText, run: pickFile },
+            ].map(({ label, icon: Icon, run }) => (
+              <Pressable key={label} accessibilityRole="button" onPress={run} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14 }}>
+                <Icon size={20} color={colors.text} />
+                <T semi>{label}</T>
+              </Pressable>
+            ))}
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       <Modal visible={!!sheet} transparent animationType="fade" onRequestClose={() => setSheet(null)}>
         <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }} onPress={() => setSheet(null)}>

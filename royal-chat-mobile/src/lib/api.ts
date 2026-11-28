@@ -8,16 +8,21 @@ export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "https://chat.royalman
 export type Me = { id: string; username: string; displayName: string };
 export type Conversation = {
   id: string;
+  kind: "direct" | "group";
+  memberCount: number;
   other: Me;
   online: boolean;
   lastSeen: string | null;
-  last: { body: string; at: string; mine: boolean } | null;
+  last: { body: string; at: string; mine: boolean; sender: string | null } | null;
   unread: number;
 };
+export type Attachment = { id: string; name: string; mime: string; size: number; durationMs: number | null };
 export type Reaction = { emoji: string; count: number; mine: boolean };
 export type ChatMessage = {
   id: number;
   mine: boolean;
+  sender: string;
+  attachment: Attachment | null;
   body: string;
   deleted: boolean;
   at: string;
@@ -25,7 +30,8 @@ export type ChatMessage = {
   replyTo: { id: number; mine: boolean; body: string; deleted: boolean } | null;
   reactions: Reaction[];
 };
-export type Peer = { online: boolean; lastSeen: string | null; typing: boolean };
+export type Peer = { online: boolean; lastSeen: string | null; typing: boolean; typingNames: string[] };
+export type Member = { id: string; username: string; displayName: string; role: "admin" | "member"; online: boolean; me: boolean };
 export const REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
 export function presenceText(p: { online: boolean; lastSeen: string | null; typing?: boolean }) {
@@ -70,6 +76,32 @@ export async function api<T>(path: string, opts: { token?: string | null; body?:
   if (!res.ok) throw new ApiError((data as { error?: string }).error ?? "Something went wrong.", res.status);
   return data as T;
 }
+
+/** Uploads a local file (picked or recorded) to a conversation and returns the attachment to reference in a message. */
+export async function uploadFile(token: string | null, convId: string, file: { uri: string; name: string; mime: string }, durationMs?: number): Promise<Attachment> {
+  let res: Response;
+  try {
+    const blob = await (await fetch(file.uri)).blob();
+    res = await fetch(`${API_URL}/api/conversations/${convId}/attachments`, {
+      method: "POST",
+      headers: {
+        "content-type": file.mime || "application/octet-stream",
+        "x-filename": encodeURIComponent(file.name),
+        ...(durationMs ? { "x-duration-ms": String(Math.round(durationMs)) } : {}),
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: blob,
+    });
+  } catch {
+    throw new ApiError("Upload failed. Check your connection.", 0);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError((data as { error?: string }).error ?? "Upload failed.", res.status);
+  return (data as { attachment: Attachment }).attachment;
+}
+
+export const attachmentUrl = (id: string) => `${API_URL}/api/attachments/${id}`;
+export const fileSize = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
 export function initials(name: string) {
   const parts = name.trim().split(/\s+/);

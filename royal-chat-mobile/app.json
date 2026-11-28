@@ -33,7 +33,23 @@
         {
           "contactsPermission": "Royal Chat uses your contacts to show which of your friends are already on Royal Chat. Numbers are only used to find matches."
         }
-      ]
+      ],
+      "expo-sharing",
+      "expo-asset",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Royal Chat uses the microphone to record voice notes and for calls."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Royal Chat lets you pick photos to share in chats.",
+          "cameraPermission": "Royal Chat lets you take photos to share in chats."
+        }
+      ],
+      "expo-notifications"
     ],
     "extra": {
       "router": {

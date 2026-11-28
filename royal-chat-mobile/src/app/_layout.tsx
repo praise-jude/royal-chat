@@ -4,14 +4,32 @@ import {
   Archivo_800ExtraBold,
   useFonts,
 } from "@expo-google-fonts/archivo";
-import { Stack } from "expo-router";
+import * as Notifications from "expo-notifications";
+import { Stack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { useEffect } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { SessionProvider } from "@/lib/session";
+import { registerForPush } from "@/lib/push";
+import { SessionProvider, useSession } from "@/lib/session";
 import { ThemeProvider, useTheme } from "@/lib/theme";
 
 function Shell() {
   const { mode, colors } = useTheme();
+  const { token } = useSession();
+  const router = useRouter();
+
+  // Register for push once signed in; tapping a notification opens that chat.
+  useEffect(() => {
+    if (token) void registerForPush(token);
+  }, [token]);
+  useEffect(() => {
+    const sub = Notifications.addNotificationResponseReceivedListener((r) => {
+      const id = (r.notification.request.content.data as { conversationId?: string } | undefined)?.conversationId;
+      if (id) router.push(`/chat/${id}`);
+    });
+    return () => sub.remove();
+  }, [router]);
+
   return (
     <>
       <StatusBar style={mode === "dark" ? "light" : "dark"} />

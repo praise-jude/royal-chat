@@ -100,17 +100,12 @@ export default function NewChat() {
             style={inputStyle(colors)}
           />
         </View>
-        {["New group", "New community"].map((label) => (
-          <Row key={label} disabled>
-            <Users size={22} color={colors.accentText} />
-            <T semi accent>
-              {label}
-            </T>
-            <T muted size={12}>
-              coming soon
-            </T>
-          </Row>
-        ))}
+        <Row onPress={() => router.push("/new-group")}>
+          <Users size={22} color={colors.accentText} />
+          <T semi accent>
+            New group
+          </T>
+        </Row>
         <View style={{ paddingHorizontal: 12, paddingBottom: 8 }}>
           <Button label={scanning ? "Checking your contacts…" : "Find friends from my contacts"} kind="secondary" disabled={scanning} onPress={findFriends} />
         </View>

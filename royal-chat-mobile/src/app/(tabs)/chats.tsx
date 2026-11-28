@@ -101,7 +101,7 @@ export default function Chats() {
                 </T>
               </View>
               <T muted size={13} numberOfLines={1}>
-                {c.last ? `${c.last.mine ? "You: " : ""}${c.last.body}` : "Say hello"}
+                {c.last ? `${c.last.mine ? "You: " : c.last.sender ? `${c.last.sender}: ` : ""}${c.last.body}` : "Say hello"}
               </T>
             </View>
             {c.unread ? (
