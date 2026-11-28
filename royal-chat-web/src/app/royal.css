@@ -450,3 +450,23 @@ h1, h2, h3, h4 {
   background: var(--glass);
   font-size: 13px;
 }
+
+/* ---- Attachments, voice notes, groups, notifications ---- */
+.bubble .sender { display: block; font-size: 12px; margin-bottom: 2px; color: #9fb1ff; }
+.att-img { display: block; max-width: min(260px, 100%); border-radius: 12px; overflow: hidden; margin-bottom: 4px; }
+.att-img img, video.att-img { display: block; width: 100%; max-height: 320px; object-fit: cover; border-radius: 12px; }
+.att-audio { display: block; width: 240px; max-width: 100%; height: 40px; margin-bottom: 4px; }
+.att-file { display: flex; align-items: center; gap: 10px; padding: 8px 10px; margin-bottom: 4px; border-radius: 12px; background: rgba(255, 255, 255, 0.12); color: inherit; text-decoration: none; }
+.att-file span { display: grid; min-width: 0; }
+.att-file strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; font-size: 14px; }
+.att-file small { opacity: 0.7; font-size: 12px; }
+.rec-live { flex: 1; display: flex; align-items: center; gap: 8px; color: var(--danger); font-weight: 600; }
+.rec-live i { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: rec-pulse 1s infinite; }
+@keyframes rec-pulse { 50% { opacity: 0.3; } }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--glass-border, rgba(255,255,255,.18)); background: rgba(111, 134, 255, 0.18); color: inherit; font-size: 13px; cursor: pointer; }
+.notify-banner { display: flex; align-items: center; gap: 8px; margin: 0 12px 8px; padding: 8px 12px; border-radius: 12px; border: 1px dashed rgba(159, 177, 255, 0.5); background: transparent; color: inherit; cursor: pointer; font: inherit; font-size: 13px; }
+.group-panel { position: absolute; inset: 0 0 0 auto; width: min(360px, 100%); z-index: 20; overflow-y: auto; background: var(--bg-end, #0b1030); border-left: 1px solid rgba(255, 255, 255, 0.1); }
+.group-rename { display: flex; gap: 8px; padding: 0 16px; }
+.role-tag { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: rgba(111, 134, 255, 0.25); }
+.convo { position: relative; }

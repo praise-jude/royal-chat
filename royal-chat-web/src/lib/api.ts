@@ -1,16 +1,21 @@
 export type Me = { id: string; username: string; displayName: string };
 export type Conversation = {
   id: string;
+  kind: "direct" | "group";
+  memberCount: number;
   other: Me;
   online: boolean;
   lastSeen: string | null;
-  last: { body: string; at: string; mine: boolean } | null;
+  last: { body: string; at: string; mine: boolean; sender: string | null } | null;
   unread: number;
 };
+export type Attachment = { id: string; name: string; mime: string; size: number; durationMs: number | null };
 export type Reaction = { emoji: string; count: number; mine: boolean };
 export type ChatMessage = {
   id: number;
   mine: boolean;
+  sender: string;
+  attachment: Attachment | null;
   body: string;
   deleted: boolean;
   at: string;
@@ -18,7 +23,8 @@ export type ChatMessage = {
   replyTo: { id: number; mine: boolean; body: string; deleted: boolean } | null;
   reactions: Reaction[];
 };
-export type Peer = { online: boolean; lastSeen: string | null; typing: boolean };
+export type Peer = { online: boolean; lastSeen: string | null; typing: boolean; typingNames: string[] };
+export type Member = { id: string; username: string; displayName: string; role: "admin" | "member"; online: boolean; me: boolean };
 export const REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
 export function presenceText(p: { online: boolean; lastSeen: string | null; typing?: boolean }) {
@@ -48,6 +54,24 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
   if (!res.ok) throw new ApiError(data.error ?? "Something went wrong.", res.status);
   return data as T;
 }
+
+/** Uploads a file or recorded blob to a conversation; returns the attachment to reference when sending the message. */
+export async function uploadFile(convId: string, file: Blob, name: string, durationMs?: number): Promise<Attachment> {
+  const res = await fetch(`/api/conversations/${convId}/attachments`, {
+    method: "POST",
+    headers: {
+      "content-type": file.type || "application/octet-stream",
+      "x-filename": encodeURIComponent(name),
+      ...(durationMs ? { "x-duration-ms": String(Math.round(durationMs)) } : {}),
+    },
+    body: file,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.error ?? "Upload failed.", res.status);
+  return data.attachment as Attachment;
+}
+
+export const fileSize = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
 export function initials(name: string) {
   const parts = name.trim().split(/\s+/);

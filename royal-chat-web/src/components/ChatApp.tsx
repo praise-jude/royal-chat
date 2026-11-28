@@ -1,13 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Check, CheckCheck, CornerUpLeft, MoreHorizontal, Phone, Search, SquarePen, Trash2, Video, X } from "lucide-react";
+import { ArrowLeft, Bell, Check, CheckCheck, CornerUpLeft, FileText, Info, Mic, MoreHorizontal, Paperclip, Phone, Search, Send, SquarePen, Trash2, Users, Video, X } from "lucide-react";
+import GroupPanel from "@/components/GroupPanel";
+import { enablePush, pushState } from "@/lib/push";
 import {
   REACTIONS,
   api,
+  fileSize,
   initials,
   presenceText,
   shortTime,
+  uploadFile,
+  type Attachment,
   type ChatMessage,
   type Conversation,
   type Me,
@@ -22,6 +27,28 @@ function Avatar({ name, size, online }: { name: string; size: number; online?: b
       </div>
       {online && <span className="online-dot" />}
     </div>
+  );
+}
+
+function AttachmentView({ a }: { a: Attachment }) {
+  const src = `/api/attachments/${a.id}`;
+  if (/^image\/(jpeg|png|gif|webp)$/.test(a.mime))
+    return (
+      <a href={src} target="_blank" rel="noreferrer" className="att-img">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={a.name} loading="lazy" />
+      </a>
+    );
+  if (a.mime.startsWith("audio/")) return <audio className="att-audio" controls preload="none" src={src} aria-label="Voice message" />;
+  if (/^video\/(mp4|webm|quicktime)$/.test(a.mime)) return <video className="att-img" controls preload="metadata" src={src} />;
+  return (
+    <a className="att-file" href={src} download={a.name}>
+      <FileText size={22} />
+      <span>
+        <strong>{a.name}</strong>
+        <small>{fileSize(a.size)}</small>
+      </span>
+    </a>
   );
 }
 
@@ -40,6 +67,15 @@ export default function ChatApp() {
   const [picking, setPicking] = useState(false);
   const [find, setFind] = useState("");
   const [found, setFound] = useState<Me[]>([]);
+  const [groupMode, setGroupMode] = useState(false);
+  const [groupName, setGroupName] = useState("");
+  const [groupSel, setGroupSel] = useState<Me[]>([]);
+  const [showInfo, setShowInfo] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [push, setPush] = useState<"on" | "off" | "denied" | "unsupported">("unsupported");
+  const recorder = useRef<{ rec: MediaRecorder; start: number; cancel: boolean } | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const thread = useRef<HTMLDivElement>(null);
   const lastTyping = useRef(0);
 
@@ -51,6 +87,10 @@ export default function ChatApp() {
     } catch {
       /* transient network error: the next poll retries */
     }
+  }, []);
+
+  useEffect(() => {
+    pushState().then(setPush);
   }, []);
 
   // Chat list refreshes every 4 seconds.
@@ -113,6 +153,7 @@ export default function ChatApp() {
     setPeer(null);
     setReplyTo(null);
     setMenuFor(null);
+    setShowInfo(false);
     setMobileOpen(true);
     setConvs((cs) => cs.map((c) => (c.id === id ? { ...c, unread: 0 } : c)));
   }
@@ -176,6 +217,77 @@ export default function ChatApp() {
     loadConvs();
   }
 
+  async function sendFile(file: Blob, name: string, durationMs?: number) {
+    if (!activeId) return;
+    setBusy(true);
+    setError("");
+    try {
+      const attachment = await uploadFile(activeId, file, name, durationMs);
+      await api(`/conversations/${activeId}/messages`, { body: { attachmentId: attachment.id, replyTo: replyTo?.id } });
+      setReplyTo(null);
+      await pull();
+      loadConvs();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleRecord() {
+    if (recorder.current) {
+      recorder.current.rec.stop();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+      const state = { rec, start: Date.now(), cancel: false };
+      rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      rec.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        recorder.current = null;
+        setRecording(false);
+        if (state.cancel || !chunks.length) return;
+        const type = rec.mimeType.split(";")[0] || "audio/webm";
+        const ext = type.includes("mp4") ? "m4a" : type.includes("ogg") ? "ogg" : "webm";
+        void sendFile(new Blob(chunks, { type }), `voice-note.${ext}`, Date.now() - state.start);
+      };
+      recorder.current = state;
+      rec.start();
+      setRecording(true);
+    } catch {
+      setError("Allow microphone access to record voice notes.");
+    }
+  }
+
+  function cancelRecord() {
+    if (recorder.current) {
+      recorder.current.cancel = true;
+      recorder.current.rec.stop();
+    }
+  }
+
+  async function createGroup() {
+    try {
+      const { id } = await api<{ id: string }>("/conversations/group", { body: { name: groupName.trim(), usernames: groupSel.map((u) => u.username) } });
+      setPicking(false);
+      setGroupMode(false);
+      setGroupName("");
+      setGroupSel([]);
+      setFind("");
+      setFound([]);
+      await loadConvs();
+      open(id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  const isGroup = active?.kind === "group";
+  const headline = !active ? "" : isGroup ? (peer?.typing ? `${peer.typingNames.join(", ") || "Someone"} typing…` : `${active.memberCount} members`) : peer ? presenceText(peer) : "";
+
   return (
     <div className="chats" data-open={mobileOpen}>
       <section className="list-pane" aria-label="Chat list">
@@ -194,6 +306,28 @@ export default function ChatApp() {
 
         {picking ? (
           <div className="search">
+            <div className="seg" role="tablist" style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+              <button type="button" role="tab" aria-selected={!groupMode} className={`btn ${groupMode ? "btn-ghost" : "btn-primary"}`} onClick={() => setGroupMode(false)}>
+                New chat
+              </button>
+              <button type="button" role="tab" aria-selected={groupMode} className={`btn ${groupMode ? "btn-primary" : "btn-ghost"}`} onClick={() => setGroupMode(true)}>
+                <Users size={14} /> New group
+              </button>
+            </div>
+            {groupMode && (
+              <>
+                <input className="input" placeholder="Group name" aria-label="Group name" value={groupName} maxLength={80} onChange={(e) => setGroupName(e.target.value)} style={{ marginBottom: 8 }} />
+                {groupSel.length > 0 && (
+                  <div className="chips">
+                    {groupSel.map((u) => (
+                      <button key={u.id} type="button" className="chip" onClick={() => setGroupSel((g) => g.filter((x) => x.id !== u.id))} aria-label={`Remove ${u.displayName}`}>
+                        {u.displayName} <X size={12} />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
             <input
               className="input"
               placeholder="Find people by username"
@@ -213,7 +347,12 @@ export default function ChatApp() {
                 </p>
               ) : (
                 found.map((u) => (
-                  <button key={u.id} type="button" className="row" onClick={() => startChat(u.username)}>
+                  <button
+                    key={u.id}
+                    type="button"
+                    className="row"
+                    onClick={() => (groupMode ? setGroupSel((g) => (g.some((x) => x.id === u.id) ? g : [...g, u])) : startChat(u.username))}
+                  >
                     <Avatar name={u.displayName} size={40} />
                     <div className="row-main">
                       <div className="row-top">
@@ -225,6 +364,11 @@ export default function ChatApp() {
                 ))
               )}
             </div>
+            {groupMode && (
+              <button type="button" className="btn btn-primary" style={{ width: "100%", marginTop: 8 }} disabled={!groupName.trim() || groupSel.length === 0} onClick={createGroup}>
+                Create group ({groupSel.length})
+              </button>
+            )}
           </div>
         ) : (
           <div className="search" style={{ position: "relative" }}>
@@ -240,6 +384,11 @@ export default function ChatApp() {
           </div>
         )}
 
+        {push === "off" && (
+          <button type="button" className="notify-banner" onClick={() => enablePush().then(setPush)}>
+            <Bell size={16} /> Turn on message notifications
+          </button>
+        )}
         <div className="rows">
           {loaded && convs.length === 0 && (
             <p className="text-muted" style={{ padding: 16 }}>
@@ -260,7 +409,7 @@ export default function ChatApp() {
                   <span className="row-time text-muted">{c.last ? shortTime(c.last.at) : ""}</span>
                 </div>
                 <div className="row-preview text-muted">
-                  {c.last ? `${c.last.mine ? "You: " : ""}${c.last.body}` : "Say hello"}
+                  {c.last ? `${c.last.mine ? "You: " : c.last.sender ? `${c.last.sender}: ` : ""}${c.last.body}` : "Say hello"}
                 </div>
               </div>
               {c.unread ? <span className="badge">{c.unread}</span> : null}
@@ -281,13 +430,18 @@ export default function ChatApp() {
               >
                 <ArrowLeft size={20} />
               </button>
-              <Avatar name={active.other.displayName} size={38} online={peer?.online ?? active.online} />
+              <Avatar name={active.other.displayName} size={38} online={isGroup ? false : (peer?.online ?? active.online)} />
               <div className="who">
                 <strong>{active.other.displayName}</strong>
-                <div className={peer?.typing || peer?.online ? "status-online" : "text-muted"} style={{ fontSize: 12 }}>
-                  {peer ? presenceText(peer) : ""}
+                <div className={peer?.typing || (!isGroup && peer?.online) ? "status-online" : "text-muted"} style={{ fontSize: 12 }}>
+                  {headline}
                 </div>
               </div>
+              {isGroup && (
+                <button type="button" className="btn btn-ghost btn-icon" aria-label="Group info" onClick={() => setShowInfo((v) => !v)}>
+                  <Info size={20} strokeWidth={1.8} />
+                </button>
+              )}
               <button type="button" className="btn btn-ghost btn-icon" aria-label="Voice call (coming soon)" disabled>
                 <Phone size={20} strokeWidth={1.8} />
               </button>
@@ -301,13 +455,16 @@ export default function ChatApp() {
               {messages.map((m) => (
                 <div key={m.id} className={`msg ${m.mine ? "mine" : ""}`}>
                   <div className={`bubble ${m.mine ? "mine" : ""} ${m.deleted ? "deleted" : ""}`}>
+                    {isGroup && !m.mine && <strong className="sender">{m.sender}</strong>}
                     {m.replyTo && !m.deleted && (
                       <div className="quote">
-                        <strong>{m.replyTo.mine ? "You" : active.other.displayName}</strong>
+                        <strong>{m.replyTo.mine ? "You" : isGroup ? "Reply" : active.other.displayName}</strong>
                         <div>{m.replyTo.deleted ? "Message deleted" : m.replyTo.body}</div>
                       </div>
                     )}
-                    {m.deleted ? <em>This message was deleted</em> : m.body}
+                    {m.deleted ? <em>This message was deleted</em> : null}
+                    {m.attachment && <AttachmentView a={m.attachment} />}
+                    {!m.deleted && m.body}
                     <div className="meta" style={{ justifyContent: m.mine ? "flex-end" : "flex-start" }}>
                       {shortTime(m.at)}
                       {m.mine && !m.deleted && (m.read ? <CheckCheck size={14} aria-label="Read" /> : <Check size={14} aria-label="Sent" />)}
@@ -366,7 +523,7 @@ export default function ChatApp() {
                 </div>
               ))}
               {peer?.typing && (
-                <div className="typing" aria-label={`${active.other.displayName} is typing`}>
+                <div className="typing" aria-label="Someone is typing">
                   <i />
                   <i />
                   <i />
@@ -382,8 +539,8 @@ export default function ChatApp() {
             {replyTo && (
               <div className="reply-bar">
                 <div>
-                  <strong>Replying to {replyTo.mine ? "yourself" : active.other.displayName}</strong>
-                  <div className="text-muted">{replyTo.body.slice(0, 100)}</div>
+                  <strong>Replying to {replyTo.mine ? "yourself" : isGroup ? replyTo.sender : active.other.displayName}</strong>
+                  <div className="text-muted">{replyTo.body.slice(0, 100) || (replyTo.attachment ? "Attachment" : "")}</div>
                 </div>
                 <button type="button" className="btn btn-ghost btn-icon" aria-label="Cancel reply" onClick={() => setReplyTo(null)}>
                   <X size={16} />
@@ -392,17 +549,65 @@ export default function ChatApp() {
             )}
             <form className="composer" onSubmit={send}>
               <input
-                className="input"
-                placeholder={`Message ${active.other.displayName.split(" ")[0]}`}
-                aria-label="Message"
-                value={draft}
-                maxLength={4000}
-                onChange={(e) => onType(e.target.value)}
+                ref={fileInput}
+                type="file"
+                hidden
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) void sendFile(f, f.name);
+                }}
               />
-              <button type="submit" className="btn btn-primary" disabled={!draft.trim()}>
-                Send
-              </button>
+              {recording ? (
+                <>
+                  <span className="rec-live" role="status">
+                    <i /> Recording… tap send to share
+                  </span>
+                  <button type="button" className="btn btn-ghost btn-icon" aria-label="Cancel recording" onClick={cancelRecord}>
+                    <X size={20} />
+                  </button>
+                  <button type="button" className="btn btn-primary btn-icon" aria-label="Send voice note" onClick={toggleRecord}>
+                    <Send size={18} />
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button type="button" className="btn btn-ghost btn-icon" aria-label="Attach a photo or file" disabled={busy} onClick={() => fileInput.current?.click()}>
+                    <Paperclip size={20} strokeWidth={1.8} />
+                  </button>
+                  <input
+                    className="input"
+                    placeholder={busy ? "Uploading…" : `Message ${active.other.displayName.split(" ")[0]}`}
+                    aria-label="Message"
+                    value={draft}
+                    maxLength={4000}
+                    onChange={(e) => onType(e.target.value)}
+                  />
+                  {draft.trim() ? (
+                    <button type="submit" className="btn btn-primary">
+                      Send
+                    </button>
+                  ) : (
+                    <button type="button" className="btn btn-ghost btn-icon" aria-label="Record a voice note" disabled={busy} onClick={toggleRecord}>
+                      <Mic size={20} strokeWidth={1.8} />
+                    </button>
+                  )}
+                </>
+              )}
             </form>
+            {showInfo && isGroup && activeId && (
+              <GroupPanel
+                convId={activeId}
+                onClose={() => setShowInfo(false)}
+                onChanged={loadConvs}
+                onLeft={() => {
+                  setShowInfo(false);
+                  setActiveId(null);
+                  setMobileOpen(false);
+                  loadConvs();
+                }}
+              />
+            )}
           </>
         ) : (
           <div style={{ display: "grid", placeItems: "center", height: "100%" }} className="text-muted">

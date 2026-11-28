@@ -12,8 +12,8 @@ export async function PUT(req: Request, ctx: RouteContext<"/api/conversations/[i
   if (!/^[0-9a-f-]{36}$/i.test(id) || !Number.isSafeInteger(messageId)) return fail("Message not found.", 404);
 
   const visible = await pool.query(
-    `SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id
-     WHERE m.id = $1 AND c.id = $2 AND (c.user_a = $3 OR c.user_b = $3) AND m.deleted_at IS NULL`,
+    `SELECT 1 FROM messages m JOIN conversation_members c ON c.conversation_id = m.conversation_id
+     WHERE m.id = $1 AND c.conversation_id = $2 AND c.user_id = $3 AND m.deleted_at IS NULL`,
     [messageId, id, me.id],
   );
   if (!visible.rowCount) return fail("Message not found.", 404);

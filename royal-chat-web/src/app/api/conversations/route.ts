@@ -6,28 +6,52 @@ export async function GET(req: Request) {
   const me = await getUser(req);
   if (!me) return fail("Not signed in.", 401);
   const { rows } = await pool.query(
-    `SELECT c.id, o.id AS other_id, o.username, o.display_name, o.last_seen,
+    `SELECT c.id, c.kind, c.title, o.id AS other_id, o.username, o.display_name, o.last_seen,
+            (SELECT count(*) FROM conversation_members WHERE conversation_id = c.id)::int AS member_count,
             lm.body AS last_body, lm.created_at AS last_at, lm.sender_id AS last_sender, lm.deleted_at AS last_deleted,
+            lm.mime AS last_mime, lm.sender_name AS last_sender_name,
             (SELECT count(*) FROM messages m
-              WHERE m.conversation_id = c.id AND m.sender_id <> $1 AND m.read_at IS NULL AND m.deleted_at IS NULL)::int AS unread
-     FROM conversations c
-     JOIN users o ON o.id = CASE WHEN c.user_a = $1 THEN c.user_b ELSE c.user_a END
+              WHERE m.conversation_id = c.id AND m.sender_id <> $1 AND m.id > me.last_read_id AND m.deleted_at IS NULL)::int AS unread
+     FROM conversation_members me
+     JOIN conversations c ON c.id = me.conversation_id
      LEFT JOIN LATERAL (
-       SELECT body, created_at, sender_id, deleted_at FROM messages WHERE conversation_id = c.id ORDER BY id DESC LIMIT 1
+       SELECT u.id, u.username, u.display_name, u.last_seen FROM conversation_members x JOIN users u ON u.id = x.user_id
+       WHERE c.kind = 'direct' AND x.conversation_id = c.id AND x.user_id <> $1 LIMIT 1
+     ) o ON true
+     LEFT JOIN LATERAL (
+       SELECT m.body, m.created_at, m.sender_id, m.deleted_at, a.mime, s.display_name AS sender_name
+       FROM messages m LEFT JOIN attachments a ON a.id = m.attachment_id JOIN users s ON s.id = m.sender_id
+       WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1
      ) lm ON true
-     WHERE c.user_a = $1 OR c.user_b = $1
+     WHERE me.user_id = $1
      ORDER BY COALESCE(lm.created_at, c.created_at) DESC`,
     [me.id],
   );
+  const label = (body: string, mime: string | null) =>
+    body || (!mime ? "" : mime.startsWith("image/") ? "📷 Photo" : mime.startsWith("audio/") ? "🎤 Voice message" : mime.startsWith("video/") ? "🎬 Video" : "📎 File");
   return json({
-    conversations: rows.map((r) => ({
-      id: r.id,
-      other: { id: r.other_id, username: r.username, displayName: r.display_name },
-      online: isOnline(r.last_seen),
-      lastSeen: r.last_seen,
-      last: r.last_at ? { body: r.last_deleted ? "Message deleted" : r.last_body, at: r.last_at, mine: r.last_sender === me.id } : null,
-      unread: r.unread,
-    })),
+    conversations: rows.map((r) => {
+      const group = r.kind === "group";
+      return {
+        id: r.id,
+        kind: r.kind,
+        memberCount: r.member_count,
+        other: group
+          ? { id: r.id, username: "", displayName: r.title ?? "Group" }
+          : { id: r.other_id, username: r.username, displayName: r.display_name },
+        online: group ? false : isOnline(r.last_seen),
+        lastSeen: group ? null : r.last_seen,
+        last: r.last_at
+          ? {
+              body: r.last_deleted ? "Message deleted" : label(r.last_body, r.last_mime),
+              at: r.last_at,
+              mine: r.last_sender === me.id,
+              sender: group && r.last_sender !== me.id ? String(r.last_sender_name).split(" ")[0] : null,
+            }
+          : null,
+        unread: r.unread,
+      };
+    }),
   });
 }
 
@@ -42,7 +66,20 @@ export async function POST(req: Request) {
   if (other.id === me.id) return fail("You can't chat with yourself.");
 
   const [a, b] = me.id < other.id ? [me.id, other.id] : [other.id, me.id];
-  await pool.query("INSERT INTO conversations (user_a, user_b) VALUES ($1, $2) ON CONFLICT DO NOTHING", [a, b]);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const ins = await client.query("INSERT INTO conversations (user_a, user_b) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING id", [a, b]);
+    if (ins.rows[0]) {
+      await client.query("INSERT INTO conversation_members (conversation_id, user_id) VALUES ($1, $2), ($1, $3)", [ins.rows[0].id, a, b]);
+    }
+    await client.query("COMMIT");
+  } catch (e) {
+    await client.query("ROLLBACK");
+    throw e;
+  } finally {
+    client.release();
+  }
   const { rows } = await pool.query("SELECT id FROM conversations WHERE user_a = $1 AND user_b = $2", [a, b]);
   return json({ id: rows[0].id });
 }

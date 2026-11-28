@@ -1,5 +1,9 @@
 import { fail, getUser, json } from "@/server/auth";
+import { unlink } from "node:fs/promises";
+import path from "node:path";
 import { pool } from "@/server/db";
+
+const UPLOAD_DIR = process.env.UPLOAD_DIR ?? path.join(process.cwd(), ".uploads");
 
 // Delete for everyone: only the sender, and the text is wiped on the server (a "message deleted" placeholder remains).
 export async function DELETE(req: Request, ctx: RouteContext<"/api/conversations/[id]/messages/[mid]">) {
@@ -14,5 +18,8 @@ export async function DELETE(req: Request, ctx: RouteContext<"/api/conversations
   );
   if (!r.rowCount) return fail("You can only delete your own messages.", 403);
   await pool.query("DELETE FROM message_reactions WHERE message_id = $1", [messageId]);
+  // Remove the attached file too.
+  const att = await pool.query("DELETE FROM attachments WHERE id = (SELECT attachment_id FROM messages WHERE id = $1) RETURNING id", [messageId]);
+  if (att.rows[0]) await unlink(path.join(UPLOAD_DIR, att.rows[0].id)).catch(() => {});
   return json({ ok: true });
 }
