@@ -1,13 +1,26 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Check, CheckCheck, Phone, Search, SquarePen, Video, X } from "lucide-react";
-import { api, initials, shortTime, type ChatMessage, type Conversation, type Me } from "@/lib/api";
+import { ArrowLeft, Check, CheckCheck, CornerUpLeft, MoreHorizontal, Phone, Search, SquarePen, Trash2, Video, X } from "lucide-react";
+import {
+  REACTIONS,
+  api,
+  initials,
+  presenceText,
+  shortTime,
+  type ChatMessage,
+  type Conversation,
+  type Me,
+  type Peer,
+} from "@/lib/api";
 
-function Avatar({ name, size }: { name: string; size: number }) {
+function Avatar({ name, size, online }: { name: string; size: number; online?: boolean }) {
   return (
-    <div className="avatar" style={{ width: size, height: size, fontSize: Math.round(size * 0.34) }} aria-hidden>
-      {initials(name)}
+    <div className="avatar-wrap" aria-hidden>
+      <div className="avatar" style={{ width: size, height: size, fontSize: Math.round(size * 0.34) }}>
+        {initials(name)}
+      </div>
+      {online && <span className="online-dot" />}
     </div>
   );
 }
@@ -17,15 +30,18 @@ export default function ChatApp() {
   const [loaded, setLoaded] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [peer, setPeer] = useState<Peer | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState("");
+  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const [menuFor, setMenuFor] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [picking, setPicking] = useState(false);
   const [find, setFind] = useState("");
   const [found, setFound] = useState<Me[]>([]);
   const thread = useRef<HTMLDivElement>(null);
-  const lastId = useRef(0);
+  const lastTyping = useRef(0);
 
   const loadConvs = useCallback(async () => {
     try {
@@ -37,7 +53,7 @@ export default function ChatApp() {
     }
   }, []);
 
-  // Poll the chat list every 4 seconds (no websockets yet).
+  // Chat list refreshes every 4 seconds.
   useEffect(() => {
     const first = setTimeout(loadConvs, 0);
     const t = setInterval(loadConvs, 4000);
@@ -47,35 +63,32 @@ export default function ChatApp() {
     };
   }, [loadConvs]);
 
-  // Load and poll the open conversation.
-  useEffect(() => {
+  const pull = useCallback(async () => {
     if (!activeId) return;
-    let stop = false;
-    lastId.current = 0;
-    const pull = async (reset: boolean) => {
-      try {
-        const r = await api<{ messages: ChatMessage[] }>(
-          `/conversations/${activeId}/messages${reset ? "" : `?after=${lastId.current}`}`,
-        );
-        if (stop) return;
-        if (reset) setMessages(r.messages);
-        else if (r.messages.length) setMessages((m) => [...m, ...r.messages]);
-        if (r.messages.length) lastId.current = r.messages[r.messages.length - 1].id;
-      } catch {
-        /* retry on next tick */
-      }
-    };
-    pull(true);
-    const t = setInterval(() => pull(false), 2500);
-    return () => {
-      stop = true;
-      clearInterval(t);
-    };
+    try {
+      const r = await api<{ messages: ChatMessage[]; peer: Peer }>(`/conversations/${activeId}/messages`);
+      setMessages(r.messages);
+      setPeer(r.peer);
+    } catch {
+      /* retry on next tick */
+    }
   }, [activeId]);
 
+  // The open conversation refreshes every 1.5 seconds (messages, ticks, reactions, typing, presence).
+  useEffect(() => {
+    if (!activeId) return;
+    const first = setTimeout(pull, 0);
+    const t = setInterval(pull, 1500);
+    return () => {
+      clearTimeout(first);
+      clearInterval(t);
+    };
+  }, [activeId, pull]);
+
+  const lastId = messages.length ? messages[messages.length - 1].id : 0;
   useEffect(() => {
     thread.current?.scrollTo({ top: thread.current.scrollHeight });
-  }, [messages.length, activeId]);
+  }, [lastId, activeId]);
 
   // People search for "new chat".
   useEffect(() => {
@@ -97,6 +110,9 @@ export default function ChatApp() {
   function open(id: string) {
     setActiveId(id);
     setMessages([]);
+    setPeer(null);
+    setReplyTo(null);
+    setMenuFor(null);
     setMobileOpen(true);
     setConvs((cs) => cs.map((c) => (c.id === id ? { ...c, unread: 0 } : c)));
   }
@@ -118,17 +134,46 @@ export default function ChatApp() {
     e.preventDefault();
     const body = draft.trim();
     if (!body || !activeId) return;
+    const reply = replyTo;
     setDraft("");
+    setReplyTo(null);
     setError("");
     try {
-      const { message } = await api<{ message: ChatMessage }>(`/conversations/${activeId}/messages`, { body: { body } });
-      setMessages((m) => [...m, message]);
-      lastId.current = message.id;
+      await api(`/conversations/${activeId}/messages`, { body: { body, replyTo: reply?.id } });
+      await pull();
       loadConvs();
     } catch (err) {
       setDraft(body);
+      setReplyTo(reply);
       setError((err as Error).message);
     }
+  }
+
+  function onType(v: string) {
+    setDraft(v);
+    // Tell the server we're typing, at most once every 2 seconds.
+    if (activeId && v && Date.now() - lastTyping.current > 2000) {
+      lastTyping.current = Date.now();
+      api(`/conversations/${activeId}/typing`, { method: "POST", body: {} }).catch(() => {});
+    }
+  }
+
+  async function react(m: ChatMessage, emoji: string) {
+    setMenuFor(null);
+    const mineNow = m.reactions.find((r) => r.mine)?.emoji;
+    await api(`/conversations/${activeId}/messages/${m.id}/reaction`, {
+      method: "PUT",
+      body: { emoji: mineNow === emoji ? null : emoji },
+    }).catch((e) => setError((e as Error).message));
+    pull();
+  }
+
+  async function remove(m: ChatMessage) {
+    setMenuFor(null);
+    if (!window.confirm("Delete this message for everyone?")) return;
+    await api(`/conversations/${activeId}/messages/${m.id}`, { method: "DELETE" }).catch((e) => setError((e as Error).message));
+    pull();
+    loadConvs();
   }
 
   return (
@@ -208,7 +253,7 @@ export default function ChatApp() {
           )}
           {visible.map((c) => (
             <button key={c.id} type="button" className="row" aria-current={c.id === activeId} onClick={() => open(c.id)}>
-              <Avatar name={c.other.displayName} size={46} />
+              <Avatar name={c.other.displayName} size={46} online={c.online} />
               <div className="row-main">
                 <div className="row-top">
                   <span>{c.other.displayName}</span>
@@ -236,11 +281,11 @@ export default function ChatApp() {
               >
                 <ArrowLeft size={20} />
               </button>
-              <Avatar name={active.other.displayName} size={38} />
+              <Avatar name={active.other.displayName} size={38} online={peer?.online ?? active.online} />
               <div className="who">
                 <strong>{active.other.displayName}</strong>
-                <div className="text-muted" style={{ fontSize: 12 }}>
-                  @{active.other.username}
+                <div className={peer?.typing || peer?.online ? "status-online" : "text-muted"} style={{ fontSize: 12 }}>
+                  {peer ? presenceText(peer) : ""}
                 </div>
               </div>
               <button type="button" className="btn btn-ghost btn-icon" aria-label="Voice call (coming soon)" disabled>
@@ -251,23 +296,99 @@ export default function ChatApp() {
               </button>
             </header>
 
-            <div className="thread" role="log" aria-live="polite" ref={thread}>
+            <div className="thread" role="log" aria-live="polite" ref={thread} onClick={() => setMenuFor(null)}>
               {messages.length === 0 && <p className="text-muted">No messages yet. Say hello.</p>}
               {messages.map((m) => (
-                <div key={m.id} className={`bubble ${m.mine ? "mine" : ""}`}>
-                  {m.body}
-                  <div className="meta" style={{ justifyContent: m.mine ? "flex-end" : "flex-start" }}>
-                    {shortTime(m.at)}
-                    {m.mine && (m.read ? <CheckCheck size={14} aria-label="Read" /> : <Check size={14} aria-label="Sent" />)}
+                <div key={m.id} className={`msg ${m.mine ? "mine" : ""}`}>
+                  <div className={`bubble ${m.mine ? "mine" : ""} ${m.deleted ? "deleted" : ""}`}>
+                    {m.replyTo && !m.deleted && (
+                      <div className="quote">
+                        <strong>{m.replyTo.mine ? "You" : active.other.displayName}</strong>
+                        <div>{m.replyTo.deleted ? "Message deleted" : m.replyTo.body}</div>
+                      </div>
+                    )}
+                    {m.deleted ? <em>This message was deleted</em> : m.body}
+                    <div className="meta" style={{ justifyContent: m.mine ? "flex-end" : "flex-start" }}>
+                      {shortTime(m.at)}
+                      {m.mine && !m.deleted && (m.read ? <CheckCheck size={14} aria-label="Read" /> : <Check size={14} aria-label="Sent" />)}
+                    </div>
                   </div>
+                  {m.reactions.length > 0 && (
+                    <div className="reactions">
+                      {m.reactions.map((r) => (
+                        <span key={r.emoji} className={r.mine ? "mine" : ""}>
+                          {r.emoji} {r.count > 1 ? r.count : ""}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {!m.deleted && (
+                    <div className="msg-actions">
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon"
+                        aria-label="Message actions"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setMenuFor(menuFor === m.id ? null : m.id);
+                        }}
+                      >
+                        <MoreHorizontal size={16} />
+                      </button>
+                      {menuFor === m.id && (
+                        <div className="menu" role="menu" onClick={(e) => e.stopPropagation()}>
+                          <div className="emoji-row">
+                            {REACTIONS.map((emoji) => (
+                              <button key={emoji} type="button" role="menuitem" onClick={() => react(m, emoji)}>
+                                {emoji}
+                              </button>
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setReplyTo(m);
+                              setMenuFor(null);
+                            }}
+                          >
+                            <CornerUpLeft size={14} /> Reply
+                          </button>
+                          {m.mine && (
+                            <button type="button" role="menuitem" onClick={() => remove(m)}>
+                              <Trash2 size={14} /> Delete for everyone
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               ))}
+              {peer?.typing && (
+                <div className="typing" aria-label={`${active.other.displayName} is typing`}>
+                  <i />
+                  <i />
+                  <i />
+                </div>
+              )}
             </div>
 
             {error && (
               <p role="alert" style={{ margin: 0, padding: "4px 16px", color: "var(--danger)", fontSize: 13 }}>
                 {error}
               </p>
+            )}
+            {replyTo && (
+              <div className="reply-bar">
+                <div>
+                  <strong>Replying to {replyTo.mine ? "yourself" : active.other.displayName}</strong>
+                  <div className="text-muted">{replyTo.body.slice(0, 100)}</div>
+                </div>
+                <button type="button" className="btn btn-ghost btn-icon" aria-label="Cancel reply" onClick={() => setReplyTo(null)}>
+                  <X size={16} />
+                </button>
+              </div>
             )}
             <form className="composer" onSubmit={send}>
               <input
@@ -276,7 +397,7 @@ export default function ChatApp() {
                 aria-label="Message"
                 value={draft}
                 maxLength={4000}
-                onChange={(e) => setDraft(e.target.value)}
+                onChange={(e) => onType(e.target.value)}
               />
               <button type="submit" className="btn btn-primary" disabled={!draft.trim()}>
                 Send

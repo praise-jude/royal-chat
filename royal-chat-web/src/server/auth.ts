@@ -72,7 +72,18 @@ export async function getUser(req: Request): Promise<AuthUser | null> {
      WHERE s.token_hash = $1 AND s.expires_at > now()`,
     [sha256(token)],
   );
-  return rows[0] ? { id: rows[0].id, username: rows[0].username, displayName: rows[0].display_name } : null;
+  if (!rows[0]) return null;
+  touch(rows[0].id);
+  return { id: rows[0].id, username: rows[0].username, displayName: rows[0].display_name };
+}
+
+// Every authenticated request doubles as a presence heartbeat ("last seen"), written at most every 20s per user.
+const lastTouch = new Map<string, number>();
+function touch(userId: string) {
+  const now = Date.now();
+  if (now - (lastTouch.get(userId) ?? 0) < 20_000) return;
+  lastTouch.set(userId, now);
+  pool.query("UPDATE users SET last_seen = now() WHERE id = $1", [userId]).catch(() => {});
 }
 
 export async function endSession(req: Request) {

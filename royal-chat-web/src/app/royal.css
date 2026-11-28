@@ -328,3 +328,125 @@ h1, h2, h3, h4 {
 }
 
 .boot { min-height: 100dvh; }
+
+/* message actions, replies, reactions */
+.msg {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: min(520px, 80%);
+}
+.msg.mine {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+.msg .bubble {
+  max-width: 100%;
+}
+.msg-actions {
+  position: absolute;
+  top: 0;
+  right: -34px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.msg.mine .msg-actions {
+  right: auto;
+  left: -34px;
+}
+.msg:hover .msg-actions,
+.msg:focus-within .msg-actions {
+  opacity: 1;
+}
+@media (hover: none) {
+  .msg-actions {
+    opacity: 0.7;
+  }
+}
+.menu {
+  position: absolute;
+  z-index: 5;
+  top: 34px;
+  min-width: 190px;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-divider);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+.msg.mine .menu {
+  left: 0;
+}
+.menu > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+  font-size: 14px;
+}
+.menu > button:hover {
+  background: var(--glass-strong);
+}
+.emoji-row {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+}
+.emoji-row button {
+  padding: 4px 6px;
+  font-size: 20px;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.emoji-row button:hover {
+  background: var(--glass-strong);
+  transform: scale(1.15);
+}
+.bubble.deleted {
+  opacity: 0.6;
+  font-style: italic;
+}
+.quote {
+  margin-bottom: 6px;
+  padding: 6px 10px;
+  border-left: 3px solid #9fb1ff;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 13px;
+}
+.reactions {
+  display: flex;
+  gap: 4px;
+  margin-top: -6px;
+  padding: 0 8px;
+}
+.reactions span {
+  padding: 1px 7px;
+  font-size: 13px;
+  border-radius: 999px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-divider);
+}
+.reactions span.mine {
+  border-color: #6f86ff;
+}
+.reply-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 16px;
+  padding: 8px 12px;
+  border-left: 3px solid #6f86ff;
+  border-radius: 12px;
+  background: var(--glass);
+  font-size: 13px;
+}

@@ -2,10 +2,31 @@ export type Me = { id: string; username: string; displayName: string };
 export type Conversation = {
   id: string;
   other: Me;
+  online: boolean;
+  lastSeen: string | null;
   last: { body: string; at: string; mine: boolean } | null;
   unread: number;
 };
-export type ChatMessage = { id: number; mine: boolean; body: string; at: string; read: boolean };
+export type Reaction = { emoji: string; count: number; mine: boolean };
+export type ChatMessage = {
+  id: number;
+  mine: boolean;
+  body: string;
+  deleted: boolean;
+  at: string;
+  read: boolean;
+  replyTo: { id: number; mine: boolean; body: string; deleted: boolean } | null;
+  reactions: Reaction[];
+};
+export type Peer = { online: boolean; lastSeen: string | null; typing: boolean };
+export const REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+
+export function presenceText(p: { online: boolean; lastSeen: string | null; typing?: boolean }) {
+  if (p.typing) return "typing…";
+  if (p.online) return "online";
+  if (!p.lastSeen) return "";
+  return `last seen ${shortTime(p.lastSeen)}`;
+}
 
 export class ApiError extends Error {
   constructor(
