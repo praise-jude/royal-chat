@@ -239,13 +239,14 @@ export default function Welcome() {
                 <Field label="Display name" value={displayName} onChangeText={setDisplayName} placeholder="Amara Chen" maxLength={60} />
               )}
               <Field
-                label="Username"
+                label="Username or email"
                 value={username}
                 onChangeText={(v) => setUsername(v.toLowerCase())}
-                placeholder="amara.chen"
+                placeholder="amara.chen or you@mail.com"
+                keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}
-                maxLength={30}
+                maxLength={254}
               />
               <Field
                 label="Password"

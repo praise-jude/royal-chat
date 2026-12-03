@@ -256,15 +256,19 @@ export default function Onboarding() {
             </label>
           )}
           <label className="field">
-            Username
+            {step === "register" ? "Username or email" : "Username or email"}
             <input
               className="input"
+              type="text"
+              inputMode="email"
               value={username}
               onChange={(e) => setUsername(e.target.value.toLowerCase())}
-              placeholder="amara.chen"
+              placeholder="amara.chen or you@mail.com"
               autoComplete="username"
               autoCapitalize="none"
-              maxLength={30}
+              autoCorrect="off"
+              spellCheck={false}
+              maxLength={254}
               required
             />
           </label>

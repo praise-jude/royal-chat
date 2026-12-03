@@ -62,7 +62,7 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
     cache: "no-store",
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(data.error ?? "Something went wrong.", res.status);
+  if (!res.ok) throw new ApiError(data.error ?? (res.status >= 500 ? "The server is busy right now. Try again in a moment." : "Something went wrong."), res.status);
   return data as T;
 }
 
