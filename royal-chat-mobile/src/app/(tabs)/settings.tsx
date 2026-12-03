@@ -3,7 +3,7 @@ import type { ComponentType } from "react";
 import { ScrollView, Switch, View } from "react-native";
 import { Bell, Briefcase, ChevronRight, Lock, Moon, Palette, Sparkles, Wallet } from "lucide-react-native";
 import { Avatar, Row, Screen, Header, T } from "@/components/ui";
-import { initials } from "@/lib/api";
+import { avatarUrl, initials } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { fixed, useTheme } from "@/lib/theme";
 
@@ -12,10 +12,10 @@ type IconType = ComponentType<{ size?: number; color?: string; strokeWidth?: num
 export default function SettingsTab() {
   const router = useRouter();
   const { colors, mode, setMode } = useTheme();
-  const { me, signOut } = useSession();
+  const { me, token, signOut } = useSession();
 
   const items: { label: string; Icon: IconType; onPress?: () => void; soon?: boolean }[] = [
-    { label: "Privacy & security", Icon: Lock, soon: true },
+    { label: "Profile & encryption key", Icon: Lock, onPress: () => router.push("/profile") },
     { label: "Chats & theme", Icon: Palette, soon: true },
     { label: "Notifications", Icon: Bell, soon: true },
     { label: "Royal AI", Icon: Sparkles, onPress: () => router.push("/ai") },
@@ -27,8 +27,8 @@ export default function SettingsTab() {
     <Screen>
       <Header title="Settings" />
       <ScrollView>
-        <Row>
-          <Avatar initials={initials(me?.displayName ?? "")} size={56} />
+        <Row onPress={() => router.push("/profile")}>
+          <Avatar initials={initials(me?.displayName ?? "")} size={56} photo={me?.avatarV ? { uri: avatarUrl(me.id, me.avatarV), token } : null} />
           <View style={{ flex: 1 }}>
             <T heavy size={17}>
               {me?.displayName}

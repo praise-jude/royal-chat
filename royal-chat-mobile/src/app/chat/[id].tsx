@@ -4,15 +4,17 @@ import { Alert, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, Text
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder } from "expo-audio";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
-import { ArrowLeft, Camera, Check, CheckCheck, CornerUpLeft, FileText, Image as ImageIcon, Info, Mic, Paperclip, Phone, Send, Trash2, Video, X } from "lucide-react-native";
+import { Archive, ArrowLeft, BellOff, Camera, Check, CheckCheck, CornerUpLeft, Ellipsis, FileText, Forward, Image as ImageIcon, Info, Lock, Mic, Paperclip, Pencil, Phone, Pin, Search, Send, Star, Timer, Trash2, Video, X } from "lucide-react-native";
 import { AttachmentView } from "@/components/attachments";
 import { useCall } from "@/components/CallProvider";
 import { Avatar, Grad, Header, IconButton, Screen, T, inputStyle } from "@/components/ui";
-import { REACTIONS, api, presenceText, shortTime, uploadFile, type ChatMessage, type Conversation, type Peer } from "@/lib/api";
+import { DISAPPEAR, REACTIONS, api, disappearLabel, presenceText, shortTime, uploadFile, type ChatMessage, type Conversation, type Peer } from "@/lib/api";
+import { enableEncryption, loadChat, openMessages, safetyCode, sealText, type Plain } from "@/lib/e2e";
+import { useKeys } from "@/lib/keys";
 import { useSession } from "@/lib/session";
 import { fixed, useTheme } from "@/lib/theme";
 
-function Bubble({ m, other, group, token, onLongPress }: { m: ChatMessage; other: string; group: boolean; token: string | null; onLongPress: () => void }) {
+function Bubble({ m, other, group, token, plain, replyPlain, onLongPress }: { m: ChatMessage; other: string; group: boolean; token: string | null; plain?: Plain; replyPlain?: Plain; onLongPress: () => void }) {
   const { colors } = useTheme();
   const align = { maxWidth: "80%" as const, alignSelf: m.mine ? ("flex-end" as const) : ("flex-start" as const) };
   const body = (
@@ -28,18 +30,32 @@ function Bubble({ m, other, group, token, onLongPress }: { m: ChatMessage; other
             {m.replyTo.mine ? "You" : group ? "Reply" : other}
           </T>
           <T size={13} numberOfLines={2} style={m.mine ? { color: fixed.onAccent } : { opacity: 0.8 }}>
-            {m.replyTo.deleted ? "Message deleted" : m.replyTo.body}
+            {m.replyTo.deleted ? "Message deleted" : m.replyTo.enc ? (replyPlain?.locked ? "🔒 Locked" : (replyPlain?.text ?? "…")) : m.replyTo.body}
           </T>
         </View>
       ) : null}
-      {m.attachment && !m.deleted ? <AttachmentView a={m.attachment} token={token} mine={m.mine} /> : null}
+      {m.forwarded && !m.deleted ? (
+        <T size={11} style={{ opacity: 0.7 }}>
+          ↪ Forwarded
+        </T>
+      ) : null}
+      {m.attachment && !m.deleted ? (
+        m.enc ? (
+          <T style={{ fontStyle: "italic", opacity: 0.8 }}>🔒 Encrypted attachment. Open it on the website.</T>
+        ) : (
+          <AttachmentView a={m.attachment} token={token} mine={m.mine} />
+        )
+      ) : null}
       {m.deleted || m.body ? (
         <T style={[m.mine ? { color: fixed.onAccent } : undefined, m.deleted ? { fontStyle: "italic", opacity: 0.7 } : undefined]}>
-          {m.deleted ? "This message was deleted" : m.body}
+          {m.deleted ? "This message was deleted" : m.enc ? (plain?.locked ? "🔒 Can’t open this message on this phone" : (plain?.text ?? "")) : m.body}
         </T>
       ) : null}
       <View style={{ flexDirection: "row", justifyContent: m.mine ? "flex-end" : "flex-start", alignItems: "center", gap: 4 }}>
         <T size={11} style={m.mine ? { color: fixed.onAccent, opacity: 0.8 } : { opacity: 0.6 }}>
+          {m.starred ? "★ " : ""}
+          {m.edited && !m.deleted ? "edited · " : ""}
+          {m.expiresAt && !m.deleted ? "⏱ " : ""}
           {shortTime(m.at)}
         </T>
         {m.mine && !m.deleted ? (m.read ? <CheckCheck size={14} color={fixed.onAccent} /> : <Check size={14} color={fixed.onAccent} />) : null}
@@ -77,6 +93,7 @@ export default function Conversation_() {
   const { colors } = useTheme();
   const { token } = useSession();
   const [conv, setConv] = useState<Conversation | null>(null);
+  const textOf = (m: ChatMessage) => (m.enc ? (plain[m.id]?.locked ? "" : (plain[m.id]?.text ?? "")) : m.body);
   const other = conv?.other ?? null;
   const group = conv?.kind === "group";
   const calls = useCall();
@@ -91,20 +108,42 @@ export default function Conversation_() {
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [sheet, setSheet] = useState<ChatMessage | null>(null);
   const [error, setError] = useState("");
+  const keys = useKeys();
+  const { me } = useSession();
+  const [plain, setPlain] = useState<Record<number, Plain>>({});
+  const [disappear, setDisappear] = useState<number | null>(null);
+  const [menu, setMenu] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [searchQ, setSearchQ] = useState("");
+  const [serverHits, setServerHits] = useState<{ id: number; mine: boolean; sender: string; body: string; at: string }[]>([]);
+  const [editing, setEditing] = useState<ChatMessage | null>(null);
+  const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
+  const [allConvs, setAllConvs] = useState<Conversation[]>([]);
+  const [fwdSel, setFwdSel] = useState<string[]>([]);
+  const [codeFor, setCodeFor] = useState<string | null>(null);
   const list = useRef<FlatList<ChatMessage>>(null);
   const lastTyping = useRef(0);
 
-  useEffect(() => {
+  const loadConv = useCallback(() => {
     api<{ conversations: Conversation[] }>("/conversations", { token })
-      .then((r) => setConv(r.conversations.find((c) => c.id === id) ?? null))
+      .then((r) => {
+        setAllConvs(r.conversations);
+        setConv(r.conversations.find((c) => c.id === id) ?? null);
+      })
       .catch(() => {});
   }, [id, token]);
+  useEffect(() => {
+    const t = setTimeout(loadConv, 0);
+    return () => clearTimeout(t);
+  }, [loadConv]);
 
   const pull = useCallback(async () => {
     try {
-      const r = await api<{ messages: ChatMessage[]; peer: Peer }>(`/conversations/${id}/messages`, { token });
+      const r = await api<{ messages: ChatMessage[]; peer: Peer; disappearSecs: number | null }>(`/conversations/${id}/messages`, { token });
       setMessages(r.messages);
       setPeer(r.peer);
+      setDisappear(r.disappearSecs);
+      void openMessages(id, r.messages).then(setPlain);
     } catch (e) {
       if ((e as { status?: number }).status === 404) setError("This conversation doesn't exist.");
     }
@@ -118,7 +157,7 @@ export default function Conversation_() {
       clearTimeout(first);
       clearInterval(t);
     };
-  }, [pull]);
+  }, [pull, keys.state]);
 
   function onType(v: string) {
     setDraft(v);
@@ -128,15 +167,31 @@ export default function Conversation_() {
     }
   }
 
+  const wire = (t: string) => (conv?.encrypted ? sealText(id, { t }) : Promise.resolve(t));
+
   async function submit() {
     const body = draft.trim();
     if (!body) return;
+    if (editing) {
+      const target = editing;
+      setEditing(null);
+      setDraft("");
+      try {
+        await api(`/conversations/${id}/messages/${target.id}`, { token, method: "PATCH", body: { body: await wire(body) } });
+        await pull();
+      } catch (e) {
+        setEditing(target);
+        setDraft(body);
+        setError((e as Error).message);
+      }
+      return;
+    }
     const reply = replyTo;
     setDraft("");
     setReplyTo(null);
     setError("");
     try {
-      await api(`/conversations/${id}/messages`, { token, body: { body, replyTo: reply?.id } });
+      await api(`/conversations/${id}/messages`, { token, body: { body: await wire(body), replyTo: reply?.id } });
       await pull();
     } catch (e) {
       setDraft(body);
@@ -172,6 +227,10 @@ export default function Conversation_() {
   }
 
   async function sendAttachment(file: { uri: string; name: string; mime: string }, durationMs?: number) {
+    if (conv?.encrypted) {
+      setError("Photos, files and voice notes in secure chats aren't on the phone yet. Use the website for those.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -184,6 +243,133 @@ export default function Conversation_() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function star(m: ChatMessage) {
+    setSheet(null);
+    await api(`/conversations/${id}/messages/${m.id}/star`, { token, method: m.starred ? "DELETE" : "PUT" }).catch((e) => setError((e as Error).message));
+    pull();
+  }
+
+  function startEdit(m: ChatMessage) {
+    setSheet(null);
+    setReplyTo(null);
+    setEditing(m);
+    setDraft(textOf(m));
+  }
+
+  async function startForward(m: ChatMessage) {
+    setSheet(null);
+    setFwdSel([]);
+    setForwarding(m);
+  }
+
+  async function sendForward() {
+    const m = forwarding;
+    if (!m) return;
+    try {
+      if (m.enc || !m.attachment) {
+        const text = textOf(m);
+        if (!text) throw new Error("Files and voice notes from secure chats can't be forwarded.");
+        for (const cid of fwdSel) {
+          const target = allConvs.find((c) => c.id === cid);
+          await api(`/conversations/${cid}/messages`, { token, body: { body: target?.encrypted ? await sealText(cid, { t: text }) : text, forwarded: true } });
+        }
+      } else {
+        await api("/forward", { token, body: { messageId: m.id, conversationIds: fwdSel } });
+      }
+      setForwarding(null);
+    } catch (e) {
+      setForwarding(null);
+      setError((e as Error).message);
+    }
+  }
+
+  async function prefs(patch: { pinned?: boolean; muted?: boolean; archived?: boolean }) {
+    setMenu(false);
+    try {
+      await api(`/conversations/${id}/prefs`, { token, method: "PATCH", body: patch });
+      if (patch.archived) router.back();
+      else loadConv();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function setDisappearing(secs: number | null) {
+    setMenu(false);
+    try {
+      await api(`/conversations/${id}`, { token, method: "PATCH", body: { disappearSecs: secs } });
+      await pull();
+      loadConv();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  function turnOnEncryption() {
+    setMenu(false);
+    Alert.alert(
+      "Turn on end-to-end encryption?",
+      "New messages will be readable only by the people in this chat, not even by our server. This can't be turned off. Photos and files in secure chats aren't on the phone yet.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Turn on",
+          onPress: async () => {
+            try {
+              await enableEncryption(id);
+              loadConv();
+              await pull();
+            } catch (e) {
+              setError((e as Error).message);
+            }
+          },
+        },
+      ],
+    );
+  }
+
+  async function verifyCode() {
+    setMenu(false);
+    try {
+      const { info } = await loadChat(id, true);
+      const mine = info.members.find((x) => x.id === me?.id)?.publicKey;
+      const theirs = info.members.find((x) => x.id !== me?.id)?.publicKey;
+      if (mine && theirs) setCodeFor(safetyCode(mine, theirs));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  useEffect(() => {
+    if (!searching || searchQ.trim().length < 2 || conv?.encrypted) return;
+    const t = setTimeout(() => {
+      api<{ results: typeof serverHits }>(`/conversations/${id}/search?q=${encodeURIComponent(searchQ.trim())}`, { token })
+        .then((r) => setServerHits(r.results))
+        .catch(() => setServerHits([]));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [searching, searchQ, id, token, conv?.encrypted]);
+  const hits =
+    searchQ.trim().length < 2
+      ? []
+      : conv?.encrypted
+        ? messages
+            .filter((m) => !m.deleted && textOf(m).toLowerCase().includes(searchQ.trim().toLowerCase()))
+            .slice(-30)
+            .reverse()
+            .map((m) => ({ id: m.id, mine: m.mine, sender: m.sender, body: textOf(m).slice(0, 200), at: m.at }))
+        : serverHits;
+
+  function jumpTo(mid: number) {
+    const i = messages.findIndex((m) => m.id === mid);
+    if (i < 0) {
+      setError("That message is older than the 200 most recent ones.");
+      return;
+    }
+    setSearching(false);
+    list.current?.scrollToIndex({ index: i, animated: true, viewPosition: 0.5 });
   }
 
   async function pickPhoto(camera: boolean) {
@@ -248,7 +434,10 @@ export default function Conversation_() {
             </IconButton>
             <Avatar initials={name.slice(0, 2).toUpperCase()} size={38} online={group ? false : peer?.online} />
             <View>
-              <T heavy>{name}</T>
+              <T heavy>
+                {name}
+                {conv?.encrypted ? " 🔒" : ""}
+              </T>
               {subtitle ? (
                 <T size={12} style={peer?.typing || (!group && peer?.online) ? { color: fixed.online } : { opacity: 0.6 }}>
                   {subtitle}
@@ -259,6 +448,12 @@ export default function Conversation_() {
         }
         right={
           <>
+            <IconButton label="Search in chat" onPress={() => setSearching((v) => !v)}>
+              <Search size={22} color={colors.accentText} strokeWidth={1.8} />
+            </IconButton>
+            <IconButton label="Chat options" onPress={() => setMenu(true)}>
+              <Ellipsis size={22} color={colors.accentText} strokeWidth={1.8} />
+            </IconButton>
             {group ? (
               <IconButton label="Group info" onPress={() => router.push(`/group/${id}`)}>
                 <Info size={22} color={colors.accentText} strokeWidth={1.8} />
@@ -274,8 +469,35 @@ export default function Conversation_() {
         }
       />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        {searching ? (
+          <View style={{ paddingHorizontal: 12, gap: 6, maxHeight: 240 }}>
+            <TextInput accessibilityLabel="Search in this chat" autoFocus value={searchQ} onChangeText={setSearchQ} placeholder="Search in this chat" placeholderTextColor={colors.muted} selectionColor={fixed.accent} style={inputStyle(colors)} />
+            <FlatList
+              data={hits}
+              keyboardShouldPersistTaps="handled"
+              keyExtractor={(h) => String(h.id)}
+              renderItem={({ item: h }) => (
+                <Pressable accessibilityRole="button" onPress={() => jumpTo(h.id)} style={{ paddingVertical: 8 }}>
+                  <T semi size={12}>
+                    {h.mine ? "You" : h.sender} · {shortTime(h.at)}
+                  </T>
+                  <T muted numberOfLines={2}>
+                    {h.body}
+                  </T>
+                </Pressable>
+              )}
+              ListEmptyComponent={searchQ.trim().length >= 2 ? <T muted>No messages found.</T> : undefined}
+            />
+          </View>
+        ) : null}
+        {disappear ? (
+          <T muted size={12} style={{ textAlign: "center", paddingVertical: 4 }}>
+            ⏱ New messages disappear after {disappearLabel(disappear)}
+          </T>
+        ) : null}
         <FlatList
           ref={list}
+          onScrollToIndexFailed={() => {}}
           data={messages}
           keyExtractor={(m) => String(m.id)}
           contentContainerStyle={{ padding: 16, gap: 10 }}
@@ -290,12 +512,33 @@ export default function Conversation_() {
               </View>
             ) : undefined
           }
-          renderItem={({ item }) => <Bubble m={item} other={name} group={group} token={token} onLongPress={() => setSheet(item)} />}
+          renderItem={({ item }) => <Bubble m={item} other={name} group={group} token={token} plain={plain[item.id]} replyPlain={plain[-item.id]} onLongPress={() => setSheet(item)} />}
         />
         {error ? (
           <T size={13} style={{ color: "#ff6b7a", paddingHorizontal: 16 }}>
             {error}
           </T>
+        ) : null}
+        {editing ? (
+          <View style={{ flexDirection: "row", alignItems: "center", marginHorizontal: 12, padding: 8, gap: 8, borderLeftWidth: 3, borderLeftColor: "#6f86ff", borderRadius: 10, backgroundColor: colors.surface }}>
+            <View style={{ flex: 1 }}>
+              <T semi size={12}>
+                Editing message
+              </T>
+              <T muted size={13} numberOfLines={1}>
+                {textOf(editing)}
+              </T>
+            </View>
+            <IconButton
+              label="Cancel edit"
+              onPress={() => {
+                setEditing(null);
+                setDraft("");
+              }}
+            >
+              <X size={18} color={colors.text} />
+            </IconButton>
+          </View>
         ) : null}
         {replyTo ? (
           <View style={{ flexDirection: "row", alignItems: "center", marginHorizontal: 12, padding: 8, gap: 8, borderLeftWidth: 3, borderLeftColor: "#6f86ff", borderRadius: 10, backgroundColor: colors.surface }}>
@@ -304,7 +547,7 @@ export default function Conversation_() {
                 Replying to {replyTo.mine ? "yourself" : group ? replyTo.sender : name}
               </T>
               <T muted size={13} numberOfLines={1}>
-                {replyTo.body || (replyTo.attachment ? "Attachment" : "")}
+                {textOf(replyTo) || (replyTo.attachment ? "Attachment" : "")}
               </T>
             </View>
             <IconButton label="Cancel reply" onPress={() => setReplyTo(null)}>
@@ -399,6 +642,20 @@ export default function Conversation_() {
               <CornerUpLeft size={20} color={colors.text} />
               <T semi>Reply</T>
             </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => sheet && star(sheet)} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14 }}>
+              <Star size={20} color={colors.text} />
+              <T semi>{sheet?.starred ? "Unstar" : "Star"}</T>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => sheet && startForward(sheet)} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14 }}>
+              <Forward size={20} color={colors.text} />
+              <T semi>Forward</T>
+            </Pressable>
+            {sheet?.mine && sheet && textOf(sheet) ? (
+              <Pressable accessibilityRole="button" onPress={() => sheet && startEdit(sheet)} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14 }}>
+                <Pencil size={20} color={colors.text} />
+                <T semi>Edit</T>
+              </Pressable>
+            ) : null}
             {sheet?.mine ? (
               <Pressable accessibilityRole="button" onPress={() => sheet && remove(sheet)} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14 }}>
                 <Trash2 size={20} color="#ff6b7a" />
@@ -407,6 +664,85 @@ export default function Conversation_() {
                 </T>
               </Pressable>
             ) : null}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal visible={menu} transparent animationType="fade" onRequestClose={() => setMenu(false)}>
+        <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }} onPress={() => setMenu(false)}>
+          <Pressable style={{ padding: 16, gap: 2, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
+            {[
+              { label: conv?.pinned ? "Unpin chat" : "Pin chat", Icon: Pin, run: () => prefs({ pinned: !conv?.pinned }) },
+              { label: conv?.muted ? "Unmute notifications" : "Mute notifications", Icon: BellOff, run: () => prefs({ muted: !conv?.muted }) },
+              { label: conv?.archived ? "Unarchive chat" : "Archive chat", Icon: Archive, run: () => prefs({ archived: !conv?.archived }) },
+              ...(!conv?.encrypted && keys.state === "ready" ? [{ label: "Turn on end-to-end encryption", Icon: Lock, run: turnOnEncryption }] : []),
+              ...(conv?.encrypted && !group ? [{ label: "Verify security code", Icon: Lock, run: verifyCode }] : []),
+            ].map(({ label, Icon, run }) => (
+              <Pressable key={label} accessibilityRole="button" onPress={run} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14 }}>
+                <Icon size={20} color={colors.text} />
+                <T semi>{label}</T>
+              </Pressable>
+            ))}
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingTop: 8 }}>
+              <Timer size={16} color={colors.muted} />
+              <T muted size={12}>
+                Disappearing messages
+              </T>
+            </View>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, padding: 10 }}>
+              {DISAPPEAR.map((d) => (
+                <Pressable key={d.label} accessibilityRole="button" onPress={() => setDisappearing(d.secs)} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: d.secs === disappear ? "#6f86ff" : colors.divider }}>
+                  <T size={13}>{d.label}</T>
+                </Pressable>
+              ))}
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal visible={!!forwarding} transparent animationType="fade" onRequestClose={() => setForwarding(null)}>
+        <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }} onPress={() => setForwarding(null)}>
+          <Pressable style={{ padding: 16, gap: 6, maxHeight: "75%", borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
+            <T heavy size={17}>
+              Forward to…
+            </T>
+            <FlatList
+              data={allConvs}
+              keyExtractor={(c) => c.id}
+              renderItem={({ item: c }) => (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setFwdSel((s) => (s.includes(c.id) ? s.filter((x) => x !== c.id) : s.length < 5 ? [...s, c.id] : s))}
+                  style={{ flexDirection: "row", justifyContent: "space-between", padding: 12, borderRadius: 12, backgroundColor: fwdSel.includes(c.id) ? "rgba(111,134,255,0.25)" : undefined }}
+                >
+                  <T semi>{c.other.displayName}</T>
+                  {fwdSel.includes(c.id) ? <T>✓</T> : null}
+                </Pressable>
+              )}
+            />
+            <Pressable accessibilityRole="button" disabled={!fwdSel.length} onPress={sendForward} style={{ opacity: fwdSel.length ? 1 : 0.4 }}>
+              <Grad style={{ padding: 14, borderRadius: 14, alignItems: "center" }}>
+                <T heavy style={{ color: fixed.onAccent }}>
+                  Send to {fwdSel.length || ""} chat{fwdSel.length === 1 ? "" : "s"}
+                </T>
+              </Grad>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal visible={!!codeFor} transparent animationType="fade" onRequestClose={() => setCodeFor(null)}>
+        <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", padding: 24 }} onPress={() => setCodeFor(null)}>
+          <Pressable style={{ padding: 20, gap: 10, borderRadius: 24, backgroundColor: colors.bgEnd }}>
+            <T heavy size={17}>
+              Security code
+            </T>
+            <T muted size={13}>
+              If this code is the same on both phones, nobody has tampered with your encrypted chat. Compare it in person or on a call.
+            </T>
+            <T heavy size={20} style={{ textAlign: "center", lineHeight: 34 }}>
+              {codeFor}
+            </T>
           </Pressable>
         </Pressable>
       </Modal>

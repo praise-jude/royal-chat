@@ -18,6 +18,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
     kind: mem.kind,
     title: mem.title,
     myRole: mem.role,
+    encrypted: mem.encrypted,
     members: rows.map((r) => ({ id: r.id, username: r.username, displayName: r.display_name, role: r.role, avatarV: r.avatar_v, online: isOnline(r.last_seen), me: r.id === me.id })),
   });
 }

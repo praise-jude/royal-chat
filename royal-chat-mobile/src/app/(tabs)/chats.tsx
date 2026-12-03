@@ -1,9 +1,9 @@
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { FlatList, TextInput, View } from "react-native";
-import { Search, Sparkles, SquarePen } from "lucide-react-native";
+import { Archive, BellOff, Pin, Search, Sparkles, SquarePen, Star } from "lucide-react-native";
 import { Avatar, Grad, Header, IconButton, Row, Screen, T, inputStyle } from "@/components/ui";
-import { api, shortTime, type Conversation } from "@/lib/api";
+import { api, avatarUrl, shortTime, type Conversation } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { fixed, useTheme } from "@/lib/theme";
 
@@ -15,6 +15,7 @@ export default function Chats() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
 
   // Refresh when the tab is focused, then every 4 seconds while it stays focused (no push yet).
   useFocusEffect(
@@ -43,8 +44,10 @@ export default function Chats() {
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return q ? convs.filter((c) => c.other.displayName.toLowerCase().includes(q) || c.other.username.includes(q)) : convs;
-  }, [convs, query]);
+    if (q) return convs.filter((c) => c.other.displayName.toLowerCase().includes(q) || c.other.username.includes(q));
+    return convs.filter((c) => c.archived === showArchived);
+  }, [convs, query, showArchived]);
+  const archivedCount = convs.filter((c) => c.archived).length;
 
   return (
     <Screen>
@@ -52,6 +55,9 @@ export default function Chats() {
         title="Chats"
         right={
           <>
+            <IconButton label="Starred messages" onPress={() => router.push("/starred")}>
+              <Star size={22} color={colors.accentText} strokeWidth={1.8} />
+            </IconButton>
             <IconButton label="Royal AI" onPress={() => router.push("/ai")}>
               <Sparkles size={22} color={colors.accentText} strokeWidth={1.8} />
             </IconButton>
@@ -78,6 +84,15 @@ export default function Chats() {
           {error}
         </T>
       ) : null}
+      {!query.trim() && (archivedCount > 0 || showArchived) ? (
+        <Row onPress={() => setShowArchived((v) => !v)}>
+          <Archive size={22} color={colors.text} />
+          <T semi style={{ flex: 1 }}>
+            {showArchived ? "Back to chats" : "Archived"}
+          </T>
+          {!showArchived ? <T muted>{archivedCount}</T> : null}
+        </Row>
+      ) : null}
       <FlatList
         data={visible}
         keyExtractor={(c) => c.id}
@@ -90,15 +105,19 @@ export default function Chats() {
         }
         renderItem={({ item: c }) => (
           <Row onPress={() => router.push(`/chat/${c.id}`)}>
-            <Avatar initials={c.other.displayName.slice(0, 2).toUpperCase()} size={48} online={c.online} />
+            <Avatar initials={c.other.displayName.slice(0, 2).toUpperCase()} size={48} online={c.online} photo={c.kind === "direct" && c.other.avatarV ? { uri: avatarUrl(c.other.id, c.other.avatarV), token } : null} />
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
                 <T semi numberOfLines={1} style={{ flexShrink: 1 }}>
                   {c.other.displayName}
                 </T>
-                <T muted size={11}>
-                  {c.last ? shortTime(c.last.at) : ""}
-                </T>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                  {c.pinned ? <Pin size={11} color={colors.muted} /> : null}
+                  {c.muted ? <BellOff size={11} color={colors.muted} /> : null}
+                  <T muted size={11}>
+                    {c.last ? shortTime(c.last.at) : ""}
+                  </T>
+                </View>
               </View>
               <T muted size={13} numberOfLines={1}>
                 {c.last ? `${c.last.mine ? "You: " : c.last.sender ? `${c.last.sender}: ` : ""}${c.last.body}` : "Say hello"}

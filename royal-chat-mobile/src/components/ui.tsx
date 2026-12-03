@@ -1,6 +1,6 @@
 import { LinearGradient } from "expo-linear-gradient";
 import type { ReactNode } from "react";
-import { Pressable, Text, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
+import { Image, Pressable, Text, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { fixed, font, useTheme } from "@/lib/theme";
 
@@ -66,6 +66,7 @@ export function Avatar({
   size,
   ring,
   online,
+  photo,
   children,
 }: {
   initials?: string;
@@ -73,6 +74,8 @@ export function Avatar({
   size: number;
   ring?: "new" | "seen";
   online?: boolean;
+  /** Profile photo: shown instead of initials when set. */
+  photo?: { uri: string; token: string | null } | null;
   children?: ReactNode;
 }) {
   const { colors } = useTheme();
@@ -85,10 +88,14 @@ export function Avatar({
         end={{ x: 1, y: 1 }}
         style={{ width: size, height: size, borderRadius: size / 2, alignItems: "center", justifyContent: "center" }}
       >
-        {children ?? (
-          <T heavy size={Math.round(size * 0.34)} style={{ color: t.fg }}>
-            {initials}
-          </T>
+        {photo ? (
+          <Image source={{ uri: photo.uri, headers: photo.token ? { authorization: `Bearer ${photo.token}` } : undefined }} style={{ width: size, height: size, borderRadius: size / 2 }} />
+        ) : (
+          (children ?? (
+            <T heavy size={Math.round(size * 0.34)} style={{ color: t.fg }}>
+              {initials}
+            </T>
+          ))
         )}
       </LinearGradient>
       {online ? (

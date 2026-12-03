@@ -4,10 +4,11 @@ import { Alert, ScrollView, TextInput, View } from "react-native";
 import { ArrowLeft, LogOut, ShieldCheck, ShieldOff, UserMinus, UserPlus } from "lucide-react-native";
 import { Avatar, Button, Header, IconButton, Row, Screen, T, inputStyle } from "@/components/ui";
 import { api, type Me, type Member } from "@/lib/api";
+import { rotateKey, shareCurrentKey } from "@/lib/e2e";
 import { useSession } from "@/lib/session";
 import { fixed, useTheme } from "@/lib/theme";
 
-type Info = { title: string; myRole: "admin" | "member"; members: Member[] };
+type Info = { title: string; myRole: "admin" | "member"; encrypted?: boolean; members: Member[] };
 
 export default function GroupInfo() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -110,7 +111,7 @@ export default function GroupInfo() {
                       label="Remove from group"
                       onPress={() =>
                         Alert.alert(`Remove ${m.displayName}?`, undefined, [
-                          { text: "Remove", style: "destructive", onPress: () => run(() => api(`/conversations/${id}/members/${m.id}`, { token, method: "DELETE" })) },
+                          { text: "Remove", style: "destructive", onPress: () => run(async () => { await api(`/conversations/${id}/members/${m.id}`, { token, method: "DELETE" }); if (info?.encrypted) await rotateKey(id); }) },
                           { text: "Cancel", style: "cancel" },
                         ])
                       }
@@ -131,7 +132,7 @@ export default function GroupInfo() {
                         <Row
                           key={u.id}
                           onPress={() =>
-                            run(() => api(`/conversations/${id}/members`, { token, body: { username: u.username } }), () => {
+                            run(async () => { await api(`/conversations/${id}/members`, { token, body: { username: u.username } }); if (info?.encrypted) await shareCurrentKey(id); }, () => {
                               setQuery("");
                               setFound([]);
                               void load();

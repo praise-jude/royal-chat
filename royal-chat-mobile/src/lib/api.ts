@@ -5,7 +5,7 @@ import { Platform } from "react-native";
 // Override with EXPO_PUBLIC_API_URL (e.g. a local dev server) when testing.
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "https://chat.royalmancloud.com";
 
-export type Me = { id: string; username: string; displayName: string };
+export type Me = { id: string; username: string; displayName: string; about?: string | null; avatarV?: number };
 export type Conversation = {
   id: string;
   kind: "direct" | "group";
@@ -15,6 +15,11 @@ export type Conversation = {
   lastSeen: string | null;
   last: { body: string; at: string; mine: boolean; sender: string | null } | null;
   unread: number;
+  pinned: boolean;
+  muted: boolean;
+  archived: boolean;
+  disappearSecs: number | null;
+  encrypted: boolean;
 };
 export type Attachment = { id: string; name: string; mime: string; size: number; durationMs: number | null };
 export type Reaction = { emoji: string; count: number; mine: boolean };
@@ -27,11 +32,17 @@ export type ChatMessage = {
   deleted: boolean;
   at: string;
   read: boolean;
-  replyTo: { id: number; mine: boolean; body: string; deleted: boolean } | null;
+  enc: boolean;
+  kv: number | null;
+  edited: boolean;
+  forwarded: boolean;
+  starred: boolean;
+  expiresAt: string | null;
+  replyTo: { id: number; mine: boolean; body: string; enc: boolean; deleted: boolean } | null;
   reactions: Reaction[];
 };
 export type Peer = { online: boolean; lastSeen: string | null; typing: boolean; typingNames: string[] };
-export type Member = { id: string; username: string; displayName: string; role: "admin" | "member"; online: boolean; me: boolean };
+export type Member = { id: string; username: string; displayName: string; role: "admin" | "member"; avatarV?: number; online: boolean; me: boolean };
 export const REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
 export function presenceText(p: { online: boolean; lastSeen: string | null; typing?: boolean }) {
@@ -100,6 +111,16 @@ export async function uploadFile(token: string | null, convId: string, file: { u
   return (data as { attachment: Attachment }).attachment;
 }
 
+export const DISAPPEAR: { label: string; secs: number | null }[] = [
+  { label: "Off", secs: null },
+  { label: "1 hour", secs: 3600 },
+  { label: "24 hours", secs: 86400 },
+  { label: "7 days", secs: 604800 },
+  { label: "90 days", secs: 7776000 },
+];
+export const disappearLabel = (secs: number | null) => DISAPPEAR.find((d) => d.secs === secs)?.label ?? "Off";
+export type Starred = { id: number; conversationId: string; chat: string; sender: string; body: string; at: string };
+export const avatarUrl = (userId: string, v: number) => `${API_URL}/api/users/${userId}/avatar?v=${v}`;
 export const attachmentUrl = (id: string) => `${API_URL}/api/attachments/${id}`;
 export const fileSize = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`);
 

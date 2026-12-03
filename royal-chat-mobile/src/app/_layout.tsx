@@ -10,6 +10,7 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import CallProvider from "@/components/CallProvider";
+import { KeysProvider } from "@/lib/keys";
 import { registerForPush } from "@/lib/push";
 import { SessionProvider, useSession } from "@/lib/session";
 import { ThemeProvider, useTheme } from "@/lib/theme";
@@ -46,9 +47,11 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ThemeProvider>
         <SessionProvider>
-          <CallProvider>
-            <Shell />
-          </CallProvider>
+          <KeysProvider>
+            <CallProvider>
+              <Shell />
+            </CallProvider>
+          </KeysProvider>
         </SessionProvider>
       </ThemeProvider>
     </SafeAreaProvider>
