@@ -85,6 +85,14 @@ export default function PrivacySettings() {
               <Seg label="Theme" options={["Light", "Dark"]} value={theme} onChange={changeTheme} />
             </Row>
             <Row title="Chat background" sub={WALLPAPERS.find((w) => w.id === wallpaper)?.label ?? ""} />
+            <div className={`wp-preview thread wp-${wallpaper}`} aria-label="Preview of your chat background">
+              <div className="msg">
+                <div className="bubble">Hey! How does this look?</div>
+              </div>
+              <div className="msg mine">
+                <div className="bubble mine">Love it. Looks great ✨</div>
+              </div>
+            </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 12, padding: "4px 0 16px" }}>
               {WALLPAPERS.map((w) => (
                 <button key={w.id} type="button" className={`wp-swatch wp-${w.id}`} aria-pressed={wallpaper === w.id} aria-label={`${w.label} background`} onClick={() => setWallpaper(w.id)}>

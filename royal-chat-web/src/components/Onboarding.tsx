@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import PasswordInput from "@/components/PasswordInput";
+import Scene3D from "@/components/Scene3D";
 import { api } from "@/lib/api";
 
 type Step = "welcome" | "register" | "login" | "phone" | "code" | "forgot" | "reset";
@@ -298,6 +299,7 @@ export default function Onboarding() {
           )}
         </form>
       )}
+      <Scene3D />
     </main>
   );
 }

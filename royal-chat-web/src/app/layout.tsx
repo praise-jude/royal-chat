@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Archivo } from "next/font/google";
 import "./globals.css";
 import "./royal.css";
+import "./depth3d.css";
+import Orbs from "@/components/Orbs";
 
 const archivo = Archivo({
   variable: "--font-archivo",
@@ -26,7 +28,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body>{children}</body>
+      <body>
+        <Orbs />
+        {children}
+      </body>
     </html>
   );
 }
