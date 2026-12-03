@@ -92,6 +92,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         await conn.setLocalDescription(offer);
         await send(c.id, { type: "offer", sdp: offer.sdp });
       }
+      refreshRef.current();
     },
     [send, teardown, token],
   );
@@ -142,7 +143,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         if (setupId.current) teardown();
         return;
       }
-      if (sg && sid === c.id && setupId.current === c.id) {
+      if (sg && sid === c.id && setupId.current === c.id && pc.current) {
         for (const s of sg.signals) {
           lastSig.current = s.n;
           await handleSignal(c.id, s);

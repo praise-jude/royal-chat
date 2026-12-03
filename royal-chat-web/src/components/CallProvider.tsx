@@ -134,6 +134,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         await conn.setLocalDescription(offer);
         await sendSignal(c.id, { type: "offer", sdp: offer.sdp });
       }
+      // Anything that arrived while we were opening the camera is waiting on the server: fetch it now.
+      refreshRef.current();
     },
     [sendSignal, teardown, playRemote],
   );
@@ -177,7 +179,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         if (setupId.current) teardown();
         return;
       }
-      if (sg && sid === c.id && setupId.current === c.id) {
+      // Only apply setup messages once our connection exists, otherwise they would be lost.
+      if (sg && sid === c.id && setupId.current === c.id && pc.current) {
         for (const s of sg.signals) {
           if (s.n <= lastSig.current) continue;
           lastSig.current = s.n;
@@ -204,7 +207,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     if (e.type !== "call") return;
     const sg = e.signal;
     // The next setup message arrived inside the push: apply it straight away (in order), no extra request.
-    if (sg && setupId.current === sg.callId && sg.n === lastSig.current + 1) {
+    if (sg && setupId.current === sg.callId && pc.current && sg.n === lastSig.current + 1) {
       lastSig.current = sg.n;
       queue.current = queue.current.then(() => handleSignal(sg.callId, { n: sg.n, data: sg.data as Signal["data"] })).catch(() => {});
       return;
