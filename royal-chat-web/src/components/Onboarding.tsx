@@ -94,7 +94,7 @@ export default function Onboarding() {
             <ArrowLeft size={20} />
           </button>
           <h2>Enter your number</h2>
-          <p className="text-muted">We&apos;ll text you a verification code. Include your country code.</p>
+          <p className="text-muted">We&apos;ll text you a verification code. Include your country code, or start with 0 for a Nigerian number.</p>
           <input
             className="input"
             type="tel"

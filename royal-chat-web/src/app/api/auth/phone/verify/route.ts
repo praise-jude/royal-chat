@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createSession, fail, json, readJson, sessionCookie } from "@/server/auth";
 import { pool } from "@/server/db";
 import { hashCode, normalizePhone } from "@/server/phone";
+import { checkVerify, verifyMode } from "@/server/sms";
 
 // Step 2: check the code. Existing numbers are logged in; new numbers become accounts (a display name is required).
 export async function POST(req: Request) {
@@ -11,6 +12,20 @@ export async function POST(req: Request) {
   const code = String(body?.code ?? "").trim();
   const displayName = String(body?.displayName ?? "").trim();
   if (!phone || !/^[0-9]{6}$/.test(code)) return fail("Enter the 6-digit code.");
+
+  // Twilio Verify checks the code. Once approved, remember it locally so a new number can add its name without a second code.
+  if (verifyMode()) {
+    const h = hashCode(phone, code);
+    const have = (await pool.query("SELECT 1 FROM phone_codes WHERE phone = $1 AND code_hash = $2 AND expires_at > now()", [phone, h])).rowCount;
+    if (!have && (await checkVerify(phone, code))) {
+      await pool.query(
+        `INSERT INTO phone_codes (phone, code_hash, expires_at, attempts, sent_count, window_start, last_sent)
+         VALUES ($1, $2, now() + interval '10 minutes', 0, 1, now(), now())
+         ON CONFLICT (phone) DO UPDATE SET code_hash = $2, expires_at = now() + interval '10 minutes', attempts = 0`,
+        [phone, h],
+      );
+    }
+  }
 
   const client = await pool.connect();
   try {
