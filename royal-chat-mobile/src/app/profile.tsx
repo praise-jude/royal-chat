@@ -26,7 +26,7 @@ export default function Profile() {
   const [code, setCode] = useState("");
   const [shown, setShown] = useState<string | null>(null);
   const wallpaper = useWallpaper();
-  const setPrivacy = (patch: { readReceipts?: boolean; showLastSeen?: boolean }) =>
+  const setPrivacy = (patch: { readReceipts?: boolean; showLastSeen?: boolean; findable?: boolean }) =>
     api("/me", { token, method: "PATCH", body: patch })
       .then(refreshMe)
       .catch((e) => setMsg((e as Error).message));
@@ -123,6 +123,16 @@ export default function Profile() {
             </T>
           </View>
           <Switch accessibilityLabel="Show last seen" value={me?.showLastSeen !== false} onValueChange={(v) => setPrivacy({ showLastSeen: v })} />
+        </View>
+
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <View style={{ flex: 1 }}>
+            <T semi>Find me by phone or email</T>
+            <T muted size={12}>
+              People who know your exact number or email can find you.
+            </T>
+          </View>
+          <Switch accessibilityLabel="Find me by phone or email" value={me?.findable !== false} onValueChange={(v) => setPrivacy({ findable: v })} />
         </View>
 
         <T heavy size={17} style={{ marginTop: 16 }}>

@@ -92,7 +92,7 @@ export default function NewChat() {
             accessibilityLabel="Find people"
             value={query}
             onChangeText={setQuery}
-            placeholder="Find people by username or name"
+            placeholder="Username, phone number or email"
             placeholderTextColor={colors.muted}
             selectionColor={fixed.accent}
             autoCapitalize="none"

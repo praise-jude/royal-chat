@@ -572,7 +572,7 @@ export default function ChatApp() {
             )}
             <input
               className="input"
-              placeholder="Find people by username"
+              placeholder="Username, phone number or email"
               aria-label="Find people"
               value={find}
               onChange={(e) => setFind(e.target.value)}
@@ -581,7 +581,7 @@ export default function ChatApp() {
             <div style={{ paddingTop: 8 }}>
               {find.trim().length < 2 ? (
                 <p className="text-muted" style={{ padding: 8 }}>
-                  Type at least 2 letters of a username or name.
+                  Type a username or name, or someone’s exact phone number or email.
                 </p>
               ) : found.length === 0 ? (
                 <p className="text-muted" style={{ padding: 8 }}>

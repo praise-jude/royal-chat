@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import PasswordInput from "@/components/PasswordInput";
 import { api, shortTime, type Me } from "@/lib/api";
 
-type Profile = Me & { phoneHint: string | null; hasPassword: boolean; readReceipts: boolean; showLastSeen: boolean };
+type Profile = Me & { phoneHint: string | null; hasPassword: boolean; readReceipts: boolean; showLastSeen: boolean; findable: boolean };
 type Session = { id: string; device: string; since: string; current: boolean };
 
 function Seg({ label, options, value, onChange }: { label: string; options: string[]; value: string; onChange: (v: string) => void }) {
@@ -76,6 +76,10 @@ export default function AccountSettings() {
       </Row>
       <Row title="Last seen & online" sub={me.showLastSeen ? "Everyone" : "Nobody"}>
         <Seg label="Last seen" options={["Everyone", "Nobody"]} value={me.showLastSeen ? "Everyone" : "Nobody"} onChange={(v) => patch({ showLastSeen: v === "Everyone" })} />
+      </Row>
+
+      <Row title="Find me by phone or email" sub={me.findable ? "People who know your exact number or email can find and message you." : "Off. People can still find you by username."}>
+        <Seg label="Find me by phone or email" options={["On", "Off"]} value={me.findable ? "On" : "Off"} onChange={(v) => patch({ findable: v === "On" })} />
       </Row>
 
       <Row title="Recovery phone" sub={me.phoneHint ? `${me.phoneHint}. Used to reset your password.` : "Add a number so you can reset your password if you forget it."}>

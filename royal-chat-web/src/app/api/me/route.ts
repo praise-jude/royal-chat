@@ -3,7 +3,7 @@ import { pool } from "@/server/db";
 import { maskPhone } from "@/server/phone";
 
 async function profile(id: string) {
-  const r = (await pool.query("SELECT id, username, display_name, about, avatar_v, verified, phone, read_receipts, show_last_seen, password_hash IS NOT NULL AS has_password FROM users WHERE id = $1", [id])).rows[0];
+  const r = (await pool.query("SELECT id, username, display_name, about, avatar_v, verified, phone, read_receipts, show_last_seen, findable, password_hash IS NOT NULL AS has_password FROM users WHERE id = $1", [id])).rows[0];
   return {
     id: r.id,
     username: r.username,
@@ -15,6 +15,7 @@ async function profile(id: string) {
     hasPassword: r.has_password as boolean,
     readReceipts: r.read_receipts as boolean,
     showLastSeen: r.show_last_seen as boolean,
+    findable: r.findable as boolean,
   };
 }
 
@@ -50,6 +51,7 @@ export async function PATCH(req: Request) {
     await pool.query("UPDATE users SET about = $2 WHERE id = $1", [me.id, a || null]);
   }
   if (typeof b.readReceipts === "boolean") await pool.query("UPDATE users SET read_receipts = $2 WHERE id = $1", [me.id, b.readReceipts]);
+  if (typeof b.findable === "boolean") await pool.query("UPDATE users SET findable = $2 WHERE id = $1", [me.id, b.findable]);
   if (typeof b.showLastSeen === "boolean") await pool.query("UPDATE users SET show_last_seen = $2 WHERE id = $1", [me.id, b.showLastSeen]);
   return json({ user: await profile(me.id) });
 }
