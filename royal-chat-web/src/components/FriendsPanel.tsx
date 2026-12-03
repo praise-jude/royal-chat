@@ -7,12 +7,15 @@ import VerifiedBadge from "@/components/VerifiedBadge";
 import { api, type Person } from "@/lib/api";
 
 type Data = { incoming: Person[]; outgoing: Person[]; friends: Person[] };
+type Follow = { following: Person[]; followers: Person[] };
 
 /** Friend requests waiting for me, my friends, and requests I sent. */
 export default function FriendsPanel({ onClose, onOpenProfile, onChanged }: { onClose: () => void; onOpenProfile: (id: string) => void; onChanged?: () => void }) {
   const [d, setD] = useState<Data | null>(null);
+  const [f, setF] = useState<Follow>({ following: [], followers: [] });
   const load = useCallback(() => {
     api<Data>("/friends").then(setD).catch(() => setD({ incoming: [], outgoing: [], friends: [] }));
+    api<Follow>("/follow").then(setF).catch(() => {});
   }, []);
   useEffect(() => {
     const t = setTimeout(load, 0);
@@ -73,6 +76,26 @@ export default function FriendsPanel({ onClose, onOpenProfile, onChanged }: { on
           {d.friends.map((u) => (
             <Row key={u.id} u={u} />
           ))}
+          {f.following.length > 0 && (
+            <>
+              <h4 className="text-muted" style={{ padding: "12px 16px 0" }}>Following ({f.following.length})</h4>
+              {f.following.map((u) => (
+                <Row key={u.id} u={u}>
+                  <button type="button" className="btn btn-ghost" onClick={() => api(`/follow/${u.id}`, { method: "DELETE" }).then(load)}>
+                    Unfollow
+                  </button>
+                </Row>
+              ))}
+            </>
+          )}
+          {f.followers.length > 0 && (
+            <>
+              <h4 className="text-muted" style={{ padding: "12px 16px 0" }}>Followers ({f.followers.length})</h4>
+              {f.followers.map((u) => (
+                <Row key={u.id} u={u} />
+              ))}
+            </>
+          )}
           {d.outgoing.length > 0 && (
             <>
               <h4 className="text-muted" style={{ padding: "12px 16px 0" }}>Sent requests</h4>

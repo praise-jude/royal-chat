@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PermissionsAndroid, Platform, Pressable, StyleSheet, View } from "react-native";
-import { Mic, MicOff, Phone, PhoneOff, Video, VideoOff } from "lucide-react-native";
+import InCallManager from "react-native-incall-manager";
+import { Mic, MicOff, Phone, PhoneOff, Video, VideoOff, Volume2, VolumeX } from "lucide-react-native";
 import { MediaStream, RTCIceCandidate, RTCPeerConnection, RTCSessionDescription, RTCView, mediaDevices } from "react-native-webrtc";
 import { T } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -23,6 +24,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const [localUrl, setLocalUrl] = useState<string | null>(null);
   const [remoteUrl, setRemoteUrl] = useState<string | null>(null);
   const [secs, setSecs] = useState(0);
+  const [speaker, setSpeaker] = useState(false);
   const pc = useRef<RTCPeerConnection | null>(null);
   const local = useRef<MediaStream | null>(null);
   const setupId = useRef<string | null>(null);
@@ -36,6 +38,10 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     pc.current = null;
     local.current?.getTracks().forEach((t) => t.stop());
     local.current = null;
+    try {
+      InCallManager.stop();
+    } catch {}
+    setSpeaker(false);
     setupId.current = null;
     lastSig.current = 0;
     pendingIce.current = [];
@@ -64,6 +70,13 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         teardown();
         return;
       }
+      // Route sound like a phone call: loudspeaker for video calls, earpiece for voice (with a speaker button).
+      try {
+        InCallManager.start({ media: c.video ? "video" : "audio" });
+        InCallManager.setForceSpeakerphoneOn(c.video);
+        InCallManager.setKeepScreenOn(true);
+      } catch {}
+      setSpeaker(c.video);
       setLocalUrl(local.current.toURL());
       const conn = new RTCPeerConnection({ iceServers: ice.current });
       pc.current = conn;
@@ -241,6 +254,17 @@ export default function CallProvider({ children }: { children: ReactNode }) {
                     {camOff ? <VideoOff size={24} color="#fff" /> : <Video size={24} color="#fff" />}
                   </Round>
                 ) : null}
+                <Round
+                  label={speaker ? "Speaker off" : "Speaker on"}
+                  onPress={() => {
+                    try {
+                      InCallManager.setForceSpeakerphoneOn(!speaker);
+                    } catch {}
+                    setSpeaker(!speaker);
+                  }}
+                >
+                  {speaker ? <Volume2 size={24} color="#fff" /> : <VolumeX size={24} color="#fff" />}
+                </Round>
                 <Round label="End call" bg="#e5384f" onPress={() => hangUp("end")}>
                   <PhoneOff size={26} color="#fff" />
                 </Round>

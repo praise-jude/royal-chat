@@ -107,8 +107,25 @@ export type Community = {
   last: { body: string; at: string } | null;
 };
 export type Post = { id: number; body: string; at: string; author: { username: string; displayName: string } };
-export type StatusItem = { id: number; body: string; at: string; viewed: boolean };
+export type StatusItem = { id: number; body: string; at: string; viewed: boolean; bg: string | null; photo: boolean; likes: number; liked: boolean; views: number };
 export type StatusGroup = { user: Me; mine: boolean; statuses: StatusItem[] };
+export const STATUS_BGS = ["sunset", "ocean", "violet", "forest", "rose", "gold", "night", "aurora"] as const;
+
+/** "Today, 8:15 PM" / "Yesterday, 9:02 AM" / "Mon, 8:15 PM" */
+export function timeLabel(iso: string) {
+  const d = new Date(iso);
+  const now = new Date();
+  const t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return `Today, ${t}`;
+  const y = new Date(now.getTime() - 86_400_000);
+  if (d.toDateString() === y.toDateString()) return `Yesterday, ${t}`;
+  return `${d.toLocaleDateString([], { weekday: "short" })}, ${t}`;
+}
+
+export function ago(iso: string) {
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`;
+}
 
 export const DISAPPEAR: { label: string; secs: number | null }[] = [
   { label: "Off", secs: null },
@@ -137,5 +154,8 @@ export type PublicProfile = {
   music: { title: string } | null;
   gifts: { id: string; emoji: string; name: string; count: number }[];
   friend: FriendState;
+  followers: number;
+  following: number;
+  iFollow: boolean;
   liveId: string | null;
 };

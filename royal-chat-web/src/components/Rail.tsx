@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CircleDashed, LogOut, MessageSquare, Phone, Radio, Settings, Sparkles, Users } from "lucide-react";
-import { initials } from "@/lib/api";
+import { CircleDashed, LogOut, MessageSquare, Phone, Radio, Settings, ShieldCheck, Sparkles, Users } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api, initials } from "@/lib/api";
 import { useAuth } from "./AuthGate";
 import ThemeToggle from "./ThemeToggle";
 
@@ -20,6 +21,10 @@ const items = [
 export default function Rail() {
   const pathname = usePathname();
   const { me, logout } = useAuth();
+  const [admin, setAdmin] = useState(false);
+  useEffect(() => {
+    api<{ user: { isAdmin?: boolean } }>("/me").then((r) => setAdmin(!!r.user.isAdmin)).catch(() => {});
+  }, []);
   const current = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
   return (
@@ -39,6 +44,12 @@ export default function Rail() {
           <span className="rail-label">{label}</span>
         </Link>
       ))}
+      {admin && (
+        <Link href="/admin" className="rail-link" aria-label="Admin" title="Admin control center" aria-current={current("/admin") ? "page" : undefined}>
+          <ShieldCheck size={22} strokeWidth={1.8} />
+          <span className="rail-label">Admin</span>
+        </Link>
+      )}
       <div className="rail-bottom">
         <ThemeToggle />
         <Link

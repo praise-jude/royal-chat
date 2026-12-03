@@ -38,6 +38,29 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const remoteEl = useRef<HTMLVideoElement>(null);
   const busy = useRef(false);
   const remote = useRef<MediaStream | null>(null);
+  const remoteAudio = useRef<HTMLAudioElement>(null);
+  const [soundBlocked, setSoundBlocked] = useState(false);
+
+  // Sound comes out of its own <audio> player, which stays mounted for the whole session. The browser only lets it
+  // play after a tap, so we "prime" it with a silent clip when you tap Call or Answer, then hand it the real stream.
+  const prime = useCallback(() => {
+    const a = remoteAudio.current;
+    if (a && !a.srcObject) {
+      a.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";
+      void a.play().catch(() => {});
+    }
+  }, []);
+  const playRemote = useCallback(() => {
+    const a = remoteAudio.current;
+    if (!a || !remote.current) return;
+    if (a.srcObject !== remote.current) {
+      a.removeAttribute("src");
+      a.srcObject = remote.current;
+    }
+    a.muted = false;
+    a.volume = 1;
+    a.play().then(() => setSoundBlocked(false)).catch(() => setSoundBlocked(true));
+  }, []);
 
   const teardown = useCallback(() => {
     pc.current?.close();
@@ -45,6 +68,11 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     local.current?.getTracks().forEach((t) => t.stop());
     local.current = null;
     remote.current = null;
+    if (remoteAudio.current) {
+      remoteAudio.current.srcObject = null;
+      remoteAudio.current.removeAttribute("src");
+    }
+    setSoundBlocked(false);
     setupId.current = null;
     lastSig.current = 0;
     pendingIce.current = [];
@@ -59,7 +87,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     async (c: { id: string; video: boolean }, caller: boolean) => {
       setupId.current = c.id;
       try {
-        local.current = await navigator.mediaDevices.getUserMedia({ audio: true, video: c.video ? { facingMode: "user" } : false });
+        local.current = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: c.video ? { facingMode: "user" } : false });
       } catch {
         setError(c.video ? "Allow camera and microphone access to make video calls." : "Allow microphone access to make calls.");
         await api(`/calls/${c.id}`, { body: { action: caller ? "end" : "decline" } }).catch(() => {});
@@ -74,6 +102,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       conn.ontrack = (e) => {
         remote.current = e.streams[0];
         if (remoteEl.current) remoteEl.current.srcObject = e.streams[0];
+        playRemote();
       };
       if (caller) {
         const offer = await conn.createOffer();
@@ -81,7 +110,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         await sendSignal(c.id, { type: "offer", sdp: offer.sdp });
       }
     },
-    [sendSignal, teardown],
+    [sendSignal, teardown, playRemote],
   );
 
   const handleSignal = useCallback(
@@ -147,6 +176,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (localEl.current && local.current && localEl.current.srcObject !== local.current) localEl.current.srcObject = local.current;
     if (remoteEl.current && remote.current && remoteEl.current.srcObject !== remote.current) remoteEl.current.srcObject = remote.current;
+    if (remote.current && remoteAudio.current && remoteAudio.current.srcObject !== remote.current) playRemote();
   });
 
   // Call timer.
@@ -160,6 +190,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     async (conversationId: string, video: boolean) => {
       if (call && call.state !== "ended") return;
       setError("");
+      prime();
       try {
         const r = await api<{ id: string; iceServers: RTCIceServer[] }>("/calls", { body: { conversationId, video } });
         ice.current = r.iceServers;
@@ -169,11 +200,12 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         setError((e as Error).message);
       }
     },
-    [call, refresh, setup],
+    [call, refresh, setup, prime],
   );
 
   async function answer() {
     if (!call) return;
+    prime();
     await api(`/calls/${call.id}`, { body: { action: "accept" } }).catch((e) => setError((e as Error).message));
     await setup(call, false);
     await refresh();
@@ -199,6 +231,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={value}>
       {children}
+      <audio ref={remoteAudio} autoPlay playsInline aria-hidden style={{ display: "none" }} />
       {error && !live && (
         <div className="call-toast" role="alert" onClick={() => setError("")}>
           {error}
@@ -206,7 +239,12 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       )}
       {live && call && (
         <div className="call-overlay" role="dialog" aria-label="Call">
-          <video ref={remoteEl} className="call-remote" autoPlay playsInline />
+          <video ref={remoteEl} className="call-remote" autoPlay playsInline muted />
+          {soundBlocked && (
+            <button type="button" className="btn btn-primary" style={{ position: "absolute", top: "26%", zIndex: 2 }} onClick={playRemote}>
+              🔊 Tap to turn on sound
+            </button>
+          )}
           <div className="call-info">
             <strong>{call.peerName}</strong>
             <span>{label}</span>

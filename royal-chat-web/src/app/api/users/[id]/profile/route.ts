@@ -20,6 +20,10 @@ export async function GET(req: Request, ctx: RouteContext<"/api/users/[id]/profi
   const byGift = new Map(gifts.rows.map((r) => [r.gift as string, r.n as number]));
   const fr = (await pool.query("SELECT from_user, status FROM friend_requests WHERE (from_user = $1 AND to_user = $2) OR (from_user = $2 AND to_user = $1)", [me.id, id])).rows[0];
   const friend = !fr ? "none" : fr.status === "accepted" ? "friends" : fr.from_user === me.id ? "sent" : "received";
+  const [fc, ic] = await Promise.all([
+    pool.query("SELECT count(*)::int AS n FROM follows WHERE followee_id = $1", [id]),
+    pool.query("SELECT EXISTS (SELECT 1 FROM follows WHERE follower_id = $1 AND followee_id = $2) AS yes, (SELECT count(*)::int FROM follows WHERE follower_id = $2) AS following", [me.id, id]),
+  ]);
   const live = activeLives().find((l) => l.host.id === id);
   return json({
     id: u.id,
@@ -34,6 +38,9 @@ export async function GET(req: Request, ctx: RouteContext<"/api/users/[id]/profi
     music: music.rows[0] ? { title: music.rows[0].title } : null,
     gifts: GIFTS.filter((g) => byGift.has(g.id)).map((g) => ({ id: g.id, emoji: g.emoji, name: g.name, count: byGift.get(g.id)! })),
     friend,
+    followers: fc.rows[0].n,
+    following: ic.rows[0].following,
+    iFollow: ic.rows[0].yes,
     liveId: live?.id ?? null,
   });
 }

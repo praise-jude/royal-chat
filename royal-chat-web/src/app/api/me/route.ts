@@ -3,7 +3,7 @@ import { pool } from "@/server/db";
 import { maskPhone } from "@/server/phone";
 
 async function profile(id: string) {
-  const r = (await pool.query("SELECT id, username, display_name, about, avatar_v, verified, phone, read_receipts, show_last_seen, findable, password_hash IS NOT NULL AS has_password FROM users WHERE id = $1", [id])).rows[0];
+  const r = (await pool.query("SELECT id, username, display_name, about, avatar_v, verified, is_admin, phone, read_receipts, show_last_seen, findable, password_hash IS NOT NULL AS has_password FROM users WHERE id = $1", [id])).rows[0];
   return {
     id: r.id,
     username: r.username,
@@ -11,6 +11,7 @@ async function profile(id: string) {
     about: r.about ?? "",
     avatarV: r.avatar_v as number,
     verified: r.verified as boolean,
+    isAdmin: r.is_admin as boolean,
     phoneHint: r.phone ? maskPhone(r.phone) : null,
     hasPassword: r.has_password as boolean,
     readReceipts: r.read_receipts as boolean,

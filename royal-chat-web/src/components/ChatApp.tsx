@@ -133,6 +133,7 @@ export default function ChatApp() {
   const [profileId, setProfileId] = useState<string | null>(null);
   const [showFriends, setShowFriends] = useState(false);
   const [friendReqs, setFriendReqs] = useState(0);
+  const [announcement, setAnnouncement] = useState<{ id: number; title: string; body: string } | null>(null);
   const [showGift, setShowGift] = useState(false);
   const [pending, setPending] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -155,6 +156,11 @@ export default function ChatApp() {
       .then((r) => {
         setMe(r.user);
         return setupKeys(r.user.id).then(setKeyState);
+      })
+      .catch(() => {});
+    api<{ announcement: { id: number; title: string; body: string } | null }>("/announcement")
+      .then((r) => {
+        if (r.announcement && localStorage.getItem("royal-ann") !== String(r.announcement.id)) setAnnouncement(r.announcement);
       })
       .catch(() => {});
     api<{ incoming: unknown[] }>("/friends").then((r) => setFriendReqs(r.incoming.length)).catch(() => {});
@@ -661,6 +667,13 @@ export default function ChatApp() {
           </div>
         )}
 
+        {announcement && (
+          <button type="button" className="notify-banner" style={{ textAlign: "left", display: "block" }} onClick={() => { localStorage.setItem("royal-ann", String(announcement.id)); setAnnouncement(null); }} aria-label="Dismiss announcement">
+            <strong>📣 {announcement.title}</strong>
+            <span style={{ display: "block", opacity: 0.85 }}>{announcement.body}</span>
+            <small className="text-muted">Tap to dismiss</small>
+          </button>
+        )}
         {(keyState === "missing" || keyState === "mismatch") && (
           <button type="button" className="notify-banner" onClick={() => setShowProfile(true)}>
             <Lock size={16} /> Restore your encryption key to open secure chats

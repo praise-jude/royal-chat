@@ -69,7 +69,7 @@ export async function getUser(req: Request): Promise<AuthUser | null> {
   if (!token) return null;
   const { rows } = await pool.query(
     `SELECT u.id, u.username, u.display_name FROM sessions s JOIN users u ON u.id = s.user_id
-     WHERE s.token_hash = $1 AND s.expires_at > now()`,
+     WHERE s.token_hash = $1 AND s.expires_at > now() AND NOT u.suspended`,
     [sha256(token)],
   );
   if (!rows[0]) return null;
@@ -90,6 +90,18 @@ function touch(userId: string) {
 export function currentSessionId(req: Request): string | null {
   const t = tokenFrom(req);
   return t ? sha256(t) : null;
+}
+
+/** Like getUser, but only for admins. */
+export async function getAdmin(req: Request): Promise<AuthUser | null> {
+  const u = await getUser(req);
+  if (!u) return null;
+  const r = await pool.query("SELECT is_admin FROM users WHERE id = $1", [u.id]);
+  return r.rows[0]?.is_admin ? u : null;
+}
+
+export async function audit(adminId: string, action: string, targetId: string | null, detail?: string) {
+  await pool.query("INSERT INTO admin_log (admin_id, action, target_id, detail) VALUES ($1, $2, $3, $4)", [adminId, action, targetId, detail?.slice(0, 300) ?? null]);
 }
 
 export async function endSession(req: Request) {
