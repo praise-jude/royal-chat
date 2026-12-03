@@ -1,0 +1,366 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Gift, Mic, MicOff, Radio, Send, Users, Video, VideoOff, X } from "lucide-react";
+import Avatar from "@/components/Avatar";
+import GiftTray from "@/components/GiftTray";
+import MemberProfile from "@/components/MemberProfile";
+import VerifiedBadge from "@/components/VerifiedBadge";
+import { api } from "@/lib/api";
+
+type LiveItem = { id: string; title: string; host: { id: string; name: string; avatarV: number; verified: boolean }; viewers: number; startedAt: number; mine: boolean };
+type Chat = { n: number; kind: "chat" | "gift" | "join"; user: string; name: string; text: string; emoji?: string; qty?: number };
+type Ice = { urls: string | string[]; username?: string; credential?: string }[];
+type Sig = { n: number; from: string; data: { type: "offer" | "answer"; sdp: string } | { type: "ice"; candidate: RTCIceCandidateInit } | { type: "bye" } };
+type State = { ended: boolean; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; chat?: Chat[]; iceServers?: Ice };
+
+/** Live rooms: go live from your camera, or watch someone live. Video goes straight from the host to each viewer (up to 8 viewers). */
+function Room({ id, host, onExit }: { id: string; host: boolean; onExit: (msg?: string) => void }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const pcs = useRef(new Map<string, RTCPeerConnection>());
+  const pendingIce = useRef(new Map<string, RTCIceCandidateInit[]>());
+  const stream = useRef<MediaStream | null>(null);
+  const ice = useRef<Ice>([{ urls: "stun:stun.l.google.com:19302" }]);
+  const lastChat = useRef(0);
+  const lastSig = useRef(0);
+  const meId = useRef("");
+  const hostId = useRef("");
+  const [info, setInfo] = useState<State | null>(null);
+  const [chat, setChat] = useState<Chat[]>([]);
+  const [text, setText] = useState("");
+  const [err, setErr] = useState("");
+  const [gifts, setGifts] = useState(false);
+  const [floats, setFloats] = useState<{ k: number; emoji: string; who: string }[]>([]);
+  const [muted, setMuted] = useState(false);
+  const [camOff, setCamOff] = useState(false);
+  const [connected, setConnected] = useState(host);
+  const [profile, setProfile] = useState<string | null>(null);
+  const chatBox = useRef<HTMLDivElement>(null);
+  const ending = useRef(false);
+
+  const sendSig = useCallback((to: string | null, data: unknown) => api(`/lives/${id}/signal`, { body: { to, data } }).catch(() => {}), [id]);
+
+  // host: answer a viewer's offer with our camera
+  const hostHandle = useCallback(
+    async (s: Sig) => {
+      const v = s.from;
+      if (s.data.type === "offer") {
+        pcs.current.get(v)?.close();
+        const pc = new RTCPeerConnection({ iceServers: ice.current });
+        pcs.current.set(v, pc);
+        stream.current?.getTracks().forEach((t) => pc.addTrack(t, stream.current!));
+        pc.onicecandidate = (e) => e.candidate && sendSig(v, { type: "ice", candidate: e.candidate.toJSON() });
+        await pc.setRemoteDescription({ type: "offer", sdp: s.data.sdp });
+        for (const c of pendingIce.current.get(v)?.splice(0) ?? []) await pc.addIceCandidate(c).catch(() => {});
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await sendSig(v, { type: "answer", sdp: answer.sdp });
+      } else if (s.data.type === "ice") {
+        const pc = pcs.current.get(v);
+        if (pc?.remoteDescription) await pc.addIceCandidate(s.data.candidate).catch(() => {});
+        else pendingIce.current.set(v, [...(pendingIce.current.get(v) ?? []), s.data.candidate]);
+      }
+    },
+    [sendSig],
+  );
+
+  // viewer: connect to the host's camera
+  const connectViewer = useCallback(async () => {
+    pcs.current.get("host")?.close();
+    setConnected(false);
+    const pc = new RTCPeerConnection({ iceServers: ice.current });
+    pcs.current.set("host", pc);
+    pc.addTransceiver("video", { direction: "recvonly" });
+    pc.addTransceiver("audio", { direction: "recvonly" });
+    pc.ontrack = (e) => {
+      if (video.current && e.streams[0]) {
+        video.current.srcObject = e.streams[0];
+        void video.current.play().catch(() => {});
+        setConnected(true);
+      }
+    };
+    pc.onicecandidate = (e) => e.candidate && sendSig(null, { type: "ice", candidate: e.candidate.toJSON() });
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    await sendSig(null, { type: "offer", sdp: offer.sdp });
+  }, [sendSig]);
+
+  const viewerHandle = useCallback(async (s: Sig) => {
+    const pc = pcs.current.get("host");
+    if (!pc) return;
+    if (s.data.type === "answer") {
+      if (pc.signalingState === "have-local-offer") await pc.setRemoteDescription({ type: "answer", sdp: s.data.sdp });
+      for (const c of pendingIce.current.get("host")?.splice(0) ?? []) await pc.addIceCandidate(c).catch(() => {});
+    } else if (s.data.type === "ice") {
+      if (pc.remoteDescription) await pc.addIceCandidate(s.data.candidate).catch(() => {});
+      else pendingIce.current.set("host", [...(pendingIce.current.get("host") ?? []), s.data.candidate]);
+    }
+  }, []);
+
+  // start camera (host) or join (viewer)
+  useEffect(() => {
+    let dead = false;
+    const peers = pcs.current;
+    (async () => {
+      try {
+        const me = await api<{ user: { id: string } }>("/me");
+        meId.current = me.user.id;
+        if (host) {
+          const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: true });
+          if (dead) return s.getTracks().forEach((t) => t.stop());
+          stream.current = s;
+          if (video.current) {
+            video.current.srcObject = s;
+            video.current.muted = true;
+            void video.current.play().catch(() => {});
+          }
+        } else {
+          await api(`/lives/${id}`, { body: { action: "join" } });
+        }
+        const first = await api<State>(`/lives/${id}`);
+        if (first.iceServers) ice.current = first.iceServers;
+        hostId.current = first.host?.id ?? "";
+        if (!host && !dead) await connectViewer();
+      } catch (e) {
+        const m = (e as Error).message;
+        if (!dead) setErr(host && /Permission|NotAllowed|denied/i.test(m) ? "Allow camera and microphone access to go live." : m);
+      }
+    })();
+    return () => {
+      dead = true;
+      stream.current?.getTracks().forEach((t) => t.stop());
+      peers.forEach((p) => p.close());
+      peers.clear();
+      if (!host && !ending.current) void api(`/lives/${id}`, { body: { action: "leave" } }).catch(() => {});
+    };
+  }, [id, host, connectViewer]);
+
+  // poll room state + hand-shake messages
+  useEffect(() => {
+    const t = setInterval(async () => {
+      try {
+        const st = await api<State>(`/lives/${id}?after=${lastChat.current}`);
+        if (st.ended) return onExit(host ? "Your live has ended." : "This live has ended.");
+        setInfo((old) => ({ ...(old ?? {}), ...st, chat: undefined }));
+        if (st.chat?.length) {
+          lastChat.current = st.chat[st.chat.length - 1].n;
+          setChat((c) => [...c, ...st.chat!].slice(-150));
+          const gs = st.chat.filter((c) => c.kind === "gift");
+          if (gs.length) setFloats((f) => [...f, ...gs.map((g) => ({ k: g.n, emoji: g.emoji ?? "🎁", who: g.name }))]);
+        }
+        const { signals } = await api<{ signals: Sig[] }>(`/lives/${id}/signal?after=${lastSig.current}`);
+        for (const s of signals) {
+          lastSig.current = s.n;
+          if (host) await hostHandle(s);
+          else await viewerHandle(s);
+        }
+      } catch {
+        /* transient */
+      }
+    }, 1000);
+    return () => clearInterval(t);
+  }, [id, host, hostHandle, viewerHandle, onExit]);
+
+  useEffect(() => {
+    chatBox.current?.scrollTo({ top: chatBox.current.scrollHeight });
+  }, [chat.length]);
+  useEffect(() => {
+    if (!floats.length) return;
+    const t = setTimeout(() => setFloats((f) => f.slice(1)), 3000);
+    return () => clearTimeout(t);
+  }, [floats]);
+
+  async function say(e: React.FormEvent) {
+    e.preventDefault();
+    const t = text.trim();
+    if (!t) return;
+    setText("");
+    await api(`/lives/${id}`, { body: { action: "chat", text: t } }).catch((er) => setErr((er as Error).message));
+  }
+
+  async function end() {
+    ending.current = true;
+    await api(`/lives/${id}`, { body: { action: "end" } }).catch(() => {});
+    onExit("Your live has ended.");
+  }
+
+  const hostName = info?.host?.name ?? "";
+  return (
+    <div className="live-room">
+      <div className="live-stage">
+        <video ref={video} playsInline autoPlay muted={host} aria-label={host ? "Your camera" : `${hostName}'s live`} />
+        <div className="live-top">
+          <span className="live-tag">
+            <Radio size={12} /> LIVE
+          </span>
+          <span className="chip-glass">
+            <Users size={13} style={{ verticalAlign: "-2px" }} /> {info?.viewers ?? 0} watching
+          </span>
+          {info?.title && <span className="chip-glass">{info.title}</span>}
+          {host && (info?.coins ?? 0) > 0 && <span className="chip-glass">💎 {info?.coins}</span>}
+          <button type="button" className="btn btn-ghost btn-icon" style={{ marginLeft: "auto", background: "rgba(0,0,0,.5)" }} aria-label={host ? "End live" : "Leave live"} onClick={host ? end : () => onExit()}>
+            <X size={18} />
+          </button>
+        </div>
+        {!connected && !err && <p style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", margin: 0 }}>Connecting to the live…</p>}
+        {err && (
+          <p role="alert" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", margin: 0, padding: 20, textAlign: "center", color: "#ffb3bd" }}>
+            {err}
+          </p>
+        )}
+        {floats.slice(0, 3).map((f) => (
+          <span key={f.k} className="live-float">
+            {f.emoji}
+            <small>{f.who}</small>
+          </span>
+        ))}
+        <div style={{ position: "absolute", left: 12, bottom: 12, display: "flex", gap: 8 }}>
+          {host ? (
+            <>
+              <button type="button" className="btn btn-secondary btn-icon" aria-label={muted ? "Unmute" : "Mute"} onClick={() => { stream.current?.getAudioTracks().forEach((t) => (t.enabled = muted)); setMuted(!muted); }}>
+                {muted ? <MicOff size={18} /> : <Mic size={18} />}
+              </button>
+              <button type="button" className="btn btn-secondary btn-icon" aria-label={camOff ? "Camera on" : "Camera off"} onClick={() => { stream.current?.getVideoTracks().forEach((t) => (t.enabled = camOff)); setCamOff(!camOff); }}>
+                {camOff ? <VideoOff size={18} /> : <Video size={18} />}
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn btn-secondary" onClick={() => connectViewer()}>
+              Reconnect
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="live-side">
+        <div className="live-chat" ref={chatBox} aria-live="polite">
+          {chat.length === 0 && <p className="text-muted">No messages yet. Say hi 👋</p>}
+          {chat.map((c) => (
+            <p key={c.n} className={c.kind === "gift" ? "gift-line" : c.kind === "join" ? "join-line" : undefined}>
+              {c.kind === "gift" ? (
+                <>
+                  {c.emoji} {c.name} sent {c.qty && c.qty > 1 ? `${c.qty} × ` : "a "}
+                  {c.text}
+                </>
+              ) : c.kind === "join" ? (
+                <>
+                  {c.name} joined
+                </>
+              ) : (
+                <>
+                  <strong style={{ color: "#9fb1ff" }}>{c.name}: </strong>
+                  {c.text}
+                </>
+              )}
+            </p>
+          ))}
+        </div>
+        <form onSubmit={say} style={{ display: "flex", gap: 8 }}>
+          <input className="input" aria-label="Say something" placeholder="Say something…" value={text} maxLength={300} onChange={(e) => setText(e.target.value)} />
+          <button type="submit" className="btn btn-primary btn-icon" aria-label="Send">
+            <Send size={18} />
+          </button>
+          {!host && (
+            <button type="button" className="btn btn-secondary btn-icon" aria-label="Send a gift" aria-pressed={gifts} onClick={() => setGifts((g) => !g)}>
+              <Gift size={18} />
+            </button>
+          )}
+        </form>
+        {!host && gifts && info?.host && <GiftTray toUserId={info.host.id} toName={info.host.name} liveId={id} compact />}
+        {!host && info?.host && (
+          <button type="button" className="btn btn-ghost" onClick={() => setProfile(info.host!.id)}>
+            View {info.host.name.split(" ")[0]}’s profile
+          </button>
+        )}
+      </div>
+      {profile && <MemberProfile userId={profile} onClose={() => setProfile(null)} />}
+    </div>
+  );
+}
+
+export default function LiveView() {
+  const watch = useSearchParams().get("watch");
+  const [lives, setLives] = useState<LiveItem[]>([]);
+  const [room, setRoom] = useState<{ id: string; host: boolean } | null>(watch ? { id: watch, host: false } : null);
+  const [title, setTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+
+  const load = useCallback(() => {
+    api<{ lives: LiveItem[] }>("/lives").then((r) => setLives(r.lives)).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (room) return;
+    const first = setTimeout(load, 0);
+    const t = setInterval(load, 4000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(t);
+    };
+  }, [load, room]);
+
+  async function goLive(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setNote("");
+    try {
+      const r = await api<{ id: string }>("/lives", { body: { title } });
+      setRoom({ id: r.id, host: true });
+    } catch (er) {
+      setNote((er as Error).message);
+    }
+    setBusy(false);
+  }
+
+  if (room)
+    return (
+      <Room
+        id={room.id}
+        host={room.host}
+        onExit={(m) => {
+          setRoom(null);
+          if (m) setNote(m);
+          load();
+        }}
+      />
+    );
+
+  return (
+    <div className="live-page">
+      <header>
+        <h2 style={{ margin: 0 }}>Live</h2>
+        <p className="text-muted" style={{ margin: 0 }}>Go live from your camera. Friends can watch, chat and send you gifts.</p>
+      </header>
+      <form onSubmit={goLive} style={{ display: "flex", gap: 8, flexWrap: "wrap", maxWidth: 560 }}>
+        <input className="input" style={{ flex: 1, minWidth: 200 }} aria-label="Live title" placeholder="What's your live about? (optional)" maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} />
+        <button type="submit" className="btn btn-primary" disabled={busy}>
+          <Radio size={16} /> Go live
+        </button>
+      </form>
+      {note && <p role="status" className="text-muted">{note}</p>}
+      <h3 style={{ margin: "8px 0 0" }}>Live now</h3>
+      {lives.length === 0 && <p className="text-muted">No one is live right now. Be the first!</p>}
+      <div className="live-grid">
+        {lives.map((l) => (
+          <button key={l.id} type="button" className="live-card" onClick={() => setRoom({ id: l.id, host: l.mine })}>
+            <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
+              <Avatar name={l.host.name} size={44} userId={l.host.id} v={l.host.avatarV} />
+              <strong>
+                {l.host.name}
+                {l.host.verified && <VerifiedBadge />}
+              </strong>
+            </span>
+            <span>{l.title}</span>
+            <span style={{ display: "flex", justifyContent: "space-between" }}>
+              <span className="live-tag">
+                <Radio size={12} /> LIVE
+              </span>
+              <span className="text-muted">{l.viewers} watching</span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

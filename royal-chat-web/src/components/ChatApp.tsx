@@ -1,9 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, ArrowLeft, Ban, Bell, BellOff, Check, CheckCheck, CornerUpLeft, FileText, Forward, Info, Lock, Mic, MoreHorizontal, Paperclip, Pencil, Phone, Pin, Search, Send, SquarePen, Star, Timer, Trash2, Users, Video, X } from "lucide-react";
+import { Archive, ArrowLeft, Ban, Bell, BellOff, Gift as GiftIcon, UserPlus, Check, CheckCheck, CornerUpLeft, FileText, Forward, Info, Lock, Mic, MoreHorizontal, Paperclip, Pencil, Phone, Pin, Search, Send, SquarePen, Star, Timer, Trash2, Users, Video, X } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import ForwardDialog from "@/components/ForwardDialog";
+import FriendsPanel from "@/components/FriendsPanel";
+import GiftTray from "@/components/GiftTray";
+import MemberProfile from "@/components/MemberProfile";
 import PendingFiles from "@/components/PendingFiles";
 import ProfilePanel from "@/components/ProfilePanel";
 import VerifiedBadge from "@/components/VerifiedBadge";
@@ -127,6 +130,10 @@ export default function ChatApp() {
   const [push, setPush] = useState<"on" | "off" | "denied" | "unsupported">("unsupported");
   const recorder = useRef<{ rec: MediaRecorder; start: number; cancel: boolean } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [profileId, setProfileId] = useState<string | null>(null);
+  const [showFriends, setShowFriends] = useState(false);
+  const [friendReqs, setFriendReqs] = useState(0);
+  const [showGift, setShowGift] = useState(false);
   const [pending, setPending] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
   const thread = useRef<HTMLDivElement>(null);
@@ -150,6 +157,7 @@ export default function ChatApp() {
         return setupKeys(r.user.id).then(setKeyState);
       })
       .catch(() => {});
+    api<{ incoming: unknown[] }>("/friends").then((r) => setFriendReqs(r.incoming.length)).catch(() => {});
     api<{ blocked: Me[] }>("/blocks")
       .then((r) => setBlockedIds(r.blocked.map((b) => b.id)))
       .catch(() => {});
@@ -549,6 +557,10 @@ export default function ChatApp() {
       <section className="list-pane" aria-label="Chat list">
         <div className="pane-head">
           <h2>Chats</h2>
+          <button type="button" className="btn btn-ghost btn-icon" aria-label="Friends" title="Friends" onClick={() => setShowFriends(true)} style={{ position: "relative" }}>
+            <UserPlus size={20} strokeWidth={1.8} />
+            {friendReqs > 0 && <span className="badge" style={{ position: "absolute", top: 0, right: 0, minWidth: 16, height: 16, fontSize: 10, padding: "0 4px" }}>{friendReqs}</span>}
+          </button>
           <button type="button" className="btn btn-ghost btn-icon" aria-label="Starred messages" title="Starred messages" onClick={() => setShowStarred(true)}>
             <Star size={20} strokeWidth={1.8} />
           </button>
@@ -735,6 +747,7 @@ export default function ChatApp() {
               >
                 <ArrowLeft size={20} />
               </button>
+              <button type="button" aria-label={isGroup ? "Group" : `${active.other.displayName}'s profile`} onClick={() => (isGroup ? setShowInfo(true) : setProfileId(active.other.id))} style={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "center", gap: 12, minWidth: 0, flex: 1 }}>
               <Avatar name={active.other.displayName} size={38} online={isGroup ? false : (peer?.online ?? active.online)} userId={isGroup ? undefined : active.other.id} v={active.other.avatarV} />
               <div className="who">
                 <strong>{active.other.displayName}{active.other.verified && <VerifiedBadge />}{active.encrypted && <Lock size={12} aria-label="End-to-end encrypted" style={{ marginLeft: 6, opacity: 0.7 }} />}</strong>
@@ -742,6 +755,7 @@ export default function ChatApp() {
                   {headline}
                 </div>
               </div>
+              </button>
               <button type="button" className="btn btn-ghost btn-icon" aria-label="Search in chat" onClick={() => setSearching((v) => !v)}>
                 <Search size={20} strokeWidth={1.8} />
               </button>
@@ -760,6 +774,11 @@ export default function ChatApp() {
                     <button type="button" role="menuitem" onClick={() => setPrefs({ archived: !active.archived })}>
                       <Archive size={14} /> {active.archived ? "Unarchive chat" : "Archive chat"}
                     </button>
+                    {!isGroup && (
+                      <button type="button" role="menuitem" onClick={() => { setHeadMenu(false); setShowGift(true); }}>
+                        <GiftIcon size={14} /> Send a gift
+                      </button>
+                    )}
                     {!isGroup && (
                       <button type="button" role="menuitem" onClick={toggleBlock}>
                         <Ban size={14} /> {blockedIds.includes(active.other.id) ? "Unblock" : "Block"} {active.other.displayName.split(" ")[0]}
@@ -1057,6 +1076,32 @@ export default function ChatApp() {
             open(id);
           }}
         />
+      )}
+      {showFriends && <FriendsPanel onClose={() => setShowFriends(false)} onOpenProfile={(id) => setProfileId(id)} onChanged={() => api<{ incoming: unknown[] }>("/friends").then((r) => setFriendReqs(r.incoming.length)).catch(() => {})} />}
+      {profileId && (
+        <MemberProfile
+          userId={profileId}
+          onClose={() => setProfileId(null)}
+          onMessage={(u) => {
+            setProfileId(null);
+            setShowFriends(false);
+            void startChat(u);
+          }}
+        />
+      )}
+      {showGift && active && active.kind === "direct" && (
+        <aside className="group-panel" aria-label="Send a gift" style={{ position: "fixed", zIndex: 40 }}>
+          <div className="pane-head">
+            <h2>Send a gift</h2>
+            <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={() => setShowGift(false)}>
+              <X size={20} />
+            </button>
+          </div>
+          <div style={{ padding: 16 }}>
+            <p className="text-muted">Reward {active.other.displayName.split(" ")[0]} with a flower, a diamond or a crown. It shows up in your chat.</p>
+            <GiftTray toUserId={active.other.id} toName={active.other.displayName} conversationId={active.id} onSent={() => { void pull(); loadConvs(); }} />
+          </div>
+        </aside>
       )}
       {codeFor && (
         <aside className="group-panel" aria-label="Security code" style={{ position: "fixed", zIndex: 40 }}>

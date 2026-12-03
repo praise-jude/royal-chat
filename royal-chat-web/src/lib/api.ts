@@ -119,3 +119,23 @@ export const DISAPPEAR: { label: string; secs: number | null }[] = [
 ];
 export const disappearLabel = (secs: number | null) => DISAPPEAR.find((d) => d.secs === secs)?.label ?? "Off";
 export type Starred = { id: number; conversationId: string; chat: string; sender: string; body: string; at: string };
+
+export type Gift = { id: string; name: string; emoji: string; cost: number };
+export type Wallet = { coins: number; canClaim: boolean; dailyCoins: number; gifts: Gift[] };
+export type Person = { id: string; username: string; displayName: string; avatarV?: number; verified?: boolean };
+export type FriendState = "none" | "friends" | "sent" | "received";
+export type PublicProfile = {
+  id: string;
+  username: string;
+  displayName: string;
+  about: string;
+  avatarV: number;
+  verified: boolean;
+  me: boolean;
+  blocked: boolean;
+  gallery: { id: string; caption: string }[];
+  music: { title: string } | null;
+  gifts: { id: string; emoji: string; name: string; count: number }[];
+  friend: FriendState;
+  liveId: string | null;
+};

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, X } from "lucide-react";
 import Avatar from "@/components/Avatar";
+import ProfileMedia from "@/components/ProfileMedia";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import { ApiError, api, type Me } from "@/lib/api";
 import { recoveryCode, resetKey, restoreKey, type KeyState } from "@/lib/e2e";
@@ -99,6 +100,7 @@ export default function ProfilePanel({ keyState, onKeyState, onClose, onSaved }:
             Save
           </button>
           {msg && <p role="status">{msg}</p>}
+          <ProfileMedia userId={me.id} />
           <hr style={{ width: "100%", opacity: 0.2 }} />
           <h3>Encryption key</h3>
           {keyState === "ready" ? (
