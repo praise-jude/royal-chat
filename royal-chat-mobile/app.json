@@ -51,6 +51,14 @@
       ],
       "expo-notifications",
       [
+        "expo-build-properties",
+        {
+          "android": {
+            "extraProguardRules": "-dontwarn org.webrtc.**\n-keep class org.webrtc.** { *; }"
+          }
+        }
+      ],
+      [
         "@config-plugins/react-native-webrtc",
         {
           "cameraPermission": "Royal Chat uses the camera for video calls.",
