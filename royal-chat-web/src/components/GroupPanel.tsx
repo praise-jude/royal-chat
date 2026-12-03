@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { LogOut, ShieldCheck, ShieldOff, UserMinus, UserPlus, X } from "lucide-react";
+import VerifiedBadge from "@/components/VerifiedBadge";
 import { rotateKey, shareCurrentKey } from "@/lib/e2e";
 import { api, initials, type Me, type Member } from "@/lib/api";
 
@@ -99,7 +100,10 @@ export default function GroupPanel({ convId, encrypted, onClose, onChanged, onLe
               </div>
               <div className="row-main">
                 <div className="row-top">
-                  <span>{m.me ? "You" : m.displayName}</span>
+                  <span>
+                    {m.me ? "You" : m.displayName}
+                    {m.verified && <VerifiedBadge />}
+                  </span>
                   {m.role === "admin" && <span className="role-tag">Admin</span>}
                 </div>
                 <div className="row-preview text-muted">@{m.username}</div>

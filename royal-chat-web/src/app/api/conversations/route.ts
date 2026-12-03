@@ -6,7 +6,7 @@ export async function GET(req: Request) {
   const me = await getUser(req);
   if (!me) return fail("Not signed in.", 401);
   const { rows } = await pool.query(
-    `SELECT c.id, c.kind, c.title, c.disappear_secs, c.encrypted, me.pinned_at, me.muted, me.archived, o.id AS other_id, o.username, o.display_name, o.last_seen, o.about, o.avatar_v, o.show_last_seen,
+    `SELECT c.id, c.kind, c.title, c.disappear_secs, c.encrypted, me.pinned_at, me.muted, me.archived, o.id AS other_id, o.username, o.display_name, o.last_seen, o.about, o.avatar_v, o.show_last_seen, o.verified,
             (SELECT count(*) FROM conversation_members WHERE conversation_id = c.id)::int AS member_count,
             lm.body AS last_body, lm.created_at AS last_at, lm.sender_id AS last_sender, lm.deleted_at AS last_deleted,
             lm.mime AS last_mime, lm.enc AS last_enc, lm.sender_name AS last_sender_name,
@@ -15,7 +15,7 @@ export async function GET(req: Request) {
      FROM conversation_members me
      JOIN conversations c ON c.id = me.conversation_id
      LEFT JOIN LATERAL (
-       SELECT u.id, u.username, u.display_name, u.last_seen, u.about, u.avatar_v, u.show_last_seen FROM conversation_members x JOIN users u ON u.id = x.user_id
+       SELECT u.id, u.username, u.display_name, u.last_seen, u.about, u.avatar_v, u.show_last_seen, u.verified FROM conversation_members x JOIN users u ON u.id = x.user_id
        WHERE c.kind = 'direct' AND x.conversation_id = c.id AND x.user_id <> $1 LIMIT 1
      ) o ON true
      LEFT JOIN LATERAL (
@@ -38,7 +38,7 @@ export async function GET(req: Request) {
         memberCount: r.member_count,
         other: group
           ? { id: r.id, username: "", displayName: r.title ?? "Group" }
-          : { id: r.other_id, username: r.username, displayName: r.display_name, about: r.about, avatarV: r.avatar_v },
+          : { id: r.other_id, username: r.username, displayName: r.display_name, about: r.about, avatarV: r.avatar_v, verified: !!r.verified },
         pinned: !!r.pinned_at,
         muted: r.muted,
         archived: r.archived,

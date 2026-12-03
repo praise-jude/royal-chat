@@ -5,6 +5,7 @@ import { Archive, ArrowLeft, Ban, Bell, BellOff, Check, CheckCheck, CornerUpLeft
 import Avatar from "@/components/Avatar";
 import ForwardDialog from "@/components/ForwardDialog";
 import ProfilePanel from "@/components/ProfilePanel";
+import VerifiedBadge from "@/components/VerifiedBadge";
 import StarredPanel from "@/components/StarredPanel";
 import { enableEncryption, openFile, openMessages, safetyCode, sealFile, sealText, setupKeys, loadChat, type KeyState, type Plain } from "@/lib/e2e";
 import GroupPanel from "@/components/GroupPanel";
@@ -597,7 +598,10 @@ export default function ChatApp() {
                     <Avatar name={u.displayName} size={40} />
                     <div className="row-main">
                       <div className="row-top">
-                        <span>{u.displayName}</span>
+                        <span>
+                          {u.displayName}
+                          {u.verified && <VerifiedBadge />}
+                        </span>
                       </div>
                       <div className="row-preview text-muted">@{u.username}</div>
                     </div>
@@ -662,7 +666,10 @@ export default function ChatApp() {
               <Avatar name={c.other.displayName} size={46} online={c.online} userId={c.kind === "direct" ? c.other.id : undefined} v={c.other.avatarV} />
               <div className="row-main">
                 <div className="row-top">
-                  <span>{c.other.displayName}</span>
+                  <span>
+                    {c.other.displayName}
+                    {c.other.verified && <VerifiedBadge />}
+                  </span>
                   <span className="row-time text-muted">
                     {c.pinned && <Pin size={12} aria-label="Pinned" />} {c.muted && <BellOff size={12} aria-label="Muted" />} {c.last ? shortTime(c.last.at) : ""}
                   </span>
@@ -691,7 +698,7 @@ export default function ChatApp() {
               </button>
               <Avatar name={active.other.displayName} size={38} online={isGroup ? false : (peer?.online ?? active.online)} userId={isGroup ? undefined : active.other.id} v={active.other.avatarV} />
               <div className="who">
-                <strong>{active.other.displayName}{active.encrypted && <Lock size={12} aria-label="End-to-end encrypted" style={{ marginLeft: 6, opacity: 0.7 }} />}</strong>
+                <strong>{active.other.displayName}{active.other.verified && <VerifiedBadge />}{active.encrypted && <Lock size={12} aria-label="End-to-end encrypted" style={{ marginLeft: 6, opacity: 0.7 }} />}</strong>
                 <div className={peer?.typing || (!isGroup && peer?.online) ? "status-online" : "text-muted"} style={{ fontSize: 12 }}>
                   {headline}
                 </div>
@@ -781,7 +788,10 @@ export default function ChatApp() {
               {messages.map((m) => (
                 <div key={m.id} id={`msg-${m.id}`} className={`msg ${m.mine ? "mine" : ""}`}>
                   <div className={`bubble ${m.mine ? "mine" : ""} ${m.deleted ? "deleted" : ""}`}>
-                    {isGroup && !m.mine && <strong className="sender">{m.sender}</strong>}
+                    {isGroup && !m.mine && <strong className="sender">
+                        {m.sender}
+                        {m.senderVerified && <VerifiedBadge size={13} />}
+                      </strong>}
                     {m.forwarded && !m.deleted && (
                       <div className="text-muted" style={{ fontSize: 12 }}>
                         <Forward size={12} /> Forwarded

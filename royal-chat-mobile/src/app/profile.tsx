@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { LinearGradient } from "expo-linear-gradient";
 import { Alert, Pressable, ScrollView, Switch, Text, TextInput, View } from "react-native";
 import { ArrowLeft } from "lucide-react-native";
+import VerifiedBadge from "@/components/VerifiedBadge";
 import { Avatar, Button, Header, IconButton, Screen, T, inputStyle } from "@/components/ui";
 import { API_URL, ApiError, api, avatarUrl, initials } from "@/lib/api";
 import { recoveryCode, resetKey, restoreKey } from "@/lib/e2e";
@@ -20,6 +21,7 @@ export default function Profile() {
   const keys = useKeys();
   const [name, setName] = useState(me?.displayName ?? "");
   const [about, setAbout] = useState(me?.about ?? "");
+  const [username, setUsername] = useState(me?.username ?? "");
   const [msg, setMsg] = useState("");
   const [code, setCode] = useState("");
   const [shown, setShown] = useState<string | null>(null);
@@ -35,7 +37,7 @@ export default function Profile() {
 
   async function save() {
     try {
-      await api("/me", { token, method: "PATCH", body: { displayName: name, about } });
+      await api("/me", { token, method: "PATCH", body: { displayName: name, about, username } });
       await refreshMe();
       setMsg("Saved.");
     } catch (e) {
@@ -74,6 +76,12 @@ export default function Profile() {
       <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
         <View style={{ alignItems: "center", gap: 10 }}>
           <Avatar initials={initials(me?.displayName ?? "")} size={96} photo={me?.avatarV ? { uri: avatarUrl(me.id, me.avatarV), token } : null} />
+          {me?.verified ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <VerifiedBadge />
+              <T semi>Verified account</T>
+            </View>
+          ) : null}
           <Button kind="secondary" label="Change photo" onPress={changePhoto} />
           {me?.avatarV ? <Button kind="secondary" label="Remove photo" onPress={() => api("/me/avatar", { token, method: "DELETE" }).then(refreshMe).catch(() => {})} /> : null}
         </View>
@@ -85,7 +93,13 @@ export default function Profile() {
           About
         </T>
         <TextInput accessibilityLabel="About" value={about} onChangeText={setAbout} maxLength={140} placeholder="Hey there! I am using Royal Chat." placeholderTextColor={colors.muted} selectionColor={fixed.accent} style={inputStyle(colors)} />
-        <T muted>@{me?.username}</T>
+        <T muted size={12}>
+          Username
+        </T>
+        <TextInput accessibilityLabel="Username" value={username} onChangeText={(v) => setUsername(v.toLowerCase().replace(/^@/, ""))} maxLength={30} autoCapitalize="none" autoCorrect={false} placeholderTextColor={colors.muted} selectionColor={fixed.accent} style={inputStyle(colors)} />
+        <T muted size={12}>
+          {/^u[0-9a-f]{10}$/.test(me?.username ?? "") ? "Pick a username so friends can find you and start a chat with you." : "People find you and start chats by searching this."}
+        </T>
         <Button label="Save" disabled={!name.trim()} onPress={save} />
         {msg ? <T>{msg}</T> : null}
 

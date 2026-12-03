@@ -73,9 +73,36 @@ export function endCall(c: Call, reason: NonNullable<Call["reason"]>) {
 }
 
 /** ICE servers: public STUN always; TURN relay when configured (TURN_URLS, TURN_USER, TURN_PASS). */
-export function iceServers() {
-  const servers: { urls: string | string[]; username?: string; credential?: string }[] = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
+type Ice = { urls: string | string[]; username?: string; credential?: string };
+let cached: { at: number; servers: Ice[] } | null = null;
+
+/** ICE servers for a call. With Twilio set up we also hand out short-lived relay (TURN) logins, so calls connect across phone networks and strict firewalls. */
+export async function iceServers(): Promise<Ice[]> {
+  const servers: Ice[] = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
   const urls = process.env.TURN_URLS?.split(",").map((s) => s.trim()).filter(Boolean);
   if (urls?.length && process.env.TURN_USER && process.env.TURN_PASS) servers.push({ urls, username: process.env.TURN_USER, credential: process.env.TURN_PASS });
+
+  const sid = process.env.TWILIO_ACCOUNT_SID;
+  const token = process.env.TWILIO_AUTH_TOKEN;
+  if (sid && token) {
+    if (!cached || Date.now() - cached.at > 50 * 60_000) {
+      try {
+        const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Tokens.json`, {
+          method: "POST",
+          headers: { Authorization: "Basic " + Buffer.from(`${sid}:${token}`).toString("base64") },
+          body: new URLSearchParams({ Ttl: "86400" }),
+          signal: AbortSignal.timeout(4000),
+        });
+        if (res.ok) {
+          const d = (await res.json()) as { ice_servers?: { urls?: string; url?: string; username?: string; credential?: string }[] };
+          const turn = (d.ice_servers ?? []).map((i) => ({ urls: i.urls ?? i.url ?? "", username: i.username, credential: i.credential })).filter((i) => i.urls);
+          if (turn.length) cached = { at: Date.now(), servers: turn };
+        }
+      } catch {
+        /* fall back to STUN only */
+      }
+    }
+    if (cached) servers.push(...cached.servers);
+  }
   return servers;
 }

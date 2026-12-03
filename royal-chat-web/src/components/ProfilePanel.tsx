@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, X } from "lucide-react";
 import Avatar from "@/components/Avatar";
+import VerifiedBadge from "@/components/VerifiedBadge";
 import { ApiError, api, type Me } from "@/lib/api";
 import { recoveryCode, resetKey, restoreKey, type KeyState } from "@/lib/e2e";
 
@@ -11,6 +12,7 @@ export default function ProfilePanel({ keyState, onKeyState, onClose, onSaved }:
   const [me, setMe] = useState<Me | null>(null);
   const [name, setName] = useState("");
   const [about, setAbout] = useState("");
+  const [username, setUsername] = useState("");
   const [msg, setMsg] = useState("");
   const file = useRef<HTMLInputElement>(null);
   const [showCode, setShowCode] = useState(false);
@@ -21,13 +23,14 @@ export default function ProfilePanel({ keyState, onKeyState, onClose, onSaved }:
       setMe(r.user);
       setName(r.user.displayName);
       setAbout(r.user.about ?? "");
+      setUsername(r.user.username);
     });
   }, []);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     try {
-      const r = await api<{ user: Me }>("/me", { method: "PATCH", body: { displayName: name, about } });
+      const r = await api<{ user: Me }>("/me", { method: "PATCH", body: { displayName: name, about, username } });
       setMe(r.user);
       onSaved(r.user);
       setMsg("Saved.");
@@ -62,6 +65,11 @@ export default function ProfilePanel({ keyState, onKeyState, onClose, onSaved }:
         <form className="group-body" onSubmit={save} style={{ padding: 16, display: "grid", gap: 12 }}>
           <div style={{ display: "grid", placeItems: "center", gap: 8 }}>
             <Avatar name={me.displayName} size={96} userId={me.id} v={me.avatarV} />
+            {me.verified && (
+              <p style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                <VerifiedBadge /> Verified account
+              </p>
+            )}
             <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void photo(f); }} />
             <button type="button" className="btn btn-ghost" onClick={() => file.current?.click()}>
               <Camera size={16} /> Change photo
@@ -80,7 +88,13 @@ export default function ProfilePanel({ keyState, onKeyState, onClose, onSaved }:
             <span className="text-muted">About</span>
             <input className="input" value={about} maxLength={140} placeholder="Hey there! I am using Royal Chat." onChange={(e) => setAbout(e.target.value)} />
           </label>
-          <p className="text-muted">@{me.username}</p>
+          <label>
+            <span className="text-muted">Username</span>
+            <input className="input" value={username} maxLength={30} autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/^@/, ""))} />
+          </label>
+          <p className="text-muted">
+            {/^u[0-9a-f]{10}$/.test(me.username) ? "Pick a username so friends can find you and start a chat with you." : "People find you and start chats by searching this."}
+          </p>
           <button className="btn btn-primary" type="submit" disabled={!name.trim()}>
             Save
           </button>

@@ -10,7 +10,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
   const mem = await membership(id, me.id);
   if (!mem) return fail("Conversation not found.", 404);
   const { rows } = await pool.query(
-    `SELECT u.id, u.username, u.display_name, u.last_seen, u.avatar_v, m.role FROM conversation_members m JOIN users u ON u.id = m.user_id
+    `SELECT u.id, u.username, u.display_name, u.last_seen, u.avatar_v, u.verified, m.role FROM conversation_members m JOIN users u ON u.id = m.user_id
      WHERE m.conversation_id = $1 ORDER BY m.role, m.joined_at`,
     [id],
   );
@@ -19,7 +19,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
     title: mem.title,
     myRole: mem.role,
     encrypted: mem.encrypted,
-    members: rows.map((r) => ({ id: r.id, username: r.username, displayName: r.display_name, role: r.role, avatarV: r.avatar_v, online: isOnline(r.last_seen), me: r.id === me.id })),
+    members: rows.map((r) => ({ id: r.id, username: r.username, displayName: r.display_name, role: r.role, avatarV: r.avatar_v, verified: r.verified, online: isOnline(r.last_seen), me: r.id === me.id })),
   });
 }
 

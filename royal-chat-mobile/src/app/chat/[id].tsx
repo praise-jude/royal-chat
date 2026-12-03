@@ -7,6 +7,7 @@ import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { Archive, ArrowLeft, Ban, BellOff, Camera, Check, CheckCheck, CornerUpLeft, Ellipsis, FileText, Forward, Image as ImageIcon, Info, Lock, Mic, Paperclip, Pencil, Phone, Pin, Search, Send, Star, Timer, Trash2, Video, X } from "lucide-react-native";
 import { AttachmentView } from "@/components/attachments";
+import VerifiedBadge from "@/components/VerifiedBadge";
 import { useCall } from "@/components/CallProvider";
 import { Avatar, Grad, Header, IconButton, Screen, T, inputStyle } from "@/components/ui";
 import { DISAPPEAR, REACTIONS, api, disappearLabel, presenceText, shortTime, uploadFile, type ChatMessage, type Conversation, type Peer } from "@/lib/api";
@@ -24,6 +25,7 @@ function Bubble({ m, other, group, token, plain, replyPlain, onLongPress }: { m:
       {group && !m.mine && !m.deleted ? (
         <T semi size={12} style={{ color: "#9fb1ff", marginBottom: 2 }}>
           {m.sender}
+          {m.senderVerified ? " ✔" : ""}
         </T>
       ) : null}
       {m.replyTo && !m.deleted ? (
@@ -460,10 +462,13 @@ export default function Conversation_() {
             </IconButton>
             <Avatar initials={name.slice(0, 2).toUpperCase()} size={38} online={group ? false : peer?.online} />
             <View>
-              <T heavy>
-                {name}
-                {conv?.encrypted ? " 🔒" : ""}
-              </T>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                <T heavy>
+                  {name}
+                  {conv?.encrypted ? " 🔒" : ""}
+                </T>
+                {conv?.other.verified ? <VerifiedBadge /> : null}
+              </View>
               {subtitle ? (
                 <T size={12} style={peer?.typing || (!group && peer?.online) ? { color: fixed.online } : { opacity: 0.6 }}>
                   {subtitle}

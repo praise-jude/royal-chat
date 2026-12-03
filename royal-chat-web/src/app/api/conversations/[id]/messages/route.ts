@@ -29,7 +29,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
   const { rows } = await pool.query(
     `SELECT m.id, m.sender_id, m.body, m.created_at, m.read_at, m.deleted_at, m.reply_to, m.edited_at, m.forwarded, m.expires_at, m.enc, m.key_version,
             EXISTS (SELECT 1 FROM message_stars st WHERE st.message_id = m.id AND st.user_id = $2) AS starred,
-            u.display_name AS sender_name,
+            u.display_name AS sender_name, u.verified AS sender_verified,
             a.id AS att_id, a.name AS att_name, a.mime AS att_mime, a.size AS att_size, a.duration_ms AS att_duration,
             r.body AS reply_body, r.sender_id AS reply_sender, r.deleted_at AS reply_deleted, r.enc AS reply_enc,
             COALESCE((SELECT json_agg(json_build_object('emoji', x.emoji, 'user', x.user_id))
@@ -71,6 +71,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
         id: Number(r.id),
         mine: r.sender_id === me.id,
         sender: r.sender_name as string,
+        senderVerified: !!r.sender_verified,
         body: deleted ? "" : r.body,
         deleted,
         at: r.created_at,

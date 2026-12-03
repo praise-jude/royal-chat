@@ -3,13 +3,14 @@ import { pool } from "@/server/db";
 import { maskPhone } from "@/server/phone";
 
 async function profile(id: string) {
-  const r = (await pool.query("SELECT id, username, display_name, about, avatar_v, phone, read_receipts, show_last_seen, password_hash IS NOT NULL AS has_password FROM users WHERE id = $1", [id])).rows[0];
+  const r = (await pool.query("SELECT id, username, display_name, about, avatar_v, verified, phone, read_receipts, show_last_seen, password_hash IS NOT NULL AS has_password FROM users WHERE id = $1", [id])).rows[0];
   return {
     id: r.id,
     username: r.username,
     displayName: r.display_name,
     about: r.about ?? "",
     avatarV: r.avatar_v as number,
+    verified: r.verified as boolean,
     phoneHint: r.phone ? maskPhone(r.phone) : null,
     hasPassword: r.has_password as boolean,
     readReceipts: r.read_receipts as boolean,
@@ -28,6 +29,16 @@ export async function PATCH(req: Request) {
   if (!me) return fail("Not signed in.", 401);
   const b = await readJson(req);
   if (!b) return fail("Send JSON.");
+  if (b.username !== undefined) {
+    const u = String(b.username).trim().toLowerCase().replace(/^@/, "");
+    if (!/^[a-z0-9._]{3,30}$/.test(u)) return fail("Username: 3-30 letters, numbers, dots or underscores.");
+    try {
+      await pool.query("UPDATE users SET username = $2 WHERE id = $1", [me.id, u]);
+    } catch (e) {
+      if ((e as { code?: string }).code === "23505") return fail("That username is taken. Try another.", 409);
+      throw e;
+    }
+  }
   if (b.displayName !== undefined) {
     const n = String(b.displayName).trim();
     if (n.length < 1 || n.length > 60) return fail("Name must be 1-60 characters.");

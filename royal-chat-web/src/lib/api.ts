@@ -1,4 +1,4 @@
-export type Me = { id: string; username: string; displayName: string; about?: string | null; avatarV?: number };
+export type Me = { id: string; username: string; displayName: string; about?: string | null; avatarV?: number; verified?: boolean };
 export type Conversation = {
   id: string;
   kind: "direct" | "group";
@@ -20,6 +20,7 @@ export type ChatMessage = {
   id: number;
   mine: boolean;
   sender: string;
+  senderVerified?: boolean;
   attachment: Attachment | null;
   body: string;
   deleted: boolean;
@@ -35,7 +36,7 @@ export type ChatMessage = {
   reactions: Reaction[];
 };
 export type Peer = { online: boolean; lastSeen: string | null; typing: boolean; typingNames: string[] };
-export type Member = { id: string; username: string; displayName: string; role: "admin" | "member"; avatarV?: number; online: boolean; me: boolean };
+export type Member = { id: string; username: string; displayName: string; role: "admin" | "member"; avatarV?: number; verified?: boolean; online: boolean; me: boolean };
 export const REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
 export function presenceText(p: { online: boolean; lastSeen: string | null; typing?: boolean }) {

@@ -2,6 +2,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { FlatList, TextInput, View } from "react-native";
 import { Archive, BellOff, Pin, Search, Sparkles, SquarePen, Star } from "lucide-react-native";
+import VerifiedBadge from "@/components/VerifiedBadge";
 import { Avatar, Grad, Header, IconButton, Row, Screen, T, inputStyle } from "@/components/ui";
 import { api, avatarUrl, shortTime, type Conversation } from "@/lib/api";
 import { useSession } from "@/lib/session";
@@ -108,9 +109,12 @@ export default function Chats() {
             <Avatar initials={c.other.displayName.slice(0, 2).toUpperCase()} size={48} online={c.online} photo={c.kind === "direct" && c.other.avatarV ? { uri: avatarUrl(c.other.id, c.other.avatarV), token } : null} />
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                <T semi numberOfLines={1} style={{ flexShrink: 1 }}>
-                  {c.other.displayName}
-                </T>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 }}>
+                  <T semi numberOfLines={1} style={{ flexShrink: 1 }}>
+                    {c.other.displayName}
+                  </T>
+                  {c.other.verified ? <VerifiedBadge /> : null}
+                </View>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                   {c.pinned ? <Pin size={11} color={colors.muted} /> : null}
                   {c.muted ? <BellOff size={11} color={colors.muted} /> : null}

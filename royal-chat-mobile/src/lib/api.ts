@@ -5,7 +5,7 @@ import { Platform } from "react-native";
 // Override with EXPO_PUBLIC_API_URL (e.g. a local dev server) when testing.
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "https://chat.royalmancloud.com";
 
-export type Me = { id: string; username: string; displayName: string; about?: string | null; avatarV?: number; phoneHint?: string | null; readReceipts?: boolean; showLastSeen?: boolean };
+export type Me = { id: string; username: string; displayName: string; about?: string | null; avatarV?: number; phoneHint?: string | null; verified?: boolean; readReceipts?: boolean; showLastSeen?: boolean };
 export type Conversation = {
   id: string;
   kind: "direct" | "group";
@@ -27,6 +27,7 @@ export type ChatMessage = {
   id: number;
   mine: boolean;
   sender: string;
+  senderVerified?: boolean;
   attachment: Attachment | null;
   body: string;
   deleted: boolean;
@@ -42,7 +43,7 @@ export type ChatMessage = {
   reactions: Reaction[];
 };
 export type Peer = { online: boolean; lastSeen: string | null; typing: boolean; typingNames: string[] };
-export type Member = { id: string; username: string; displayName: string; role: "admin" | "member"; avatarV?: number; online: boolean; me: boolean };
+export type Member = { id: string; username: string; displayName: string; role: "admin" | "member"; avatarV?: number; verified?: boolean; online: boolean; me: boolean };
 export const REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
 export function presenceText(p: { online: boolean; lastSeen: string | null; typing?: boolean }) {
