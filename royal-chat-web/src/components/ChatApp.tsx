@@ -1,16 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Bell, Check, CheckCheck, CornerUpLeft, FileText, Info, Mic, MoreHorizontal, Paperclip, Phone, Search, Send, SquarePen, Trash2, Users, Video, X } from "lucide-react";
+import { Archive, ArrowLeft, Bell, BellOff, Check, CheckCheck, CornerUpLeft, FileText, Forward, Info, Mic, MoreHorizontal, Paperclip, Pencil, Phone, Pin, Search, Send, SquarePen, Star, Timer, Trash2, Users, Video, X } from "lucide-react";
+import Avatar from "@/components/Avatar";
+import ForwardDialog from "@/components/ForwardDialog";
+import ProfilePanel from "@/components/ProfilePanel";
+import StarredPanel from "@/components/StarredPanel";
 import GroupPanel from "@/components/GroupPanel";
 import { useCall } from "@/components/CallProvider";
 import { useLive } from "@/lib/live";
 import { enablePush, pushState } from "@/lib/push";
 import {
+  DISAPPEAR,
   REACTIONS,
   api,
+  disappearLabel,
   fileSize,
-  initials,
   presenceText,
   shortTime,
   uploadFile,
@@ -20,17 +25,6 @@ import {
   type Me,
   type Peer,
 } from "@/lib/api";
-
-function Avatar({ name, size, online }: { name: string; size: number; online?: boolean }) {
-  return (
-    <div className="avatar-wrap" aria-hidden>
-      <div className="avatar" style={{ width: size, height: size, fontSize: Math.round(size * 0.34) }}>
-        {initials(name)}
-      </div>
-      {online && <span className="online-dot" />}
-    </div>
-  );
-}
 
 function AttachmentView({ a }: { a: Attachment }) {
   const src = `/api/attachments/${a.id}`;
@@ -76,6 +70,17 @@ export default function ChatApp() {
   const [showInfo, setShowInfo] = useState(false);
   const [recording, setRecording] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [me, setMe] = useState<Me | null>(null);
+  const [showProfile, setShowProfile] = useState(false);
+  const [showStarred, setShowStarred] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const [headMenu, setHeadMenu] = useState(false);
+  const [disappear, setDisappear] = useState<number | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchQ, setSearchQ] = useState("");
+  const [results, setResults] = useState<{ id: number; mine: boolean; sender: string; body: string; at: string }[]>([]);
+  const [editing, setEditing] = useState<ChatMessage | null>(null);
+  const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
   const [push, setPush] = useState<"on" | "off" | "denied" | "unsupported">("unsupported");
   const recorder = useRef<{ rec: MediaRecorder; start: number; cancel: boolean } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -94,6 +99,7 @@ export default function ChatApp() {
 
   useEffect(() => {
     pushState().then(setPush);
+    api<{ user: Me }>("/me").then((r) => setMe(r.user)).catch(() => {});
   }, []);
 
   // Chat list refreshes every 4 seconds.
@@ -109,8 +115,9 @@ export default function ChatApp() {
   const pull = useCallback(async () => {
     if (!activeId) return;
     try {
-      const r = await api<{ messages: ChatMessage[]; peer: Peer }>(`/conversations/${activeId}/messages`);
+      const r = await api<{ messages: ChatMessage[]; peer: Peer; disappearSecs: number | null }>(`/conversations/${activeId}/messages`);
       setMessages(r.messages);
+      setDisappear(r.disappearSecs);
       setPeer(r.peer);
     } catch {
       /* retry on next tick */
@@ -158,11 +165,23 @@ export default function ChatApp() {
     return () => clearTimeout(t);
   }, [find]);
 
+  useEffect(() => {
+    if (!searching || !activeId || searchQ.trim().length < 2) return;
+    const t = setTimeout(() => {
+      api<{ results: typeof results }>(`/conversations/${activeId}/search?q=${encodeURIComponent(searchQ.trim())}`)
+        .then((r) => setResults(r.results))
+        .catch(() => setResults([]));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [searching, searchQ, activeId]);
+
   const active = convs.find((c) => c.id === activeId) ?? null;
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return q ? convs.filter((c) => c.other.displayName.toLowerCase().includes(q) || c.other.username.includes(q)) : convs;
-  }, [convs, query]);
+    const pool = q ? convs : convs.filter((c) => c.archived === showArchived);
+    return q ? pool.filter((c) => c.other.displayName.toLowerCase().includes(q) || c.other.username.includes(q)) : pool;
+  }, [convs, query, showArchived]);
+  const archivedCount = convs.filter((c) => c.archived).length;
 
   function open(id: string) {
     setActiveId(id);
@@ -171,6 +190,11 @@ export default function ChatApp() {
     setReplyTo(null);
     setMenuFor(null);
     setShowInfo(false);
+    setHeadMenu(false);
+    setSearching(false);
+    setSearchQ("");
+    setResults([]);
+    setEditing(null);
     setMobileOpen(true);
     setConvs((cs) => cs.map((c) => (c.id === id ? { ...c, unread: 0 } : c)));
   }
@@ -192,6 +216,21 @@ export default function ChatApp() {
     e.preventDefault();
     const body = draft.trim();
     if (!body || !activeId) return;
+    if (editing) {
+      const target = editing;
+      setEditing(null);
+      setDraft("");
+      try {
+        await api(`/conversations/${activeId}/messages/${target.id}`, { method: "PATCH", body: { body } });
+        await pull();
+        loadConvs();
+      } catch (err) {
+        setEditing(target);
+        setDraft(body);
+        setError((err as Error).message);
+      }
+      return;
+    }
     const reply = replyTo;
     setDraft("");
     setReplyTo(null);
@@ -232,6 +271,55 @@ export default function ChatApp() {
     await api(`/conversations/${activeId}/messages/${m.id}`, { method: "DELETE" }).catch((e) => setError((e as Error).message));
     pull();
     loadConvs();
+  }
+
+  async function star(m: ChatMessage) {
+    setMenuFor(null);
+    await api(`/conversations/${activeId}/messages/${m.id}/star`, { method: m.starred ? "DELETE" : "PUT" }).catch((e) => setError((e as Error).message));
+    pull();
+  }
+
+  function startEdit(m: ChatMessage) {
+    setMenuFor(null);
+    setReplyTo(null);
+    setEditing(m);
+    setDraft(m.body);
+  }
+
+  async function setPrefs(patch: { pinned?: boolean; muted?: boolean; archived?: boolean }) {
+    if (!activeId) return;
+    setHeadMenu(false);
+    try {
+      await api(`/conversations/${activeId}/prefs`, { method: "PATCH", body: patch });
+      if (patch.archived) {
+        setActiveId(null);
+        setMobileOpen(false);
+      }
+      loadConvs();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function setDisappearing(secs: number | null) {
+    if (!activeId) return;
+    setHeadMenu(false);
+    try {
+      await api(`/conversations/${activeId}`, { method: "PATCH", body: { disappearSecs: secs } });
+      await pull();
+      loadConvs();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  function jumpTo(id: number) {
+    const el = document.getElementById(`msg-${id}`);
+    if (!el) return setError("That message is older than the 200 most recent ones.");
+    setSearching(false);
+    el.scrollIntoView({ block: "center" });
+    el.classList.add("flash");
+    setTimeout(() => el.classList.remove("flash"), 1600);
   }
 
   async function sendFile(file: Blob, name: string, durationMs?: number) {
@@ -310,6 +398,12 @@ export default function ChatApp() {
       <section className="list-pane" aria-label="Chat list">
         <div className="pane-head">
           <h2>Chats</h2>
+          <button type="button" className="btn btn-ghost btn-icon" aria-label="Starred messages" title="Starred messages" onClick={() => setShowStarred(true)}>
+            <Star size={20} strokeWidth={1.8} />
+          </button>
+          <button type="button" className="btn btn-ghost btn-icon" aria-label="My profile" title="My profile" onClick={() => setShowProfile(true)}>
+            <Avatar name={me?.displayName ?? "Me"} size={28} userId={me?.id} v={me?.avatarV} />
+          </button>
           <button
             type="button"
             className="btn btn-ghost btn-icon"
@@ -417,13 +511,26 @@ export default function ChatApp() {
               No chats match “{query}”.
             </p>
           )}
+          {!query.trim() && (archivedCount > 0 || showArchived) && (
+            <button type="button" className="row" onClick={() => setShowArchived((v) => !v)}>
+              <Archive size={20} />
+              <div className="row-main">
+                <div className="row-top">
+                  <span>{showArchived ? "Back to chats" : "Archived"}</span>
+                  {!showArchived && <span className="row-time text-muted">{archivedCount}</span>}
+                </div>
+              </div>
+            </button>
+          )}
           {visible.map((c) => (
             <button key={c.id} type="button" className="row" aria-current={c.id === activeId} onClick={() => open(c.id)}>
-              <Avatar name={c.other.displayName} size={46} online={c.online} />
+              <Avatar name={c.other.displayName} size={46} online={c.online} userId={c.kind === "direct" ? c.other.id : undefined} v={c.other.avatarV} />
               <div className="row-main">
                 <div className="row-top">
                   <span>{c.other.displayName}</span>
-                  <span className="row-time text-muted">{c.last ? shortTime(c.last.at) : ""}</span>
+                  <span className="row-time text-muted">
+                    {c.pinned && <Pin size={12} aria-label="Pinned" />} {c.muted && <BellOff size={12} aria-label="Muted" />} {c.last ? shortTime(c.last.at) : ""}
+                  </span>
                 </div>
                 <div className="row-preview text-muted">
                   {c.last ? `${c.last.mine ? "You: " : c.last.sender ? `${c.last.sender}: ` : ""}${c.last.body}` : "Say hello"}
@@ -447,12 +554,42 @@ export default function ChatApp() {
               >
                 <ArrowLeft size={20} />
               </button>
-              <Avatar name={active.other.displayName} size={38} online={isGroup ? false : (peer?.online ?? active.online)} />
+              <Avatar name={active.other.displayName} size={38} online={isGroup ? false : (peer?.online ?? active.online)} userId={isGroup ? undefined : active.other.id} v={active.other.avatarV} />
               <div className="who">
                 <strong>{active.other.displayName}</strong>
                 <div className={peer?.typing || (!isGroup && peer?.online) ? "status-online" : "text-muted"} style={{ fontSize: 12 }}>
                   {headline}
                 </div>
+              </div>
+              <button type="button" className="btn btn-ghost btn-icon" aria-label="Search in chat" onClick={() => setSearching((v) => !v)}>
+                <Search size={20} strokeWidth={1.8} />
+              </button>
+              <div style={{ position: "relative" }}>
+                <button type="button" className="btn btn-ghost btn-icon" aria-label="Chat options" onClick={() => setHeadMenu((v) => !v)}>
+                  <MoreHorizontal size={20} />
+                </button>
+                {headMenu && (
+                  <div className="menu head-menu" role="menu">
+                    <button type="button" role="menuitem" onClick={() => setPrefs({ pinned: !active.pinned })}>
+                      <Pin size={14} /> {active.pinned ? "Unpin chat" : "Pin chat"}
+                    </button>
+                    <button type="button" role="menuitem" onClick={() => setPrefs({ muted: !active.muted })}>
+                      <BellOff size={14} /> {active.muted ? "Unmute notifications" : "Mute notifications"}
+                    </button>
+                    <button type="button" role="menuitem" onClick={() => setPrefs({ archived: !active.archived })}>
+                      <Archive size={14} /> {active.archived ? "Unarchive chat" : "Archive chat"}
+                    </button>
+                    <div className="menu-label text-muted">
+                      <Timer size={14} /> Disappearing messages
+                    </div>
+                    {DISAPPEAR.map((d) => (
+                      <button key={d.label} type="button" role="menuitem" disabled={isGroup && false} onClick={() => setDisappearing(d.secs)}>
+                        {d.secs === disappear ? "✓ " : "\u00a0\u00a0\u00a0"}
+                        {d.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
               {isGroup && (
                 <button type="button" className="btn btn-ghost btn-icon" aria-label="Group info" onClick={() => setShowInfo((v) => !v)}>
@@ -467,12 +604,39 @@ export default function ChatApp() {
               </button>
             </header>
 
+            {searching && (
+              <div className="search-panel">
+                <input className="input" autoFocus placeholder="Search in this chat" aria-label="Search in this chat" value={searchQ} onChange={(e) => setSearchQ(e.target.value)} />
+                {searchQ.trim().length >= 2 && results.length === 0 && <p className="text-muted">No messages found.</p>}
+                {results.map((r) => (
+                  <button key={r.id} type="button" className="row" onClick={() => jumpTo(r.id)}>
+                    <div className="row-main">
+                      <div className="row-top">
+                        <span>{r.mine ? "You" : r.sender}</span>
+                        <span className="row-time text-muted">{shortTime(r.at)}</span>
+                      </div>
+                      <div className="row-preview text-muted">{r.body}</div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+            {disappear && (
+              <div className="disappear-banner text-muted">
+                <Timer size={14} /> New messages disappear after {disappearLabel(disappear)}
+              </div>
+            )}
             <div className="thread" role="log" aria-live="polite" ref={thread} onClick={() => setMenuFor(null)}>
               {messages.length === 0 && <p className="text-muted">No messages yet. Say hello.</p>}
               {messages.map((m) => (
-                <div key={m.id} className={`msg ${m.mine ? "mine" : ""}`}>
+                <div key={m.id} id={`msg-${m.id}`} className={`msg ${m.mine ? "mine" : ""}`}>
                   <div className={`bubble ${m.mine ? "mine" : ""} ${m.deleted ? "deleted" : ""}`}>
                     {isGroup && !m.mine && <strong className="sender">{m.sender}</strong>}
+                    {m.forwarded && !m.deleted && (
+                      <div className="text-muted" style={{ fontSize: 12 }}>
+                        <Forward size={12} /> Forwarded
+                      </div>
+                    )}
                     {m.replyTo && !m.deleted && (
                       <div className="quote">
                         <strong>{m.replyTo.mine ? "You" : isGroup ? "Reply" : active.other.displayName}</strong>
@@ -483,6 +647,9 @@ export default function ChatApp() {
                     {m.attachment && <AttachmentView a={m.attachment} />}
                     {!m.deleted && m.body}
                     <div className="meta" style={{ justifyContent: m.mine ? "flex-end" : "flex-start" }}>
+                      {m.starred && <Star size={12} fill="currentColor" aria-label="Starred" />}
+                      {m.edited && !m.deleted && <span>edited</span>}
+                      {m.expiresAt && !m.deleted && <Timer size={12} aria-label="Disappearing message" />}
                       {shortTime(m.at)}
                       {m.mine && !m.deleted && (m.read ? <CheckCheck size={14} aria-label="Read" /> : <Check size={14} aria-label="Sent" />)}
                     </div>
@@ -528,6 +695,24 @@ export default function ChatApp() {
                           >
                             <CornerUpLeft size={14} /> Reply
                           </button>
+                          <button type="button" role="menuitem" onClick={() => star(m)}>
+                            <Star size={14} /> {m.starred ? "Unstar" : "Star"}
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setForwarding(m);
+                              setMenuFor(null);
+                            }}
+                          >
+                            <Forward size={14} /> Forward
+                          </button>
+                          {m.mine && m.body && (
+                            <button type="button" role="menuitem" onClick={() => startEdit(m)}>
+                              <Pencil size={14} /> Edit
+                            </button>
+                          )}
                           {m.mine && (
                             <button type="button" role="menuitem" onClick={() => remove(m)}>
                               <Trash2 size={14} /> Delete for everyone
@@ -552,6 +737,25 @@ export default function ChatApp() {
               <p role="alert" style={{ margin: 0, padding: "4px 16px", color: "var(--danger)", fontSize: 13 }}>
                 {error}
               </p>
+            )}
+            {editing && (
+              <div className="reply-bar">
+                <div>
+                  <strong>Editing message</strong>
+                  <div className="text-muted">{editing.body.slice(0, 100)}</div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon"
+                  aria-label="Cancel edit"
+                  onClick={() => {
+                    setEditing(null);
+                    setDraft("");
+                  }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
             )}
             {replyTo && (
               <div className="reply-bar">
@@ -632,6 +836,28 @@ export default function ChatApp() {
           </div>
         )}
       </section>
+      {showProfile && <ProfilePanel onClose={() => setShowProfile(false)} onSaved={(u) => { setMe(u); loadConvs(); }} />}
+      {showStarred && (
+        <StarredPanel
+          onClose={() => setShowStarred(false)}
+          onOpen={(id) => {
+            setShowStarred(false);
+            open(id);
+          }}
+        />
+      )}
+      {forwarding && (
+        <ForwardDialog
+          message={forwarding}
+          convs={convs}
+          onClose={() => setForwarding(null)}
+          onDone={() => {
+            setForwarding(null);
+            loadConvs();
+            pull();
+          }}
+        />
+      )}
     </div>
   );
 }

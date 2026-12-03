@@ -483,3 +483,10 @@ h1, h2, h3, h4 {
 .call-btn.bad { background: #e5384f; }
 .call-btn.good { background: #1fb26b; }
 .call-toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 100; padding: 10px 16px; border-radius: 12px; background: #3a1620; color: #ffb3bd; cursor: pointer; }
+
+/* v7 features */
+.head-menu { right: 0; top: 100%; min-width: 220px; z-index: 30; }
+.menu-label { display: flex; align-items: center; gap: 6px; padding: 8px 12px 2px; font-size: 12px; }
+.search-panel { padding: 8px 12px; max-height: 260px; overflow-y: auto; border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
+.disappear-banner { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 4px; font-size: 12px; }
+.msg.flash .bubble { outline: 2px solid #9fb1ff; transition: outline 0.3s; }

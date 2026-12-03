@@ -33,7 +33,7 @@ export async function notifyMembers(convId: string, sender: { id: string; displa
     const { rows } = await pool.query(
       `SELECT t.id, t.kind, t.token, u.last_seen FROM conversation_members m
        JOIN users u ON u.id = m.user_id JOIN push_tokens t ON t.user_id = m.user_id
-       WHERE m.conversation_id = $1 AND m.user_id <> $2`,
+       WHERE m.conversation_id = $1 AND m.user_id <> $2 AND NOT m.muted`,
       [convId, sender.id],
     );
     publish(await memberIds(convId), { type: "chat", conversationId: convId });

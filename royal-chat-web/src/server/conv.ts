@@ -1,14 +1,18 @@
+import { unlink } from "node:fs/promises";
+import path from "node:path";
 import { pool } from "./db";
+
+const UPLOAD_DIR = process.env.UPLOAD_DIR ?? path.join(process.cwd(), ".uploads");
 
 export const UUID = /^[0-9a-f-]{36}$/i;
 
-export type Membership = { kind: "direct" | "group"; title: string | null; role: "admin" | "member" };
+export type Membership = { kind: "direct" | "group"; title: string | null; role: "admin" | "member"; disappearSecs: number | null };
 
 /** Returns my membership in a conversation, or null when it does not exist or I am not in it. */
 export async function membership(convId: string, userId: string): Promise<Membership | null> {
   if (!UUID.test(convId)) return null;
   const { rows } = await pool.query(
-    `SELECT c.kind, c.title, m.role FROM conversations c
+    `SELECT c.kind, c.title, m.role, c.disappear_secs AS "disappearSecs" FROM conversations c
      JOIN conversation_members m ON m.conversation_id = c.id AND m.user_id = $2 WHERE c.id = $1`,
     [convId, userId],
   );
@@ -27,4 +31,17 @@ export async function otherMembers(convId: string, userId: string) {
     [convId, userId],
   );
   return rows as { id: string; username: string; display_name: string; last_seen: string | null }[];
+}
+
+/** Deletes disappearing messages whose time is up, together with their attached files. */
+export async function purgeExpired(convId: string) {
+  const { rows } = await pool.query(
+    "DELETE FROM messages WHERE conversation_id = $1 AND expires_at IS NOT NULL AND expires_at <= now() RETURNING attachment_id",
+    [convId],
+  );
+  for (const r of rows) {
+    if (!r.attachment_id) continue;
+    const a = await pool.query("DELETE FROM attachments WHERE id = $1 RETURNING id", [r.attachment_id]);
+    if (a.rows[0]) await unlink(path.join(UPLOAD_DIR, a.rows[0].id)).catch(() => {});
+  }
 }

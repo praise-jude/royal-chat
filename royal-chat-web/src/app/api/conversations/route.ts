@@ -6,25 +6,25 @@ export async function GET(req: Request) {
   const me = await getUser(req);
   if (!me) return fail("Not signed in.", 401);
   const { rows } = await pool.query(
-    `SELECT c.id, c.kind, c.title, o.id AS other_id, o.username, o.display_name, o.last_seen,
+    `SELECT c.id, c.kind, c.title, c.disappear_secs, me.pinned_at, me.muted, me.archived, o.id AS other_id, o.username, o.display_name, o.last_seen, o.about, o.avatar_v,
             (SELECT count(*) FROM conversation_members WHERE conversation_id = c.id)::int AS member_count,
             lm.body AS last_body, lm.created_at AS last_at, lm.sender_id AS last_sender, lm.deleted_at AS last_deleted,
             lm.mime AS last_mime, lm.sender_name AS last_sender_name,
             (SELECT count(*) FROM messages m
-              WHERE m.conversation_id = c.id AND m.sender_id <> $1 AND m.id > me.last_read_id AND m.deleted_at IS NULL)::int AS unread
+              WHERE m.conversation_id = c.id AND m.sender_id <> $1 AND m.id > me.last_read_id AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at > now()))::int AS unread
      FROM conversation_members me
      JOIN conversations c ON c.id = me.conversation_id
      LEFT JOIN LATERAL (
-       SELECT u.id, u.username, u.display_name, u.last_seen FROM conversation_members x JOIN users u ON u.id = x.user_id
+       SELECT u.id, u.username, u.display_name, u.last_seen, u.about, u.avatar_v FROM conversation_members x JOIN users u ON u.id = x.user_id
        WHERE c.kind = 'direct' AND x.conversation_id = c.id AND x.user_id <> $1 LIMIT 1
      ) o ON true
      LEFT JOIN LATERAL (
        SELECT m.body, m.created_at, m.sender_id, m.deleted_at, a.mime, s.display_name AS sender_name
        FROM messages m LEFT JOIN attachments a ON a.id = m.attachment_id JOIN users s ON s.id = m.sender_id
-       WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1
+       WHERE m.conversation_id = c.id AND (m.expires_at IS NULL OR m.expires_at > now()) ORDER BY m.id DESC LIMIT 1
      ) lm ON true
      WHERE me.user_id = $1
-     ORDER BY COALESCE(lm.created_at, c.created_at) DESC`,
+     ORDER BY me.pinned_at DESC NULLS LAST, COALESCE(lm.created_at, c.created_at) DESC`,
     [me.id],
   );
   const label = (body: string, mime: string | null) =>
@@ -38,7 +38,11 @@ export async function GET(req: Request) {
         memberCount: r.member_count,
         other: group
           ? { id: r.id, username: "", displayName: r.title ?? "Group" }
-          : { id: r.other_id, username: r.username, displayName: r.display_name },
+          : { id: r.other_id, username: r.username, displayName: r.display_name, about: r.about, avatarV: r.avatar_v },
+        pinned: !!r.pinned_at,
+        muted: r.muted,
+        archived: r.archived,
+        disappearSecs: r.disappear_secs,
         online: group ? false : isOnline(r.last_seen),
         lastSeen: group ? null : r.last_seen,
         last: r.last_at

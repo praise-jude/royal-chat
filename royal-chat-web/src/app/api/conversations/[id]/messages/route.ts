@@ -1,6 +1,6 @@
 import { fail, getUser, json, readJson } from "@/server/auth";
 import { pool } from "@/server/db";
-import { membership, otherMembers } from "@/server/conv";
+import { membership, otherMembers, purgeExpired } from "@/server/conv";
 import { notifyMembers } from "@/server/notify";
 import { isOnline, typingUsers } from "@/server/typing";
 
@@ -14,6 +14,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
   const mem = await membership(id, me.id);
   if (!mem) return fail("Conversation not found.", 404);
 
+  await purgeExpired(id).catch(() => {});
   if (mem.kind === "direct") {
     await pool.query(
       "UPDATE messages SET read_at = now() WHERE conversation_id = $1 AND sender_id <> $2 AND read_at IS NULL AND deleted_at IS NULL",
@@ -25,7 +26,8 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
     [id, me.id],
   );
   const { rows } = await pool.query(
-    `SELECT m.id, m.sender_id, m.body, m.created_at, m.read_at, m.deleted_at, m.reply_to,
+    `SELECT m.id, m.sender_id, m.body, m.created_at, m.read_at, m.deleted_at, m.reply_to, m.edited_at, m.forwarded, m.expires_at,
+            EXISTS (SELECT 1 FROM message_stars st WHERE st.message_id = m.id AND st.user_id = $2) AS starred,
             u.display_name AS sender_name,
             a.id AS att_id, a.name AS att_name, a.mime AS att_mime, a.size AS att_size, a.duration_ms AS att_duration,
             r.body AS reply_body, r.sender_id AS reply_sender, r.deleted_at AS reply_deleted,
@@ -36,7 +38,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
      LEFT JOIN attachments a ON a.id = m.attachment_id
      LEFT JOIN messages r ON r.id = m.reply_to
      ORDER BY m.id`,
-    [id],
+    [id, me.id],
   );
   const others = await otherMembers(id, me.id);
   const typers = typingUsers(id, others.map((o) => o.id));
@@ -51,6 +53,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
         };
   return json({
     kind: mem.kind,
+    disappearSecs: mem.disappearSecs,
     peer,
     messages: rows.map((r) => {
       const deleted = !!r.deleted_at;
@@ -69,6 +72,10 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
         deleted,
         at: r.created_at,
         read: !!r.read_at,
+        edited: !!r.edited_at,
+        forwarded: !!r.forwarded,
+        starred: !!r.starred,
+        expiresAt: r.expires_at,
         attachment:
           !deleted && r.att_id ? { id: r.att_id, name: r.att_name, mime: r.att_mime, size: r.att_size, durationMs: r.att_duration } : null,
         replyTo: r.reply_to
@@ -117,8 +124,8 @@ export async function POST(req: Request, ctx: RouteContext<"/api/conversations/[
     replyTo = rid;
   }
   const { rows } = await pool.query(
-    "INSERT INTO messages (conversation_id, sender_id, body, reply_to, attachment_id) VALUES ($1, $2, $3, $4, $5) RETURNING id, created_at",
-    [id, me.id, text, replyTo, attachmentId],
+    "INSERT INTO messages (conversation_id, sender_id, body, reply_to, attachment_id, expires_at) VALUES ($1, $2, $3, $4, $5, CASE WHEN $6::int IS NULL THEN NULL ELSE now() + make_interval(secs => $6::int) END) RETURNING id, created_at",
+    [id, me.id, text, replyTo, attachmentId, mem.disappearSecs],
   );
   void notifyMembers(id, me, mem.kind === "group" ? (mem.title ?? "Group") : null, preview);
   return json({ message: { id: Number(rows[0].id), at: rows[0].created_at } }, 201);

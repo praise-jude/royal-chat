@@ -1,4 +1,4 @@
-import { fail, getUser, json } from "@/server/auth";
+import { fail, getUser, json, readJson } from "@/server/auth";
 import { unlink } from "node:fs/promises";
 import path from "node:path";
 import { pool } from "@/server/db";
@@ -24,6 +24,25 @@ export async function DELETE(req: Request, ctx: RouteContext<"/api/conversations
   // Remove the attached file too.
   const att = await pool.query("DELETE FROM attachments WHERE id = (SELECT attachment_id FROM messages WHERE id = $1) RETURNING id", [messageId]);
   if (att.rows[0]) await unlink(path.join(UPLOAD_DIR, att.rows[0].id)).catch(() => {});
+  publish(await memberIds(id), { type: "chat", conversationId: id });
+  return json({ ok: true });
+}
+
+// Edit my own message (text only, within 15 minutes). Shown to everyone as "edited".
+export async function PATCH(req: Request, ctx: RouteContext<"/api/conversations/[id]/messages/[mid]">) {
+  const me = await getUser(req);
+  if (!me) return fail("Not signed in.", 401);
+  const { id, mid } = await ctx.params;
+  const messageId = Number(mid);
+  if (!/^[0-9a-f-]{36}$/i.test(id) || !Number.isSafeInteger(messageId)) return fail("Message not found.", 404);
+  const text = String((await readJson(req))?.body ?? "").trim();
+  if (!text || text.length > 4000) return fail("Message must be 1-4000 characters.");
+  const r = await pool.query(
+    `UPDATE messages SET body = $4, edited_at = now()
+     WHERE id = $1 AND conversation_id = $2 AND sender_id = $3 AND deleted_at IS NULL AND created_at > now() - interval '15 minutes'`,
+    [messageId, id, me.id, text],
+  );
+  if (!r.rowCount) return fail("You can edit your own messages for 15 minutes after sending.", 403);
   publish(await memberIds(id), { type: "chat", conversationId: id });
   return json({ ok: true });
 }
