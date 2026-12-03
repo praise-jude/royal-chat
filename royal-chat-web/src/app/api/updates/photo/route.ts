@@ -2,6 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fail, getUser, json } from "@/server/auth";
 import { pool } from "@/server/db";
+import { moderate } from "@/server/moderation";
 
 const DIR = path.join(process.env.UPLOAD_DIR ?? path.join(process.cwd(), ".uploads"), "status");
 const TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -21,5 +22,6 @@ export async function POST(req: Request) {
   const r = await pool.query("INSERT INTO statuses (user_id, body, photo_mime) VALUES ($1, $2, $3) RETURNING id, created_at", [me.id, caption, type]);
   await mkdir(DIR, { recursive: true });
   await writeFile(path.join(DIR, String(r.rows[0].id)), buf, { mode: 0o600 });
+  if (caption) void moderate(me.id, "status", caption, { ref: String(r.rows[0].id) });
   return json({ status: { id: Number(r.rows[0].id), body: caption, at: r.rows[0].created_at, viewed: true } }, 201);
 }

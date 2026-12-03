@@ -41,6 +41,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const refreshRef = useRef<() => void>(() => {});
   const queue = useRef<Promise<void>>(Promise.resolve());
   const [mediaUp, setMediaUp] = useState(false);
+  const audioCtx = useRef<AudioContext | null>(null);
+  const [ringHint, setRingHint] = useState(false);
   const restartTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const remote = useRef<MediaStream | null>(null);
   const remoteAudio = useRef<HTMLAudioElement>(null);
@@ -200,6 +202,80 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     }
   }, [handleSignal, teardown]);
 
+  // Browsers only allow sound after the person has tapped or typed on the page, so the first tap anywhere unlocks it.
+  useEffect(() => {
+    const unlock = () => {
+      if (!audioCtx.current) {
+        const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AC) audioCtx.current = new AC();
+      }
+      void audioCtx.current?.resume();
+    };
+    window.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("keydown", unlock);
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, []);
+
+  // Ringtone: the person being called hears a ring (and the page title flashes / the phone vibrates); the caller hears a softer ringback.
+  const isRinging = call?.state === "ringing";
+  const isIncoming = !!call?.incoming;
+  const peerLabel = call?.peerName ?? "";
+  useEffect(() => {
+    if (!isRinging) return;
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const oldTitle = document.title;
+    let flash: ReturnType<typeof setInterval> | undefined;
+    let note: Notification | null = null;
+    if (isIncoming) {
+      flash = setInterval(() => (document.title = document.title.startsWith("📞") ? oldTitle : `📞 ${peerLabel} is calling…`), 800);
+      if (document.hidden && typeof Notification !== "undefined" && Notification.permission === "granted") {
+        try {
+          note = new Notification(`📞 ${peerLabel} is calling`, { body: "Open Royal Chat to answer", tag: "royal-call", requireInteraction: true });
+        } catch {}
+      }
+    }
+    const ring = () => {
+      if (stop) return;
+      const c = audioCtx.current;
+      if (c && c.state === "running") {
+        setRingHint(false);
+        const vol = isIncoming ? 0.28 : 0.12;
+        const t = c.currentTime + 0.02;
+        for (const [start, end] of [[0, 0.45], [0.65, 1.1]]) {
+          for (const f of [440, 480]) {
+            const o = c.createOscillator();
+            const g = c.createGain();
+            o.type = "sine";
+            o.frequency.value = f;
+            g.gain.setValueAtTime(0, t + start);
+            g.gain.linearRampToValueAtTime(vol, t + start + 0.03);
+            g.gain.setValueAtTime(vol, t + end - 0.05);
+            g.gain.linearRampToValueAtTime(0, t + end);
+            o.connect(g).connect(c.destination);
+            o.start(t + start);
+            o.stop(t + end + 0.05);
+          }
+        }
+      } else if (isIncoming) setRingHint(true);
+      if (isIncoming) navigator.vibrate?.([450, 200, 450]);
+      timer = setTimeout(ring, 3000);
+    };
+    ring();
+    return () => {
+      stop = true;
+      if (timer) clearTimeout(timer);
+      if (flash) clearInterval(flash);
+      document.title = oldTitle;
+      note?.close();
+      navigator.vibrate?.(0);
+      setRingHint(false);
+    };
+  }, [isRinging, isIncoming, peerLabel]);
+
   useEffect(() => {
     refreshRef.current = () => void refresh();
   }, [refresh]);
@@ -292,6 +368,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       {live && call && (
         <div className="call-overlay" role="dialog" aria-label="Call">
           <video ref={remoteEl} className="call-remote" autoPlay playsInline muted />
+          {ringHint && ringing && call.incoming && <p className="call-err" style={{ position: "absolute", top: "20%" }}>🔔 Tap anywhere to hear the ring</p>}
           {soundBlocked && (
             <button type="button" className="btn btn-primary" style={{ position: "absolute", top: "26%", zIndex: 2 }} onClick={playRemote}>
               🔊 Tap to turn on sound

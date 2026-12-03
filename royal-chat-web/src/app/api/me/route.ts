@@ -1,5 +1,6 @@
 import { fail, getUser, json, readJson } from "@/server/auth";
 import { pool } from "@/server/db";
+import { moderate } from "@/server/moderation";
 import { maskPhone } from "@/server/phone";
 
 async function profile(id: string) {
@@ -45,11 +46,13 @@ export async function PATCH(req: Request) {
     const n = String(b.displayName).trim();
     if (n.length < 1 || n.length > 60) return fail("Name must be 1-60 characters.");
     await pool.query("UPDATE users SET display_name = $2 WHERE id = $1", [me.id, n]);
+    void moderate(me.id, "profile", n, { ref: `name:${n.toLowerCase()}` });
   }
   if (b.about !== undefined) {
     const a = String(b.about).trim();
     if (a.length > 140) return fail("About must be at most 140 characters.");
     await pool.query("UPDATE users SET about = $2 WHERE id = $1", [me.id, a || null]);
+    if (a) void moderate(me.id, "profile", a, { ref: `about:${a.toLowerCase().slice(0, 60)}` });
   }
   if (typeof b.readReceipts === "boolean") await pool.query("UPDATE users SET read_receipts = $2 WHERE id = $1", [me.id, b.readReceipts]);
   if (typeof b.findable === "boolean") await pool.query("UPDATE users SET findable = $2 WHERE id = $1", [me.id, b.findable]);

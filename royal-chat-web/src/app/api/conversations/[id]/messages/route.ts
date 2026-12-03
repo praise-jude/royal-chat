@@ -1,6 +1,7 @@
 import { fail, getUser, json, readJson } from "@/server/auth";
 import { pool } from "@/server/db";
 import { isBlocked, membership, otherMembers, purgeExpired } from "@/server/conv";
+import { moderate } from "@/server/moderation";
 import { notifyMembers } from "@/server/notify";
 import { isOnline, typingUsers } from "@/server/typing";
 
@@ -143,6 +144,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/conversations/[
     "INSERT INTO messages (conversation_id, sender_id, body, reply_to, attachment_id, expires_at, enc, key_version, forwarded) VALUES ($1, $2, $3, $4, $5, CASE WHEN $6::int IS NULL THEN NULL ELSE now() + make_interval(secs => $6::int) END, $7, $8, $9) RETURNING id, created_at",
     [id, me.id, text, replyTo, attachmentId, mem.disappearSecs, enc, kv, body?.forwarded === true],
   );
+  if (!enc && text) void moderate(me.id, "message", text, { conversationId: id, ref: String(rows[0].id) });
   void notifyMembers(id, me, mem.kind === "group" ? (mem.title ?? "Group") : null, enc ? "🔒 New message" : preview);
   return json({ message: { id: Number(rows[0].id), at: rows[0].created_at } }, 201);
 }

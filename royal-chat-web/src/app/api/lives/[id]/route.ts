@@ -1,5 +1,6 @@
 import { fail, getUser, json, readJson, tooMany } from "@/server/auth";
 import { iceServers } from "@/server/calls";
+import { moderate } from "@/server/moderation";
 import { MAX_VIEWERS, addChat, endLive, getLive } from "@/server/lives";
 
 // Room state, polled about once a second: new chat lines, viewer count, and whether it ended. Polling also counts as "I'm still here".
@@ -62,6 +63,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     const text = String(b?.text ?? "").trim().slice(0, 300);
     if (!text) return fail("Type a message.");
     addChat(l, { kind: "chat", user: me.id, name: me.displayName, text });
+    void moderate(me.id, "live", text, { ref: `${id}:${l.n}` });
     return json({ ok: true });
   }
   return fail("Unknown action.");

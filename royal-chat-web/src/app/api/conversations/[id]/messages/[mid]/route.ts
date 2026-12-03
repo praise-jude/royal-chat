@@ -4,6 +4,7 @@ import path from "node:path";
 import { pool } from "@/server/db";
 import { publish } from "@/server/events";
 import { memberIds, membership } from "@/server/conv";
+import { moderate } from "@/server/moderation";
 
 
 const UPLOAD_DIR = process.env.UPLOAD_DIR ?? path.join(process.cwd(), ".uploads");
@@ -47,6 +48,7 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/conversations/
     [messageId, id, me.id, text, enc, enc ? Number(text.split(":")[1]) : null],
   );
   if (!r.rowCount) return fail("You can edit your own messages for 15 minutes after sending.", 403);
+  if (!enc) void moderate(me.id, "message", text, { conversationId: id, ref: `${messageId}e${Date.now()}` });
   publish(await memberIds(id), { type: "chat", conversationId: id });
   return json({ ok: true });
 }

@@ -255,6 +255,22 @@ export default function ChatApp() {
     return () => clearTimeout(t);
   }, [searching, searchQ, activeId]);
 
+  // Coming from the dashboard ("Ask about this"): open that chat with the message ready to send.
+  useEffect(() => {
+    if (!loaded) return;
+    try {
+      const raw = sessionStorage.getItem("royal-draft");
+      if (!raw) return;
+      sessionStorage.removeItem("royal-draft");
+      const d = JSON.parse(raw) as { id: string; text: string };
+      const t = setTimeout(() => {
+        open(d.id);
+        setDraft(d.text);
+      }, 0);
+      return () => clearTimeout(t);
+    } catch {}
+  }, [loaded]);
+
   const active = convs.find((c) => c.id === activeId) ?? null;
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();

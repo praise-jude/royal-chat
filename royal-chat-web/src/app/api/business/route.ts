@@ -1,5 +1,6 @@
 import { fail, getUser, json, readJson } from "@/server/auth";
 import { pool } from "@/server/db";
+import { moderate } from "@/server/moderation";
 
 const CATEGORIES = ["Retail & shopping", "Food & drink", "Fashion & beauty", "Services", "Health & wellness", "Education", "Technology", "Events & entertainment", "Real estate", "Transport & delivery", "Other"];
 
@@ -34,6 +35,7 @@ export async function PUT(req: Request) {
      ON CONFLICT (user_id) DO UPDATE SET name = $2, category = $3, description = $4, address = $5, hours = $6, website = $7`,
     [me.id, name, category, String(b?.description ?? "").trim().slice(0, 500), String(b?.address ?? "").trim().slice(0, 160), String(b?.hours ?? "").trim().slice(0, 120), website],
   );
+  void moderate(me.id, "business", `${name}. ${String(b?.description ?? "")}`, { ref: `biz:${name.toLowerCase().slice(0, 40)}` });
   return json({ ok: true });
 }
 

@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CircleDashed, LogOut, MessageSquare, Phone, Radio, Settings, ShieldCheck, Sparkles, Users } from "lucide-react";
+import { CircleDashed, House, LogOut, MessageSquare, Phone, Radio, Settings, ShieldCheck, Sparkles, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, initials } from "@/lib/api";
 import { useAuth } from "./AuthGate";
 import ThemeToggle from "./ThemeToggle";
 
 const items = [
+  { href: "/home", label: "Home", Icon: House },
   { href: "/", label: "Chats", Icon: MessageSquare },
   { href: "/calls", label: "Calls", Icon: Phone },
   { href: "/communities", label: "Communities", Icon: Users },

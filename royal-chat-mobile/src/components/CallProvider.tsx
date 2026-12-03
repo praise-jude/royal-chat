@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { PermissionsAndroid, Platform, Pressable, StyleSheet, View } from "react-native";
+import { PermissionsAndroid, Platform, Pressable, StyleSheet, Vibration, View } from "react-native";
 import InCallManager from "react-native-incall-manager";
 import { Mic, MicOff, Phone, PhoneOff, Video, VideoOff, Volume2, VolumeX } from "lucide-react-native";
 import { MediaStream, RTCIceCandidate, RTCPeerConnection, RTCSessionDescription, RTCView, mediaDevices } from "react-native-webrtc";
@@ -162,6 +162,25 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     refreshRef.current = () => void refresh();
   }, [refresh]);
+
+  // Ringtone: a ring (and vibration) for the person being called, a ringback tone for the caller.
+  const isRinging = call?.state === "ringing";
+  const isIncoming = !!call?.incoming;
+  useEffect(() => {
+    if (!isRinging) return;
+    try {
+      if (isIncoming) {
+        InCallManager.startRingtone("_DEFAULT_", [0, 500, 300, 500, 1500], "playback", 0);
+      } else InCallManager.startRingback("_DTMF_");
+    } catch {}
+    return () => {
+      try {
+        InCallManager.stopRingtone();
+        InCallManager.stopRingback();
+        Vibration.cancel();
+      } catch {}
+    };
+  }, [isRinging, isIncoming]);
 
   const live = !!call && call.state !== "ended";
   useEffect(() => {

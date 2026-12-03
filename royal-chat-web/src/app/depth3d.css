@@ -232,3 +232,30 @@
 .quick-pop button:hover, .quick-pop button[aria-selected="true"] { background: rgba(255, 255, 255, 0.12); }
 .quick-pop small { opacity: 0.7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .composer { position: relative; }
+
+/* member dashboard */
+.home-page { padding: 18px; overflow-y: auto; height: 100%; display: grid; align-content: start; gap: 18px; }
+.home-hero { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 18px 20px; border-radius: 24px; border: 1px solid rgba(255, 255, 255, 0.16); background: linear-gradient(135deg, rgba(111, 140, 255, 0.28), rgba(138, 77, 255, 0.18)); box-shadow: 0 24px 50px rgba(0, 0, 30, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+.home-chips { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.story-board { display: flex; gap: 12px; overflow-x: auto; padding: 4px 2px 10px; }
+.story-tile { all: unset; cursor: pointer; flex: none; width: 92px; display: grid; justify-items: center; gap: 3px; padding: 12px 6px; border-radius: 20px; text-align: center; border: 1px solid rgba(255, 255, 255, 0.12); background: linear-gradient(150deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.03)); box-shadow: 0 12px 26px rgba(0, 0, 20, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.16); transition: transform 0.15s; }
+.story-tile:hover { transform: translateY(-3px); }
+.story-tile b { font-size: 13px; max-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.story-tile small { font-size: 11px; }
+.feed-tools { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.feed-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
+.feed-card { display: grid; align-content: start; border-radius: 22px; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.14); background: linear-gradient(150deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.03)); box-shadow: 0 18px 38px rgba(0, 0, 20, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.18); transition: transform 0.15s; }
+.feed-card:hover { transform: translateY(-4px); }
+.feed-card.sold { opacity: 0.65; }
+.feed-img { all: unset; cursor: pointer; position: relative; aspect-ratio: 1.15; display: grid; place-items: center; background: rgba(255, 255, 255, 0.06); overflow: hidden; }
+.feed-img img { width: 100%; height: 100%; object-fit: cover; }
+.feed-img em { position: absolute; left: 8px; top: 8px; font-style: normal; font-size: 12px; background: rgba(0, 0, 0, 0.7); padding: 2px 10px; border-radius: 999px; }
+.feed-body { display: grid; gap: 4px; padding: 12px; }
+.feed-price { font-weight: 800; color: #ffd36b; }
+.feed-shop { all: unset; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 13px; opacity: 0.9; }
+
+/* many tabs on small phones: share the width instead of overflowing */
+@media (max-width: 900px) {
+  .rail-link { min-width: 0 !important; flex: 1 1 0; padding-inline: 0; }
+  .rail-label { font-size: 9.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}

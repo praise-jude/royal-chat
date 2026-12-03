@@ -1,5 +1,6 @@
 import { fail, getUser, json, readJson } from "@/server/auth";
 import { pool } from "@/server/db";
+import { moderate } from "@/server/moderation";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
@@ -43,6 +44,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/communities/[id
     "INSERT INTO community_posts (community_id, author_id, body) VALUES ($1, $2, $3) RETURNING id, created_at",
     [id, me.id, text],
   );
+  void moderate(me.id, "community", text, { ref: String(rows[0].id) });
   return json(
     {
       post: {

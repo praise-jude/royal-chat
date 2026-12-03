@@ -71,6 +71,9 @@ export default function AccountSettings() {
     <>
       <p className="text-muted">Control who can see your activity and how your account is protected.</p>
       {msg && <p role="status">{msg}</p>}
+      <p className="text-muted" style={{ fontSize: 13 }}>
+        🛡️ Safety: to keep Royal Chat respectful, content we can read (chats that are not end-to-end encrypted, statuses, live chat and public profiles) is checked automatically for abuse and threats, and flagged items are reviewed by our team. Chats you turn end-to-end encryption on for can&apos;t be read by anyone but you and the people in them.
+      </p>
       <Row title="Read receipts" sub={me.readReceipts ? "On" : "Off. You won't send blue ticks either."}>
         <Seg label="Read receipts" options={["On", "Off"]} value={me.readReceipts ? "On" : "Off"} onChange={(v) => patch({ readReceipts: v === "On" })} />
       </Row>

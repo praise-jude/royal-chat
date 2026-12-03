@@ -11,14 +11,17 @@ type Stats = {
   reports: { open: number };
   wallets: { circulating: number };
   extra: Record<string, number>;
+  flags: { open: number; today: number };
+  offenders: { id: string; username: string; name: string; count: number }[];
   lives: number;
   growth: { day: string; n: number }[];
 };
 type AUser = { id: string; username: string; displayName: string; email: string | null; phone: string | null; verified: boolean; suspended: boolean; isAdmin: boolean; createdAt: string; lastSeen: string | null; coins: number; messages: number; followers: number; openReports: number };
 type Report = { id: number; reason: string; details: string | null; status: string; at: string; target: { id: string; username: string; name: string; suspended: boolean }; reporter: { username: string; name: string }; totalAgainst: number };
+type Flag = { id: number; source: string; excerpt: string; terms: string[]; status: string; at: string; user: { id: string; username: string; name: string; suspended: boolean }; thisWeek: number };
 type ALive = { id: string; title: string; host: { id: string; name: string }; viewers: number; startedAt: number; coins: number };
 
-const TABS = ["Overview", "Members", "Lives", "Reports", "Announce", "Activity log"] as const;
+const TABS = ["Overview", "Members", "Flagged", "Lives", "Reports", "Announce", "Activity log"] as const;
 type Tab = (typeof TABS)[number];
 
 function Stat({ label, value, sub }: { label: string; value: number | string; sub?: string }) {
@@ -44,6 +47,10 @@ export default function AdminView() {
   const [ann, setAnn] = useState<{ id: number; title: string; body: string; at: string }[]>([]);
   const [annForm, setAnnForm] = useState({ title: "", body: "" });
   const [log, setLog] = useState<{ id: number; action: string; detail: string | null; at: string; admin: string | null; target: string | null }[]>([]);
+  const [flags, setFlags] = useState<Flag[]>([]);
+  const [fstatus, setFstatus] = useState("open");
+  const [words, setWords] = useState<string[]>([]);
+  const [newWord, setNewWord] = useState("");
   const [msg, setMsg] = useState("");
 
   const guard = useCallback(async <T,>(fn: () => Promise<T>): Promise<T | null> => {
@@ -72,8 +79,15 @@ export default function AdminView() {
     if (r) setReports(r.reports);
   }, [guard, rstatus]);
 
+  const loadFlags = useCallback(async () => {
+    const [f, w] = await Promise.all([guard(() => api<{ flags: Flag[] }>(`/admin/flags?status=${fstatus}`)), guard(() => api<{ words: string[] }>("/admin/words"))]);
+    if (f) setFlags(f.flags);
+    if (w) setWords(w.words);
+  }, [guard, fstatus]);
+
   useEffect(() => {
     const t = setTimeout(() => {
+      if (tab === "Flagged") void loadFlags();
       if (tab === "Overview") void loadStats();
       if (tab === "Members") void loadUsers();
       if (tab === "Lives") void loadLives();
@@ -86,7 +100,7 @@ export default function AdminView() {
       clearTimeout(t);
       if (iv) clearInterval(iv);
     };
-  }, [tab, loadStats, loadUsers, loadLives, loadReports, guard]);
+  }, [tab, loadStats, loadUsers, loadLives, loadReports, loadFlags, guard]);
 
   async function act(fn: () => Promise<unknown>, ok: string, reload: () => Promise<void>) {
     setMsg("");
@@ -120,6 +134,7 @@ export default function AdminView() {
           <button key={t} type="button" aria-pressed={tab === t} onClick={() => { setTab(t); setMsg(""); }}>
             {t}
             {t === "Reports" && stats && stats.reports.open > 0 ? ` (${stats.reports.open})` : ""}
+            {t === "Flagged" && stats && stats.flags.open > 0 ? ` (${stats.flags.open})` : ""}
           </button>
         ))}
       </nav>
@@ -135,8 +150,24 @@ export default function AdminView() {
             <Stat label="Gifts today" value={stats.gifts.today} sub={`${stats.gifts.coins_today} coins spent`} />
             <Stat label="Coins in wallets" value={stats.wallets.circulating} sub={`${stats.extra.follows} follows`} />
             <Stat label="Open reports" value={stats.reports.open} sub={`${stats.users.suspended} suspended`} />
+            <Stat label="Flagged for abuse" value={stats.flags.open} sub={`${stats.flags.today} in the last day`} />
             <Stat label="Verified / groups" value={`${stats.users.verified} / ${stats.extra.groups}`} />
           </div>
+          {stats.offenders.length > 0 && (
+            <>
+              <h3>Most flagged this week</h3>
+              <div className="admin-table">
+                {stats.offenders.map((o) => (
+                  <div key={o.id} className="admin-user">
+                    <strong>
+                      {o.name} <span className="text-muted">@{o.username}</span>
+                    </strong>
+                    <span>⚠ {o.count} flagged</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
           <h3>New members, last 14 days</h3>
           <div className="admin-chart" role="img" aria-label="New members per day">
             {stats.growth.map((g) => (
@@ -192,6 +223,69 @@ export default function AdminView() {
               </div>
             ))}
             {users.length === 0 && <p className="text-muted">No members found.</p>}
+          </div>
+        </>
+      )}
+
+      {tab === "Flagged" && (
+        <>
+          <p className="text-muted" style={{ margin: 0 }}>
+            Messages in chats that are <b>not</b> end-to-end encrypted, statuses, live chat, profiles, community posts and business listings are checked automatically for foul language, insults and threats. Matches wait here for you to review. Encrypted chats can&apos;t be read, so they are never checked. Members can also report people themselves.
+          </p>
+          <div className="seg" role="group" aria-label="Flag status">
+            {["open", "reviewed", "dismissed", "all"].map((s) => (
+              <button key={s} type="button" aria-pressed={fstatus === s} onClick={() => setFstatus(s)}>
+                {s}
+              </button>
+            ))}
+          </div>
+          <div className="admin-table">
+            {flags.length === 0 && <p className="text-muted">Nothing flagged here.</p>}
+            {flags.map((f) => (
+              <div key={f.id} className="admin-user">
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <strong>
+                    {f.user.name} <span className="text-muted">@{f.user.username}</span> {f.user.suspended && <span className="role-tag" style={{ background: "#ff3b4e" }}>Suspended</span>}
+                  </strong>
+                  <small style={{ display: "block", whiteSpace: "pre-wrap", wordBreak: "break-word", margin: "4px 0" }}>“{f.excerpt}”</small>
+                  <small className="text-muted" style={{ display: "block" }}>
+                    {f.source} · matched: <b style={{ color: "#ff9aa5" }}>{f.terms.join(", ")}</b> · {shortTime(f.at)} · {f.thisWeek} flag{f.thisWeek === 1 ? "" : "s"} this week
+                  </small>
+                </div>
+                <div className="admin-actions">
+                  <button type="button" className="btn btn-secondary" onClick={() => act(() => api(`/admin/flags/${f.id}`, { method: "PATCH", body: { status: "reviewed", warn: true } }), "Warning sent.", loadFlags)}>
+                    Warn
+                  </button>
+                  <button type="button" className="btn btn-secondary" onClick={() => act(async () => { await api(`/admin/users/${f.user.id}`, { method: "PATCH", body: { suspended: !f.user.suspended } }); await api(`/admin/flags/${f.id}`, { method: "PATCH", body: { status: "reviewed" } }); }, f.user.suspended ? "Restored." : "Suspended.", loadFlags)}>
+                    {f.user.suspended ? "Restore" : "Suspend"}
+                  </button>
+                  <button type="button" className="btn btn-ghost" onClick={() => act(() => api(`/admin/flags/${f.id}`, { method: "PATCH", body: { status: "dismissed" } }), "Dismissed (not abuse).", loadFlags)}>
+                    Not abuse
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <h3>Extra words to watch for</h3>
+          <form
+            style={{ display: "flex", gap: 8, maxWidth: 420 }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void act(() => api("/admin/words", { body: { word: newWord } }).then(() => setNewWord("")), "Word added.", loadFlags);
+            }}
+          >
+            <input className="input" aria-label="New word" placeholder="Add a word or phrase" maxLength={30} value={newWord} onChange={(e) => setNewWord(e.target.value.toLowerCase())} />
+            <button type="submit" className="btn btn-primary" disabled={newWord.trim().length < 2}>
+              Add
+            </button>
+          </form>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            {words.map((w) => (
+              <button key={w} type="button" className="chip" aria-label={`Remove ${w}`} onClick={() => act(() => api(`/admin/words?word=${encodeURIComponent(w)}`, { method: "DELETE" }), "Word removed.", loadFlags)}>
+                {w} ✕
+              </button>
+            ))}
+            {words.length === 0 && <span className="text-muted">None added. The built-in list is always on.</span>}
           </div>
         </>
       )}

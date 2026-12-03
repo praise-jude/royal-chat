@@ -1,5 +1,6 @@
 import { fail, getUser, json, readJson, tooMany } from "@/server/auth";
 import { pool } from "@/server/db";
+import { moderate } from "@/server/moderation";
 import { notifyUsers } from "@/server/notify";
 import { activeLives, startLive } from "@/server/lives";
 
@@ -26,6 +27,7 @@ export async function POST(req: Request) {
   if (tooMany(`golive:${me.id}`, 30)) return fail("Too many tries. Wait a few minutes.", 429);
   const title = String((await readJson(req))?.title ?? "").trim().slice(0, 80) || `${me.displayName.split(" ")[0]}'s live`;
   const l = startLive({ id: me.id, name: me.displayName }, title);
+  void moderate(me.id, "live", title, { ref: `${l.id}:title` });
   const followers = (await pool.query("SELECT follower_id FROM follows WHERE followee_id = $1", [me.id])).rows.map((r) => r.follower_id as string);
   if (followers.length) void notifyUsers(followers, `${me.displayName} is live`, l.title, "", false).catch(() => {});
   return json({ id: l.id }, 201);

@@ -1,5 +1,6 @@
 import { fail, getUser, json, readJson } from "@/server/auth";
 import { pool } from "@/server/db";
+import { moderate } from "@/server/moderation";
 import { BACKGROUNDS, CAN_SEE } from "@/server/status";
 
 type Group = {
@@ -46,5 +47,6 @@ export async function POST(req: Request) {
   const bg = BACKGROUNDS.includes(body?.bg as never) ? String(body?.bg) : null;
   if (text.length < 1 || text.length > 280) return fail("Status must be 1-280 characters.");
   const { rows } = await pool.query("INSERT INTO statuses (user_id, body, bg) VALUES ($1, $2, $3) RETURNING id, created_at", [me.id, text, bg]);
+  void moderate(me.id, "status", text, { ref: String(rows[0].id) });
   return json({ status: { id: Number(rows[0].id), body: text, at: rows[0].created_at, viewed: true } }, 201);
 }
