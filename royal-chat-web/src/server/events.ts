@@ -1,5 +1,5 @@
 // In-process pub/sub for live updates over Server-Sent Events (single server process).
-export type LiveEvent = { type: "chat" | "call"; conversationId?: string };
+export type LiveEvent = { type: "chat" | "call"; conversationId?: string; signal?: { callId: string; n: number; data: unknown } };
 type Sub = (e: LiveEvent) => void;
 
 const g = globalThis as unknown as { __subs?: Map<string, Set<Sub>> };

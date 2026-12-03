@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 
-export type LiveEvent = { type: "chat" | "call"; conversationId?: string };
+export type LiveEvent = { type: "chat" | "call"; conversationId?: string; signal?: { callId: string; n: number; data: unknown } };
 
 /** Subscribes to the server's live event stream (SSE). The browser reconnects automatically if the connection drops. */
 export function useLive(onEvent: (e: LiveEvent) => void) {

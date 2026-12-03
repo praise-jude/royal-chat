@@ -12,7 +12,8 @@ export async function POST(req: Request, ctx: RouteContext<"/api/calls/[id]/sign
   const body = await readJson(req);
   if (body?.data == null || JSON.stringify(body.data).length > 20_000) return fail("Invalid signal.");
   pushSignal(c, c.caller.id === me.id ? c.callee.id : c.caller.id, body.data);
-  publish([c.caller.id === me.id ? c.callee.id : c.caller.id], { type: "call" });
+  // The signal itself rides on the push, so the other side doesn't need another round trip to fetch it.
+  publish([c.caller.id === me.id ? c.callee.id : c.caller.id], { type: "call", signal: { callId: c.id, n: c.seq, data: body.data } });
   return json({ ok: true });
 }
 

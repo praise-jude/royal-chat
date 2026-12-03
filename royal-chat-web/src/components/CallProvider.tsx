@@ -39,6 +39,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const busy = useRef(false);
   const again = useRef(false);
   const refreshRef = useRef<() => void>(() => {});
+  const queue = useRef<Promise<void>>(Promise.resolve());
   const [mediaUp, setMediaUp] = useState(false);
   const restartTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const remote = useRef<MediaStream | null>(null);
@@ -178,9 +179,12 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       }
       if (sg && sid === c.id && setupId.current === c.id) {
         for (const s of sg.signals) {
+          if (s.n <= lastSig.current) continue;
           lastSig.current = s.n;
-          await handleSignal(c.id, s);
+          const id = c.id;
+          queue.current = queue.current.then(() => handleSignal(id, s)).catch(() => {});
         }
+        await queue.current;
       }
     } catch {
       /* transient */
@@ -196,7 +200,17 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     refreshRef.current = () => void refresh();
   }, [refresh]);
-  useLive((e) => e.type === "call" && void refresh());
+  useLive((e) => {
+    if (e.type !== "call") return;
+    const sg = e.signal;
+    // The next setup message arrived inside the push: apply it straight away (in order), no extra request.
+    if (sg && setupId.current === sg.callId && sg.n === lastSig.current + 1) {
+      lastSig.current = sg.n;
+      queue.current = queue.current.then(() => handleSignal(sg.callId, { n: sg.n, data: sg.data as Signal["data"] })).catch(() => {});
+      return;
+    }
+    void refresh();
+  });
   const live = !!call && call.state !== "ended";
   useEffect(() => {
     const first = setTimeout(refresh, 0);
