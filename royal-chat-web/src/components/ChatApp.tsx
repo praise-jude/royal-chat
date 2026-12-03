@@ -113,6 +113,7 @@ export default function ChatApp() {
   const [showProfile, setShowProfile] = useState(false);
   const [showStarred, setShowStarred] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
+  const [followingIds, setFollowingIds] = useState<string[]>([]);
   const [filter, setFilter] = useState<"all" | "unread" | "people" | "groups">("all");
   const [schedOpen, setSchedOpen] = useState(false);
   const [schedAt, setSchedAt] = useState("");
@@ -173,6 +174,9 @@ export default function ChatApp() {
       })
       .catch(() => {});
     api<{ incoming: unknown[] }>("/friends").then((r) => setFriendReqs(r.incoming.length)).catch(() => {});
+    api<{ following: Me[] }>("/follow")
+      .then((r) => setFollowingIds(r.following.map((f) => f.id)))
+      .catch(() => {});
     api<{ blocked: Me[] }>("/blocks")
       .then((r) => setBlockedIds(r.blocked.map((b) => b.id)))
       .catch(() => {});
@@ -460,6 +464,18 @@ export default function ChatApp() {
       await api(`/conversations/${activeId}`, { method: "PATCH", body: { disappearSecs: secs } });
       await pull();
       loadConvs();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function toggleFollowChat() {
+    const who = active;
+    if (!who || who.kind !== "direct") return;
+    const now = followingIds.includes(who.other.id);
+    try {
+      await api(`/follow/${who.other.id}`, { method: now ? "DELETE" : "PUT" });
+      setFollowingIds((ids) => (now ? ids.filter((i) => i !== who.other.id) : [...ids, who.other.id]));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -868,6 +884,11 @@ export default function ChatApp() {
                 </div>
               </div>
               </button>
+              {!isGroup && (
+                <button type="button" className={`btn ${followingIds.includes(active.other.id) ? "btn-secondary" : "btn-primary"}`} style={{ padding: "6px 12px", fontSize: 13 }} aria-pressed={followingIds.includes(active.other.id)} onClick={toggleFollowChat}>
+                  {followingIds.includes(active.other.id) ? "Following ✓" : "+ Follow"}
+                </button>
+              )}
               <button type="button" className="btn btn-ghost btn-icon" aria-label="Search in chat" onClick={() => setSearching((v) => !v)}>
                 <Search size={20} strokeWidth={1.8} />
               </button>

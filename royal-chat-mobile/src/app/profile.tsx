@@ -22,6 +22,8 @@ export default function Profile() {
   const [name, setName] = useState(me?.displayName ?? "");
   const [about, setAbout] = useState(me?.about ?? "");
   const [username, setUsername] = useState(me?.username ?? "");
+  const [birthday, setBirthday] = useState("");
+  const [gender, setGender] = useState("");
   const [msg, setMsg] = useState("");
   const [code, setCode] = useState("");
   const [shown, setShown] = useState<string | null>(null);
@@ -33,11 +35,17 @@ export default function Profile() {
 
   useEffect(() => {
     void refreshMe();
-  }, [refreshMe]);
+    api<{ user: { birthday?: string; gender?: string } }>("/me", { token })
+      .then((r) => {
+        setBirthday(r.user.birthday ?? "");
+        setGender(r.user.gender ?? "");
+      })
+      .catch(() => {});
+  }, [refreshMe, token]);
 
   async function save() {
     try {
-      await api("/me", { token, method: "PATCH", body: { displayName: name, about, username } });
+      await api("/me", { token, method: "PATCH", body: { displayName: name, about, username, birthday, gender } });
       await refreshMe();
       setMsg("Saved.");
     } catch (e) {
@@ -100,6 +108,23 @@ export default function Profile() {
         <T muted size={12}>
           {/^u[0-9a-f]{10}$/.test(me?.username ?? "") ? "Pick a username so friends can find you and start a chat with you." : "People find you and start chats by searching this."}
         </T>
+        <T muted size={12}>
+          Birthday (YYYY-MM-DD)
+        </T>
+        <TextInput accessibilityLabel="Birthday" value={birthday} onChangeText={setBirthday} maxLength={10} keyboardType="numbers-and-punctuation" placeholder="1995-08-21" placeholderTextColor={colors.muted} selectionColor={fixed.accent} style={inputStyle(colors)} />
+        <T muted size={12}>
+          Gender
+        </T>
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          {[
+            ["male", "♂ Male"],
+            ["female", "♀ Female"],
+          ].map(([v, l]) => (
+            <Pressable key={v} accessibilityRole="radio" accessibilityState={{ selected: gender === v }} onPress={() => setGender(gender === v ? "" : v)} style={{ flex: 1, padding: 12, borderRadius: 14, alignItems: "center", borderWidth: 1, borderColor: gender === v ? "#6f86ff" : colors.divider, backgroundColor: gender === v ? "rgba(111,134,255,0.25)" : undefined }}>
+              <T semi>{l}</T>
+            </Pressable>
+          ))}
+        </View>
         <Button label="Save" disabled={!name.trim()} onPress={save} />
         {msg ? <T>{msg}</T> : null}
 

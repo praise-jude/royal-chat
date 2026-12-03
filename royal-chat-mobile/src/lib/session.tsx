@@ -7,6 +7,8 @@ type Session = {
   token: string | null;
   signIn: (mode: "login" | "register", fields: { username: string; password: string; displayName?: string }) => Promise<void>;
   signOut: () => Promise<void>;
+  /** Use a session that already exists (switching between linked accounts). */
+  adopt: (token: string, user: Me) => Promise<void>;
   /** Finish a password reset: the server checks the texted code, sets the new password and signs this phone in. */
   resetPassword: (fields: { identifier: string; code: string; password: string }) => Promise<void>;
   /** Reload my profile (name, about, photo) after editing it. */
@@ -53,6 +55,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setMe(r.user);
   }, []);
 
+  const adopt = useCallback<Session["adopt"]>(async (t, user) => {
+    await tokenStore.set(t);
+    setToken(t);
+    setMe(user);
+  }, []);
+
   const resetPassword = useCallback<Session["resetPassword"]>(async (fields) => {
     const r = await api<{ token: string; user: Me }>("/auth/reset/finish", { body: fields });
     await tokenStore.set(r.token);
@@ -73,7 +81,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setMe(null);
   }, [token]);
 
-  const value = useMemo(() => ({ ready, me, token, signIn, signOut, refreshMe, resetPassword, signInWithPhone }), [ready, me, token, signIn, signOut, refreshMe, resetPassword, signInWithPhone]);
+  const value = useMemo(() => ({ ready, me, token, signIn, signOut, refreshMe, adopt, resetPassword, signInWithPhone }), [ready, me, token, signIn, signOut, refreshMe, adopt, resetPassword, signInWithPhone]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

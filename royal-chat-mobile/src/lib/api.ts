@@ -147,5 +147,65 @@ export type Community = {
   last: { body: string; at: string } | null;
 };
 export type Post = { id: number; body: string; at: string; author: { username: string; displayName: string } };
-export type StatusItem = { id: number; body: string; at: string; viewed: boolean };
+export type StatusItem = { id: number; body: string; at: string; viewed: boolean; bg: string | null; photo: boolean; likes: number; liked: boolean; views: number };
 export type StatusGroup = { user: Me; mine: boolean; statuses: StatusItem[] };
+
+export const STATUS_BGS = ["sunset", "ocean", "violet", "forest", "rose", "gold", "night", "aurora"] as const;
+export const BG_COLORS: Record<string, [string, string]> = {
+  sunset: ["#2b1055", "#d4507a"],
+  ocean: ["#031a38", "#1aa7c9"],
+  violet: ["#1b0f3d", "#8a4dff"],
+  forest: ["#07231c", "#2f9c6b"],
+  rose: ["#5a1030", "#ff7aa2"],
+  gold: ["#4a2c05", "#ffd36b"],
+  night: ["#050720", "#151a52"],
+  aurora: ["#0f2027", "#3dd6a0"],
+  photo: ["#02021a", "#02021a"],
+};
+
+export type Gift = { id: string; name: string; emoji: string; cost: number };
+export type Wallet = { coins: number; canClaim: boolean; dailyCoins: number; gifts: Gift[] };
+export type Person = { id: string; username: string; displayName: string; avatarV?: number; verified?: boolean };
+export type PublicProfile = {
+  id: string;
+  username: string;
+  displayName: string;
+  about: string;
+  avatarV: number;
+  verified: boolean;
+  premium?: boolean;
+  gender?: string;
+  birthday?: string;
+  birthdayToday?: boolean;
+  me: boolean;
+  blocked: boolean;
+  gallery: { id: string; caption: string }[];
+  music: { title: string } | null;
+  gifts: { id: string; emoji: string; name: string; count: number }[];
+  friend: "none" | "friends" | "sent" | "received";
+  followers: number;
+  following: number;
+  iFollow: boolean;
+  liveId: string | null;
+};
+export type Biz = { name: string; category: string; description: string; address: string; hours: string; website: string };
+export type CatalogItem = { id: string; name: string; description: string; price: number | null; currency: string; photo: boolean; available: boolean };
+export const money = (price: number | null, currency: string) => {
+  if (price === null) return "Ask for price";
+  const sym: Record<string, string> = { NGN: "₦", USD: "$", GBP: "£", EUR: "€", GHS: "GH₵", KES: "KSh ", ZAR: "R" };
+  return `${sym[currency] ?? currency + " "}${price.toLocaleString(undefined, { maximumFractionDigits: price % 1 ? 2 : 0 })}`;
+};
+export function ago(iso: string) {
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`;
+}
+export function timeLabel(iso: string) {
+  const d = new Date(iso);
+  const now = new Date();
+  const t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return `Today, ${t}`;
+  const y = new Date(now.getTime() - 86_400_000);
+  if (d.toDateString() === y.toDateString()) return `Yesterday, ${t}`;
+  return `${d.toLocaleDateString([], { weekday: "short" })}, ${t}`;
+}
+export const photoUrl = (path: string) => `${API_URL}/api${path}`;

@@ -1,9 +1,12 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
-import { Pressable, ScrollView, TextInput, View } from "react-native";
-import { Megaphone, Plus, X } from "lucide-react-native";
+import * as ImagePicker from "expo-image-picker";
+import { LinearGradient } from "expo-linear-gradient";
+import { Image, Pressable, ScrollView, TextInput, View } from "react-native";
+import { ImagePlus, Megaphone, Plus } from "lucide-react-native";
+import StoryModal from "@/components/StoryModal";
 import { Avatar, Button, Header, IconButton, Row, Screen, T, inputStyle } from "@/components/ui";
-import { api, initials, shortTime, type Community, type StatusGroup } from "@/lib/api";
+import { API_URL, BG_COLORS, STATUS_BGS, ago, api, avatarUrl, shortTime, type Community, type StatusGroup } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { fixed, useTheme } from "@/lib/theme";
 
@@ -23,6 +26,9 @@ export default function Updates() {
   const [viewing, setViewing] = useState<StatusGroup | null>(null);
   const [composing, setComposing] = useState(false);
   const [draft, setDraft] = useState("");
+  const [bg, setBg] = useState<string>("violet");
+  const [photo, setPhoto] = useState<{ uri: string; type: string } | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
@@ -46,23 +52,36 @@ export default function Updates() {
     }, [load]),
   );
 
-  async function view(g: StatusGroup) {
+  function view(g: StatusGroup) {
     setViewing(g);
-    const unseen = g.statuses.filter((s) => !s.viewed);
-    await Promise.all(unseen.map((s) => api(`/updates/${s.id}/view`, { token, body: {} }).catch(() => {})));
-    if (unseen.length) load();
+  }
+
+  async function pickPhoto() {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) return setError("Allow photo access in Settings to add a picture.");
+    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.8 });
+    const a = r.canceled ? null : r.assets[0];
+    if (a) setPhoto({ uri: a.uri, type: a.mimeType === "image/png" || a.mimeType === "image/webp" ? a.mimeType : "image/jpeg" });
   }
 
   async function post() {
     setError("");
+    setBusy(true);
     try {
-      await api("/updates", { token, body: { body: draft.trim() } });
+      if (photo) {
+        const blob = await (await fetch(photo.uri)).blob();
+        const res = await fetch(`${API_URL}/api/updates/photo`, { method: "POST", headers: { "content-type": photo.type, "x-body": encodeURIComponent(draft.trim()), ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: blob });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error((d as { error?: string }).error ?? "Upload failed.");
+      } else await api("/updates", { token, body: { body: draft.trim(), bg } });
       setDraft("");
+      setPhoto(null);
       setComposing(false);
       load();
     } catch (e) {
       setError((e as Error).message);
     }
+    setBusy(false);
   }
 
   const mine = groups.find((g) => g.mine);
@@ -81,7 +100,7 @@ export default function Updates() {
         >
           <Pressable accessibilityRole="button" onPress={() => (mine ? view(mine) : setComposing(true))} style={{ alignItems: "center", gap: 6, paddingTop: 6 }}>
             {mine ? (
-              <Avatar initials={initials(mine.user.displayName)} size={56} ring="seen" />
+              <Avatar initials={mine.user.displayName.slice(0, 2).toUpperCase()} size={56} ring="seen" photo={mine.user.avatarV ? { uri: avatarUrl(mine.user.id, mine.user.avatarV), token } : null} />
             ) : (
               <View style={{ width: 62, height: 62, borderRadius: 31, borderWidth: 2, borderStyle: "dashed", borderColor: "#6f86ff", alignItems: "center", justifyContent: "center" }}>
                 <Plus size={24} color={colors.accentText} />
@@ -99,8 +118,11 @@ export default function Updates() {
                 onPress={() => view(g)}
                 style={{ alignItems: "center", gap: 6 }}
               >
-                <Avatar initials={initials(g.user.displayName)} size={56} ring={fresh ? "new" : "seen"} />
+                <Avatar initials={g.user.displayName.slice(0, 2).toUpperCase()} size={56} ring={fresh ? "new" : "seen"} photo={g.user.avatarV ? { uri: avatarUrl(g.user.id, g.user.avatarV), token } : null} />
                 <T size={12}>{g.user.displayName.split(" ")[0]}</T>
+                <T size={10} muted>
+                  {ago(g.statuses[g.statuses.length - 1].at)}
+                </T>
               </Pressable>
             );
           })}
@@ -113,20 +135,35 @@ export default function Updates() {
 
         {composing ? (
           <View style={{ padding: 16, gap: 10 }}>
-            <TextInput
-              accessibilityLabel="New status"
-              value={draft}
-              onChangeText={setDraft}
-              placeholder="What's on your mind? (lasts 24 hours)"
-              placeholderTextColor={colors.muted}
-              selectionColor={fixed.accent}
-              maxLength={280}
-              autoFocus
-              style={inputStyle(colors)}
-            />
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              <Button label="Post status" disabled={!draft.trim()} onPress={post} style={{ flex: 1 }} />
-              <Button label="Cancel" kind="secondary" onPress={() => setComposing(false)} />
+            <View style={{ borderRadius: 22, overflow: "hidden", minHeight: 190, justifyContent: "center", padding: 14 }}>
+              <LinearGradient colors={BG_COLORS[photo ? "photo" : bg]} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} />
+              {photo ? <Image source={{ uri: photo.uri }} resizeMode="cover" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} /> : null}
+              <TextInput
+                accessibilityLabel="New status"
+                value={draft}
+                onChangeText={setDraft}
+                placeholder={photo ? "Add a caption…" : "What's on your mind? (lasts 24 hours)"}
+                placeholderTextColor="rgba(255,255,255,0.7)"
+                selectionColor="#fff"
+                maxLength={280}
+                multiline
+                autoFocus
+                style={{ color: "#fff", fontSize: photo ? 16 : 24, fontWeight: "800", textAlign: "center", textShadowColor: "rgba(0,0,0,0.5)", textShadowRadius: 8 }}
+              />
+            </View>
+            {!photo ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+                {STATUS_BGS.map((b) => (
+                  <Pressable key={b} accessibilityRole="button" accessibilityLabel={`${b} background`} onPress={() => setBg(b)}>
+                    <LinearGradient colors={BG_COLORS[b]} style={{ width: 36, height: 36, borderRadius: 18, borderWidth: 2, borderColor: bg === b ? "#fff" : "transparent" }} />
+                  </Pressable>
+                ))}
+              </ScrollView>
+            ) : null}
+            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+              <Button label={busy ? "Posting…" : "Post status"} disabled={busy || (!draft.trim() && !photo)} onPress={post} style={{ flex: 1 }} />
+              <Button label={photo ? "Remove photo" : "📷 Add photo"} kind="secondary" onPress={() => (photo ? setPhoto(null) : pickPhoto())} />
+              <Button label="Cancel" kind="secondary" onPress={() => { setComposing(false); setPhoto(null); }} />
             </View>
           </View>
         ) : (
@@ -138,24 +175,6 @@ export default function Updates() {
           <T size={13} style={{ color: "#ff6b7a", paddingHorizontal: 16, paddingTop: 8 }}>
             {error}
           </T>
-        ) : null}
-
-        {viewing ? (
-          <View style={{ margin: 16, padding: 16, gap: 8, borderRadius: 18, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.divider }}>
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-              <T semi accent size={12}>
-                {viewing.mine ? "Your status" : viewing.user.displayName}
-              </T>
-              <IconButton label="Close" onPress={() => setViewing(null)}>
-                <X size={18} color={colors.text} />
-              </IconButton>
-            </View>
-            {viewing.statuses.map((s) => (
-              <T key={s.id}>
-                {s.body} <T muted size={12}>· {shortTime(s.at)}</T>
-              </T>
-            ))}
-          </View>
         ) : null}
 
         <SectionLabel>Channels</SectionLabel>
@@ -185,6 +204,7 @@ export default function Updates() {
           </Row>
         ))}
       </ScrollView>
+      <StoryModal group={viewing} onClose={() => { setViewing(null); void load(); }} onChanged={load} />
     </Screen>
   );
 }

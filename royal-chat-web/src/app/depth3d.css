@@ -288,3 +288,15 @@
 .chat-tabs b { background: #ff5468; color: #fff; border-radius: 999px; font-size: 11px; padding: 0 6px; }
 .sched-pop { display: grid; gap: 8px; margin: 0 12px; padding: 12px; border-radius: 18px; background: linear-gradient(180deg, #1b1f58, #0b0e34); border: 1px solid rgba(255, 255, 255, 0.16); box-shadow: 0 -12px 34px rgba(0, 0, 0, 0.5); }
 .chip[aria-pressed="true"] { background: linear-gradient(180deg, #6f8cff, #7c45f0); color: #fff; }
+
+/* nothing may be cut off on short windows: menus and the side bar scroll */
+.settings, .settings-nav, .settings-main, .rail { min-height: 0; }
+.settings-nav { overflow-y: auto; }
+.settings-main { overflow-y: auto; }
+@media (min-width: 901px) {
+  .rail { overflow-y: auto; scrollbar-width: none; }
+  .rail::-webkit-scrollbar { display: none; }
+}
+@media (max-width: 900px) {
+  .settings-nav { max-height: 46vh; }
+}

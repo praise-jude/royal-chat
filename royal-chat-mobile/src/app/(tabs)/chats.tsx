@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import { FlatList, TextInput, View } from "react-native";
+import { FlatList, Pressable, TextInput, View } from "react-native";
 import { Archive, BellOff, Pin, Search, Sparkles, SquarePen, Star } from "lucide-react-native";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import { Avatar, Grad, Header, IconButton, Row, Screen, T, inputStyle } from "@/components/ui";
@@ -17,6 +17,7 @@ export default function Chats() {
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [showArchived, setShowArchived] = useState(false);
+  const [filter, setFilter] = useState<"all" | "unread" | "people" | "groups">("all");
 
   // Refresh when the tab is focused, then every 4 seconds while it stays focused (no push yet).
   useFocusEffect(
@@ -46,8 +47,8 @@ export default function Chats() {
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (q) return convs.filter((c) => c.other.displayName.toLowerCase().includes(q) || c.other.username.includes(q));
-    return convs.filter((c) => c.archived === showArchived);
-  }, [convs, query, showArchived]);
+    return convs.filter((c) => c.archived === showArchived).filter((c) => (filter === "unread" ? c.unread > 0 : filter === "people" ? c.kind === "direct" : filter === "groups" ? c.kind === "group" : true));
+  }, [convs, query, showArchived, filter]);
   const archivedCount = convs.filter((c) => c.archived).length;
 
   return (
@@ -85,6 +86,21 @@ export default function Chats() {
           {error}
         </T>
       ) : null}
+      <View style={{ flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingBottom: 6 }}>
+        {([
+          ["all", "All"],
+          ["unread", "Unread"],
+          ["people", "People"],
+          ["groups", "Groups"],
+        ] as const).map(([k, label]) => (
+          <Pressable key={k} accessibilityRole="tab" accessibilityState={{ selected: filter === k }} onPress={() => setFilter(k)} style={{ paddingHorizontal: 14, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: filter === k ? "#6f86ff" : colors.divider, backgroundColor: filter === k ? "rgba(111,134,255,0.3)" : undefined }}>
+            <T size={13}>
+              {label}
+              {k === "unread" && convs.some((c) => c.unread > 0 && !c.archived) ? ` ${convs.filter((c) => c.unread > 0 && !c.archived).length}` : ""}
+            </T>
+          </Pressable>
+        ))}
+      </View>
       {!query.trim() && (archivedCount > 0 || showArchived) ? (
         <Row onPress={() => setShowArchived((v) => !v)}>
           <Archive size={22} color={colors.text} />

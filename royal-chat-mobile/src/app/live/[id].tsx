@@ -1,0 +1,415 @@
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { FlatList, PermissionsAndroid, Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
+import InCallManager from "react-native-incall-manager";
+import { ChevronDown, ChevronUp, Coins, Gift, Mic, MicOff, Send, Video, VideoOff, X } from "lucide-react-native";
+import { MediaStream, RTCIceCandidate, RTCPeerConnection, RTCSessionDescription, RTCView, mediaDevices } from "react-native-webrtc";
+import GiftSheet from "@/components/GiftSheet";
+import { T, inputStyle } from "@/components/ui";
+import { api, type Wallet } from "@/lib/api";
+import { useSession } from "@/lib/session";
+import { fixed, useTheme } from "@/lib/theme";
+
+type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number };
+type Ice = { urls: string | string[]; username?: string; credential?: string }[];
+type Sig = { n: number; from: string; data: { type: "offer" | "answer"; sdp: string } | { type: "ice"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } };
+type State = { ended: boolean; title?: string; host?: { id: string; name: string }; viewers?: number; coins?: number; chat?: Chat[]; iceServers?: Ice };
+type LiveItem = { id: string; host: { id: string; name: string }; viewers: number };
+
+/** A live room: the host streams their camera; viewers watch, chat, follow, send gifts and can hop to the next live. */
+export default function LiveRoom() {
+  const { id, host: hostParam } = useLocalSearchParams<{ id: string; host?: string }>();
+  const host = hostParam === "1";
+  const router = useRouter();
+  const { colors } = useTheme();
+  const { token } = useSession();
+  const pcs = useRef(new Map<string, RTCPeerConnection>());
+  const pendingIce = useRef(new Map<string, Sig["data"][]>());
+  const stream = useRef<MediaStream | null>(null);
+  const ice = useRef<Ice>([{ urls: "stun:stun.l.google.com:19302" }]);
+  const lastChat = useRef(0);
+  const lastSig = useRef(0);
+  const polling = useRef(false);
+  const ending = useRef(false);
+  const [info, setInfo] = useState<State | null>(null);
+  const [chat, setChat] = useState<Chat[]>([]);
+  const [text, setText] = useState("");
+  const [err, setErr] = useState("");
+  const [streamUrl, setStreamUrl] = useState<string | null>(null);
+  const [connected, setConnected] = useState(host);
+  const [muted, setMuted] = useState(false);
+  const [camOff, setCamOff] = useState(false);
+  const [following, setFollowing] = useState<boolean | null>(null);
+  const [coins, setCoins] = useState<number | null>(null);
+  const [gifts, setGifts] = useState(false);
+  const [toast, setToast] = useState("");
+  const [others, setOthers] = useState<LiveItem[]>([]);
+  const [floats, setFloats] = useState<{ k: number; emoji: string; who: string }[]>([]);
+
+  const sendSig = useCallback((to: string | null, data: unknown) => api(`/lives/${id}/signal`, { token, body: { to, data } }).catch(() => {}), [id, token]);
+
+  const hostHandle = useCallback(
+    async (s: Sig) => {
+      const v = s.from;
+      if (s.data.type === "offer") {
+        pcs.current.get(v)?.close();
+        const pc = new RTCPeerConnection({ iceServers: ice.current });
+        pcs.current.set(v, pc);
+        stream.current?.getTracks().forEach((t) => pc.addTrack(t, stream.current!));
+        pc.addEventListener("icecandidate", (e) => e.candidate && sendSig(v, { type: "ice", candidate: e.candidate.toJSON() }));
+        await pc.setRemoteDescription(new RTCSessionDescription({ type: "offer", sdp: s.data.sdp }));
+        for (const c of pendingIce.current.get(v)?.splice(0) ?? []) if (c.type === "ice") await pc.addIceCandidate(new RTCIceCandidate(c.candidate)).catch(() => {});
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await sendSig(v, { type: "answer", sdp: answer.sdp });
+      } else if (s.data.type === "ice") {
+        const pc = pcs.current.get(v);
+        if (pc?.remoteDescription) await pc.addIceCandidate(new RTCIceCandidate(s.data.candidate)).catch(() => {});
+        else pendingIce.current.set(v, [...(pendingIce.current.get(v) ?? []), s.data]);
+      }
+    },
+    [sendSig],
+  );
+
+  const connectViewer = useCallback(async () => {
+    pcs.current.get("host")?.close();
+    setConnected(false);
+    const pc = new RTCPeerConnection({ iceServers: ice.current });
+    pcs.current.set("host", pc);
+    pc.addTransceiver("video", { direction: "recvonly" });
+    pc.addTransceiver("audio", { direction: "recvonly" });
+    pc.addEventListener("track", (e) => {
+      if (e.streams[0]) {
+        setStreamUrl(e.streams[0].toURL());
+        setConnected(true);
+      }
+    });
+    pc.addEventListener("icecandidate", (e) => e.candidate && sendSig(null, { type: "ice", candidate: e.candidate.toJSON() }));
+    const offer = await pc.createOffer({});
+    await pc.setLocalDescription(offer);
+    await sendSig(null, { type: "offer", sdp: offer.sdp });
+  }, [sendSig]);
+
+  const viewerHandle = useCallback(async (s: Sig) => {
+    const pc = pcs.current.get("host");
+    if (!pc) return;
+    if (s.data.type === "answer") {
+      if (pc.signalingState === "have-local-offer") await pc.setRemoteDescription(new RTCSessionDescription({ type: "answer", sdp: s.data.sdp }));
+      for (const c of pendingIce.current.get("host")?.splice(0) ?? []) if (c.type === "ice") await pc.addIceCandidate(new RTCIceCandidate(c.candidate)).catch(() => {});
+    } else if (s.data.type === "ice") {
+      if (pc.remoteDescription) await pc.addIceCandidate(new RTCIceCandidate(s.data.candidate)).catch(() => {});
+      else pendingIce.current.set("host", [...(pendingIce.current.get("host") ?? []), s.data]);
+    }
+  }, []);
+
+  const exit = useCallback(() => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/(tabs)/live");
+  }, [router]);
+
+  // start camera (host) or join (viewer)
+  useEffect(() => {
+    let dead = false;
+    const peers = pcs.current;
+    (async () => {
+      try {
+        if (host) {
+          if (Platform.OS === "android") {
+            const need = [PermissionsAndroid.PERMISSIONS.RECORD_AUDIO, PermissionsAndroid.PERMISSIONS.CAMERA];
+            const r = await PermissionsAndroid.requestMultiple(need);
+            if (need.some((p) => r[p] !== "granted")) throw new Error("Allow camera and microphone access to go live.");
+          }
+          const s = (await mediaDevices.getUserMedia({ audio: true, video: { facingMode: "user" } })) as MediaStream;
+          if (dead) return s.getTracks().forEach((t) => t.stop());
+          stream.current = s;
+          setStreamUrl(s.toURL());
+        } else {
+          await api(`/lives/${id}`, { token, body: { action: "join" } });
+        }
+        try {
+          InCallManager.start({ media: "video" });
+          InCallManager.setForceSpeakerphoneOn(true);
+          InCallManager.setKeepScreenOn(true);
+        } catch {}
+        const first = await api<State>(`/lives/${id}`, { token });
+        if (first.iceServers) ice.current = first.iceServers;
+        if (!host && !dead) await connectViewer();
+      } catch (e) {
+        if (!dead) setErr((e as Error).message);
+      }
+    })();
+    return () => {
+      dead = true;
+      stream.current?.getTracks().forEach((t) => t.stop());
+      peers.forEach((p) => p.close());
+      peers.clear();
+      try {
+        InCallManager.stop();
+      } catch {}
+      if (!host && !ending.current) void api(`/lives/${id}`, { token, body: { action: "leave" } }).catch(() => {});
+    };
+  }, [id, host, token, connectViewer]);
+
+  // poll room state and hand-shake messages (one check at a time)
+  useEffect(() => {
+    const t = setInterval(async () => {
+      if (polling.current) return;
+      polling.current = true;
+      try {
+        const st = await api<State>(`/lives/${id}?after=${lastChat.current}`, { token });
+        if (st.ended) {
+          exit();
+          return;
+        }
+        setInfo((old) => ({ ...(old ?? {}), ...st, chat: undefined }));
+        if (st.chat?.length) {
+          lastChat.current = st.chat[st.chat.length - 1].n;
+          setChat((c) => {
+            const seen = new Set(c.map((x) => x.n));
+            return [...c, ...st.chat!.filter((x) => !seen.has(x.n))].slice(-120);
+          });
+          const gs = st.chat.filter((c) => c.kind === "gift");
+          if (gs.length) setFloats((f) => [...f, ...gs.map((g) => ({ k: g.n, emoji: g.emoji ?? "🎁", who: g.name }))]);
+        }
+        const { signals } = await api<{ signals: Sig[] }>(`/lives/${id}/signal?after=${lastSig.current}`, { token });
+        for (const s of signals) {
+          if (s.n <= lastSig.current) continue;
+          lastSig.current = s.n;
+          if (host) await hostHandle(s);
+          else await viewerHandle(s);
+        }
+      } catch {
+        /* transient */
+      } finally {
+        polling.current = false;
+      }
+    }, 1000);
+    return () => clearInterval(t);
+  }, [id, host, token, hostHandle, viewerHandle, exit]);
+
+  // other lives (to hop to) + follow state + coins
+  useEffect(() => {
+    const load = () =>
+      api<{ lives: LiveItem[] }>("/lives", { token })
+        .then((r) => setOthers(r.lives.filter((l) => l.id !== id)))
+        .catch(() => {});
+    const first = setTimeout(load, 0);
+    const iv = setInterval(load, 5000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(iv);
+    };
+  }, [id, token]);
+  const hostUserId = info?.host?.id;
+  useEffect(() => {
+    if (host || !hostUserId) return;
+    api<{ iFollow: boolean }>(`/users/${hostUserId}/profile`, { token })
+      .then((r) => setFollowing(r.iFollow))
+      .catch(() => {});
+    api<Wallet>("/wallet", { token })
+      .then((w) => setCoins(w.coins))
+      .catch(() => {});
+  }, [host, hostUserId, token]);
+  useEffect(() => {
+    if (!floats.length) return;
+    const t = setTimeout(() => setFloats((f) => f.slice(1)), 2800);
+    return () => clearTimeout(t);
+  }, [floats]);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(""), 2500);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  async function toggleFollow() {
+    if (!hostUserId) return;
+    try {
+      await api(`/follow/${hostUserId}`, following ? { token, method: "DELETE" } : { token, method: "PUT", body: { liveId: id } });
+      setFollowing(!following);
+      setToast(following ? "Unfollowed" : `You're following ${info?.host?.name.split(" ")[0] ?? "them"} 🎉`);
+    } catch (e) {
+      setToast((e as Error).message);
+    }
+  }
+  async function quickGift(giftId: string) {
+    if (!hostUserId) return;
+    try {
+      const r = await api<{ coins: number }>("/gifts", { token, body: { toUserId: hostUserId, gift: giftId, qty: 1, liveId: id } });
+      setCoins(r.coins);
+    } catch (e) {
+      setToast((e as Error).message);
+    }
+  }
+  async function say() {
+    const t = text.trim();
+    if (!t) return;
+    setText("");
+    await api(`/lives/${id}`, { token, body: { action: "chat", text: t } }).catch((e) => setErr((e as Error).message));
+  }
+  async function end() {
+    ending.current = true;
+    await api(`/lives/${id}`, { token, body: { action: "end" } }).catch(() => {});
+    exit();
+  }
+  function hop(dir: 1 | -1) {
+    if (host || !others.length) return;
+    const next = dir === 1 ? others[0] : others[others.length - 1];
+    router.replace({ pathname: "/live/[id]", params: { id: next.id, host: "0" } });
+  }
+
+  const hostName = info?.host?.name ?? "";
+  return (
+    <View style={{ flex: 1, backgroundColor: "#02021a" }}>
+      {streamUrl ? <RTCView streamURL={streamUrl} mirror={host} style={StyleSheet.absoluteFill} objectFit="cover" /> : null}
+      {!connected && !err ? (
+        <View style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center" }]}>
+          <T style={{ color: "#fff" }}>Connecting to the live…</T>
+        </View>
+      ) : null}
+      {err ? (
+        <View style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center", padding: 24 }]}>
+          <T style={{ color: "#ffb3bd", textAlign: "center" }}>{err}</T>
+        </View>
+      ) : null}
+
+      <View style={{ position: "absolute", top: 44, left: 12, right: 12, flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <View style={{ paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: "#e5162f" }}>
+          <T heavy size={12} style={{ color: "#fff" }}>
+            LIVE
+          </T>
+        </View>
+        <View style={{ paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: "rgba(0,0,0,0.5)" }}>
+          <T size={12} style={{ color: "#fff" }}>
+            👁 {info?.viewers ?? 0}
+            {host && (info?.coins ?? 0) > 0 ? `  ·  💎 ${info?.coins}` : ""}
+          </T>
+        </View>
+        {!host && hostName ? (
+          <T semi size={13} numberOfLines={1} style={{ color: "#fff", flexShrink: 1 }}>
+            {hostName}
+          </T>
+        ) : null}
+        <View style={{ marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: 8 }}>
+          {!host && info?.host ? (
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: !!following }} onPress={toggleFollow} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: following ? "rgba(255,255,255,0.25)" : "#6f6cff" }}>
+              <T heavy size={13} style={{ color: "#fff" }}>
+                {following ? "Following ✓" : "+ Follow"}
+              </T>
+            </Pressable>
+          ) : null}
+          <Pressable accessibilityRole="button" accessibilityLabel={host ? "End live" : "Leave live"} onPress={host ? end : exit} hitSlop={10} style={{ padding: 6, borderRadius: 20, backgroundColor: "rgba(0,0,0,0.5)" }}>
+            <X size={22} color="#fff" />
+          </Pressable>
+        </View>
+      </View>
+
+      {toast ? (
+        <View style={{ position: "absolute", top: 100, alignSelf: "center", paddingHorizontal: 16, paddingVertical: 6, borderRadius: 999, backgroundColor: "rgba(0,0,0,0.7)" }}>
+          <T style={{ color: "#fff" }}>{toast}</T>
+        </View>
+      ) : null}
+      {floats.slice(0, 3).map((f, i) => (
+        <View key={f.k} pointerEvents="none" style={{ position: "absolute", bottom: 320 + i * 30, alignSelf: "center", alignItems: "center" }}>
+          <T size={64}>{f.emoji}</T>
+          <T size={13} style={{ color: "#fff" }}>
+            {f.who}
+          </T>
+        </View>
+      ))}
+
+      {!host && others.length > 0 ? (
+        <View style={{ position: "absolute", right: 10, top: "38%", gap: 8, alignItems: "center" }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Previous live" onPress={() => hop(-1)} style={{ padding: 8, borderRadius: 22, backgroundColor: "rgba(0,0,0,0.55)" }}>
+            <ChevronUp size={24} color="#fff" />
+          </Pressable>
+          <T size={10} style={{ color: "#fff" }}>
+            {others.length} more
+          </T>
+          <Pressable accessibilityRole="button" accessibilityLabel="Next live" onPress={() => hop(1)} style={{ padding: 8, borderRadius: 22, backgroundColor: "rgba(0,0,0,0.55)" }}>
+            <ChevronDown size={24} color="#fff" />
+          </Pressable>
+        </View>
+      ) : null}
+
+      <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, paddingBottom: 16, paddingHorizontal: 12, gap: 8 }}>
+        <FlatList
+          data={chat.slice(-5)}
+          keyExtractor={(c) => String(c.n)}
+          style={{ maxHeight: 150 }}
+          scrollEnabled={false}
+          renderItem={({ item: c }) => (
+            <T size={14} style={{ color: c.kind === "gift" || c.kind === "follow" ? "#ffd36b" : "#fff", textShadowColor: "rgba(0,0,0,0.8)", textShadowRadius: 4, marginTop: 2 }}>
+              {c.kind === "gift" ? `${c.emoji} ${c.name} sent ${c.qty && c.qty > 1 ? `${c.qty} × ` : "a "}${c.text}` : c.kind === "follow" ? `➕ ${c.name} followed the host` : c.kind === "join" ? `${c.name} joined` : `${c.name}: ${c.text}`}
+            </T>
+          )}
+        />
+        {!host ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-end", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: "rgba(0,0,0,0.55)" }}>
+            <Coins size={14} color="#ffd36b" />
+            <T size={13} style={{ color: "#ffd36b", marginRight: 4 }}>
+              {coins ?? "…"}
+            </T>
+            {[
+              ["heart", "💖", 5],
+              ["rose", "🌹", 10],
+              ["diamond", "💎", 100],
+              ["crown", "👑", 200],
+            ].map(([gid, emoji, cost]) => (
+              <Pressable key={gid as string} accessibilityRole="button" accessibilityLabel={`Send ${gid} for ${cost} coins`} disabled={(coins ?? 0) < (cost as number)} onPress={() => quickGift(gid as string)} style={{ alignItems: "center", paddingHorizontal: 6, opacity: (coins ?? 0) < (cost as number) ? 0.35 : 1 }}>
+                <T size={24}>{emoji as string}</T>
+                <T size={10} style={{ color: "#ffd36b" }}>
+                  {cost as number}
+                </T>
+              </Pressable>
+            ))}
+            <Pressable accessibilityRole="button" accessibilityLabel="More gifts" onPress={() => setGifts(true)} style={{ alignItems: "center", paddingHorizontal: 6 }}>
+              <Gift size={22} color="#fff" />
+              <T size={10} style={{ color: "#fff" }}>
+                More
+              </T>
+            </Pressable>
+          </View>
+        ) : null}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          {host ? (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={muted ? "Unmute" : "Mute"}
+                onPress={() => {
+                  stream.current?.getAudioTracks().forEach((t) => (t.enabled = muted));
+                  setMuted(!muted);
+                }}
+                style={{ padding: 10, borderRadius: 24, backgroundColor: "rgba(0,0,0,0.55)" }}
+              >
+                {muted ? <MicOff size={20} color="#fff" /> : <Mic size={20} color="#fff" />}
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={camOff ? "Camera on" : "Camera off"}
+                onPress={() => {
+                  stream.current?.getVideoTracks().forEach((t) => (t.enabled = camOff));
+                  setCamOff(!camOff);
+                }}
+                style={{ padding: 10, borderRadius: 24, backgroundColor: "rgba(0,0,0,0.55)" }}
+              >
+                {camOff ? <VideoOff size={20} color="#fff" /> : <Video size={20} color="#fff" />}
+              </Pressable>
+            </>
+          ) : (
+            <Pressable accessibilityRole="button" onPress={() => connectViewer()} style={{ paddingHorizontal: 12, paddingVertical: 10, borderRadius: 24, backgroundColor: "rgba(0,0,0,0.55)" }}>
+              <T size={12} style={{ color: "#fff" }}>
+                Reconnect
+              </T>
+            </Pressable>
+          )}
+          <TextInput accessibilityLabel="Say something" value={text} onChangeText={setText} onSubmitEditing={say} placeholder="Say something…" placeholderTextColor="rgba(255,255,255,0.6)" selectionColor={fixed.accent} maxLength={300} returnKeyType="send" style={[inputStyle(colors), { flex: 1, backgroundColor: "rgba(0,0,0,0.55)", color: "#fff", borderRadius: 24 }]} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Send" onPress={say} style={{ padding: 11, borderRadius: 24, backgroundColor: "#6f6cff" }}>
+            <Send size={18} color="#fff" />
+          </Pressable>
+        </View>
+      </View>
+      {!host && hostUserId ? <GiftSheet visible={gifts} onClose={() => setGifts(false)} toUserId={hostUserId} toName={hostName} liveId={id} onSent={() => api<Wallet>("/wallet", { token }).then((w) => setCoins(w.coins)).catch(() => {})} /> : null}
+    </View>
+  );
+}

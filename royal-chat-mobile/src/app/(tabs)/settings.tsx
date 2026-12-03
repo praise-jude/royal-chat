@@ -1,7 +1,7 @@
 import { useRouter } from "expo-router";
 import type { ComponentType } from "react";
 import { ScrollView, Switch, View } from "react-native";
-import { Bell, Briefcase, ChevronRight, Lock, Moon, Palette, Sparkles, Wallet } from "lucide-react-native";
+import { Bell, BookUser, Briefcase, CalendarClock, ChevronRight, Crown, Globe, Lock, Moon, Palette, Phone, Reply, Share2, Sparkles, UserPlus, Users, UserCog, Wallet } from "lucide-react-native";
 import { Avatar, Row, Screen, Header, T } from "@/components/ui";
 import { avatarUrl, initials } from "@/lib/api";
 import { useSession } from "@/lib/session";
@@ -15,11 +15,21 @@ export default function SettingsTab() {
   const { me, token, signOut } = useSession();
 
   const items: { label: string; Icon: IconType; onPress?: () => void; soon?: boolean }[] = [
-    { label: "Profile & encryption key", Icon: Lock, onPress: () => router.push("/profile") },
-    { label: "Chats & theme", Icon: Palette, soon: true },
-    { label: "Notifications", Icon: Bell, soon: true },
+    { label: "Edit info & encryption key", Icon: UserCog, onPress: () => router.push("/profile") },
+    { label: "Friends & followers", Icon: UserPlus, onPress: () => router.push("/friends") },
+    { label: "Contacts", Icon: BookUser, onPress: () => router.push("/contacts") },
+    { label: "Notifications", Icon: Bell, onPress: () => router.push("/notifications") },
+    { label: "Language", Icon: Globe, onPress: () => router.push("/language") },
+    { label: "Accounts", Icon: Lock, onPress: () => router.push("/accounts") },
+    { label: "Royal Premium", Icon: Crown, onPress: () => router.push("/premium") },
+    { label: "Auto-reply (AI chat automation)", Icon: Reply, onPress: () => router.push("/auto-reply") },
+    { label: "Invite friends", Icon: Share2, onPress: () => router.push("/invite") },
+    { label: "Scheduled messages", Icon: CalendarClock, onPress: () => router.push("/scheduled") },
+    { label: "Calls", Icon: Phone, onPress: () => router.push("/(tabs)/calls") },
+    { label: "Communities", Icon: Users, onPress: () => router.push("/(tabs)/communities") },
     { label: "Royal AI", Icon: Sparkles, onPress: () => router.push("/ai") },
-    { label: "Royal Business", Icon: Briefcase, soon: true },
+    { label: "Chat background & theme", Icon: Palette, onPress: () => router.push("/profile") },
+    { label: "Royal Business (manage on the website)", Icon: Briefcase, soon: true },
     { label: "Royal Pay", Icon: Wallet, soon: true },
   ];
 

@@ -5,7 +5,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder } from "expo-audio";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
-import { Archive, ArrowLeft, Ban, BellOff, Camera, Check, CheckCheck, CornerUpLeft, Ellipsis, FileText, Forward, Image as ImageIcon, Info, Lock, Mic, Paperclip, Pencil, Phone, Pin, Search, Send, Star, Timer, Trash2, Video, X } from "lucide-react-native";
+import { Archive, ArrowLeft, Ban, BellOff, Camera, Clock, Check, CheckCheck, CornerUpLeft, Ellipsis, FileText, Forward, Image as ImageIcon, Info, Lock, Mic, Paperclip, Pencil, Phone, Pin, Search, Send, Star, Timer, Trash2, Video, X } from "lucide-react-native";
 import { AttachmentView } from "@/components/attachments";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import { useCall } from "@/components/CallProvider";
@@ -92,7 +92,7 @@ function Bubble({ m, other, group, token, plain, replyPlain, onLongPress }: { m:
 }
 
 export default function Conversation_() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, draft: draftParam } = useLocalSearchParams<{ id: string; draft?: string }>();
   const router = useRouter();
   const { colors } = useTheme();
   const { token } = useSession();
@@ -108,13 +108,14 @@ export default function Conversation_() {
   const recStart = useRef(0);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [peer, setPeer] = useState<Peer | null>(null);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(draftParam ?? "");
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [sheet, setSheet] = useState<ChatMessage | null>(null);
   const [error, setError] = useState("");
   const keys = useKeys();
   const wallpaper = useWallpaper();
   const [blockedIds, setBlockedIds] = useState<string[]>([]);
+  const [followingIds, setFollowingIds] = useState<string[]>([]);
   const { me } = useSession();
   const [plain, setPlain] = useState<Record<number, Plain>>({});
   const [disappear, setDisappear] = useState<number | null>(null);
@@ -123,6 +124,8 @@ export default function Conversation_() {
   const [searchQ, setSearchQ] = useState("");
   const [serverHits, setServerHits] = useState<{ id: number; mine: boolean; sender: string; body: string; at: string }[]>([]);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
+  const [schedOpen, setSchedOpen] = useState(false);
+  const [schedNote, setSchedNote] = useState("");
   const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
   const [allConvs, setAllConvs] = useState<Conversation[]>([]);
   const [fwdSel, setFwdSel] = useState<string[]>([]);
@@ -179,6 +182,23 @@ export default function Conversation_() {
       .catch(() => {});
   }, [token]);
 
+  useEffect(() => {
+    api<{ following: { id: string }[] }>("/follow", { token })
+      .then((r) => setFollowingIds(r.following.map((f) => f.id)))
+      .catch(() => {});
+  }, [token]);
+
+  async function toggleFollowChat() {
+    if (!conv || group) return;
+    const now = followingIds.includes(conv.other.id);
+    try {
+      await api(`/follow/${conv.other.id}`, { token, method: now ? "DELETE" : "PUT" });
+      setFollowingIds((ids) => (now ? ids.filter((i) => i !== conv.other.id) : [...ids, conv.other.id]));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
   function toggleBlock() {
     setMenu(false);
     if (!conv || group) return;
@@ -193,6 +213,38 @@ export default function Conversation_() {
     };
     if (now) void run();
     else Alert.alert(`Block ${conv.other.displayName}?`, "They won't be able to message or call you.", [{ text: "Cancel", style: "cancel" }, { text: "Block", style: "destructive", onPress: run }]);
+  }
+
+  function schedulePresets() {
+    const now = new Date();
+    const at = (d: number, h: number) => {
+      const x = new Date(now);
+      x.setDate(x.getDate() + d);
+      x.setHours(h, 0, 0, 0);
+      return x;
+    };
+    const tonight = at(0, 20).getTime() > now.getTime() + 60_000 ? at(0, 20) : at(1, 20);
+    return [
+      ["In 1 hour", new Date(now.getTime() + 3_600_000)],
+      ["Tonight 8pm", tonight],
+      ["Tomorrow 9am", at(1, 9)],
+      ["Tomorrow 6pm", at(1, 18)],
+      ["In 3 days", at(3, 9)],
+    ] as const;
+  }
+
+  async function scheduleAt(when: Date) {
+    const text = draft.trim();
+    if (!text) return;
+    try {
+      await api("/scheduled", { token, body: { conversationId: id, body: await wire(text), sendAt: when.toISOString(), replyTo: replyTo?.id } });
+      setDraft("");
+      setReplyTo(null);
+      setSchedNote("Scheduled ✓ Manage it in Settings → Scheduled messages.");
+      setTimeout(() => setSchedOpen(false), 1500);
+    } catch (e) {
+      setSchedNote((e as Error).message);
+    }
   }
 
   const wire = (t: string) => (conv?.encrypted ? sealText(id, { t }) : Promise.resolve(t));
@@ -479,6 +531,13 @@ export default function Conversation_() {
         }
         right={
           <>
+            {!group && conv ? (
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: followingIds.includes(conv.other.id) }} onPress={toggleFollowChat} style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, backgroundColor: followingIds.includes(conv.other.id) ? "rgba(255,255,255,0.15)" : "#6f6cff" }}>
+                <T heavy size={12} style={{ color: "#fff" }}>
+                  {followingIds.includes(conv.other.id) ? "Following ✓" : "+ Follow"}
+                </T>
+              </Pressable>
+            ) : null}
             <IconButton label="Search in chat" onPress={() => setSearching((v) => !v)}>
               <Search size={22} color={colors.accentText} strokeWidth={1.8} />
             </IconButton>
@@ -620,6 +679,11 @@ export default function Conversation_() {
               maxLength={4000}
               style={[inputStyle(colors), { flex: 1, borderRadius: 22 }]}
             />
+            {draft.trim() && !editing ? (
+              <IconButton label="Schedule this message" onPress={() => { setSchedNote(""); setSchedOpen(true); }}>
+                <Clock size={22} color={colors.accentText} strokeWidth={1.8} />
+              </IconButton>
+            ) : null}
             {draft.trim() ? (
               <Pressable accessibilityRole="button" accessibilityLabel="Send" onPress={submit}>
                 <Grad style={{ width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center" }}>
@@ -697,6 +761,25 @@ export default function Conversation_() {
                 </T>
               </Pressable>
             ) : null}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal visible={schedOpen} transparent animationType="fade" onRequestClose={() => setSchedOpen(false)}>
+        <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }} onPress={() => setSchedOpen(false)}>
+          <Pressable style={{ padding: 16, gap: 4, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
+            <T heavy size={17}>
+              Send later
+            </T>
+            {schedulePresets().map(([label, when]) => (
+              <Pressable key={label} accessibilityRole="button" onPress={() => scheduleAt(when)} style={{ flexDirection: "row", justifyContent: "space-between", padding: 14 }}>
+                <T semi>{label}</T>
+                <T muted size={13}>
+                  {when.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}
+                </T>
+              </Pressable>
+            ))}
+            {schedNote ? <T size={13}>{schedNote}</T> : null}
           </Pressable>
         </Pressable>
       </Modal>
