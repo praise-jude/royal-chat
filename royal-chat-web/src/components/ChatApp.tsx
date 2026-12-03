@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Archive, ArrowLeft, Ban, Bell, BellOff, Check, CheckCheck, CornerUpLeft, FileText, Forward, Info, Lock, Mic, MoreHorizontal, Paperclip, Pencil, Phone, Pin, Search, Send, SquarePen, Star, Timer, Trash2, Users, Video, X } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import ForwardDialog from "@/components/ForwardDialog";
+import PendingFiles from "@/components/PendingFiles";
 import ProfilePanel from "@/components/ProfilePanel";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import StarredPanel from "@/components/StarredPanel";
@@ -126,6 +127,8 @@ export default function ChatApp() {
   const [push, setPush] = useState<"on" | "off" | "denied" | "unsupported">("unsupported");
   const recorder = useRef<{ rec: MediaRecorder; start: number; cancel: boolean } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [pending, setPending] = useState<File[]>([]);
+  const [dragging, setDragging] = useState(false);
   const thread = useRef<HTMLDivElement>(null);
   const lastTyping = useRef(0);
 
@@ -255,6 +258,7 @@ export default function ChatApp() {
 
   function open(id: string) {
     setActiveId(id);
+    setPending([]);
     setPlain({});
     setMessages([]);
     setPeer(null);
@@ -286,6 +290,13 @@ export default function ChatApp() {
   async function send(e: React.FormEvent) {
     e.preventDefault();
     const body = draft.trim();
+    if (pending.length && activeId && !editing) {
+      const files = pending;
+      setPending([]);
+      setDraft("");
+      for (let i = 0; i < files.length; i++) await sendFile(files[i], files[i].name, undefined, i === 0 ? body : "");
+      return;
+    }
     if (!body || !activeId) return;
     if (editing) {
       const target = editing;
@@ -446,7 +457,16 @@ export default function ChatApp() {
     setTimeout(() => el.classList.remove("flash"), 1600);
   }
 
-  async function sendFile(file: Blob, name: string, durationMs?: number) {
+  function addFiles(list: FileList | File[] | null | undefined) {
+    const files = Array.from(list ?? []).filter((f) => f.size > 0);
+    if (!files.length) return;
+    const big = files.find((f) => f.size > 25 * 1024 * 1024);
+    if (big) return setError(`${big.name} is over 25 MB. Files can be up to 25 MB.`);
+    setError("");
+    setPending((p) => [...p, ...files].slice(0, 10));
+  }
+
+  async function sendFile(file: Blob, name: string, durationMs?: number, caption = "") {
     if (!activeId) return;
     setBusy(true);
     setError("");
@@ -454,11 +474,11 @@ export default function ChatApp() {
       if (convs.find((c) => c.id === activeId)?.encrypted) {
         const sealed = await sealFile(activeId, file);
         const attachment = await uploadFile(activeId, sealed.blob, "secure-file.bin", durationMs);
-        const text = await sealText(activeId, { t: "", a: { n: name, m: file.type || "application/octet-stream", s: file.size, d: durationMs ?? null, x: sealed.nonce } });
+        const text = await sealText(activeId, { t: caption, a: { n: name, m: file.type || "application/octet-stream", s: file.size, d: durationMs ?? null, x: sealed.nonce } });
         await api(`/conversations/${activeId}/messages`, { body: { body: text, attachmentId: attachment.id, replyTo: replyTo?.id } });
       } else {
         const attachment = await uploadFile(activeId, file, name, durationMs);
-        await api(`/conversations/${activeId}/messages`, { body: { attachmentId: attachment.id, replyTo: replyTo?.id } });
+        await api(`/conversations/${activeId}/messages`, { body: { attachmentId: attachment.id, body: caption, replyTo: replyTo?.id } });
       }
       setReplyTo(null);
       await pull();
@@ -684,7 +704,26 @@ export default function ChatApp() {
         </div>
       </section>
 
-      <section className="convo" aria-label={active ? `Conversation with ${active.other.displayName}` : "Conversation"}>
+      <section
+        className={`convo ${dragging ? "dragging" : ""}`}
+        aria-label={active ? `Conversation with ${active.other.displayName}` : "Conversation"}
+        onDragOver={(e) => {
+          if (active && e.dataTransfer.types.includes("Files")) {
+            e.preventDefault();
+            setDragging(true);
+          }
+        }}
+        onDragLeave={(e) => {
+          if (e.currentTarget === e.target) setDragging(false);
+        }}
+        onDrop={(e) => {
+          setDragging(false);
+          if (active && e.dataTransfer.files.length) {
+            e.preventDefault();
+            addFiles(e.dataTransfer.files);
+          }
+        }}
+      >
         {active ? (
           <>
             <header className="convo-head">
@@ -933,15 +972,16 @@ export default function ChatApp() {
                 </button>
               </div>
             )}
+            <PendingFiles files={pending} onRemove={(i) => setPending((p) => p.filter((_, j) => j !== i))} />
             <form className="composer" onSubmit={send}>
               <input
                 ref={fileInput}
                 type="file"
                 hidden
+                multiple
                 onChange={(e) => {
-                  const f = e.target.files?.[0];
+                  addFiles(e.target.files);
                   e.target.value = "";
-                  if (f) void sendFile(f, f.name);
                 }}
               />
               {recording ? (
@@ -963,13 +1003,19 @@ export default function ChatApp() {
                   </button>
                   <input
                     className="input"
-                    placeholder={busy ? "Uploading…" : `Message ${active.other.displayName.split(" ")[0]}`}
+                    placeholder={busy ? "Uploading…" : pending.length ? "Add a caption…" : `Message ${active.other.displayName.split(" ")[0]}`}
                     aria-label="Message"
                     value={draft}
                     maxLength={4000}
                     onChange={(e) => onType(e.target.value)}
+                    onPaste={(e) => {
+                      if (e.clipboardData.files.length) {
+                        e.preventDefault();
+                        addFiles(e.clipboardData.files);
+                      }
+                    }}
                   />
-                  {draft.trim() ? (
+                  {draft.trim() || pending.length ? (
                     <button type="submit" className="btn btn-primary">
                       Send
                     </button>
