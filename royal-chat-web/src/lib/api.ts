@@ -12,6 +12,7 @@ export type Conversation = {
   muted: boolean;
   archived: boolean;
   disappearSecs: number | null;
+  encrypted: boolean;
 };
 export type Attachment = { id: string; name: string; mime: string; size: number; durationMs: number | null };
 export type Reaction = { emoji: string; count: number; mine: boolean };
@@ -24,11 +25,13 @@ export type ChatMessage = {
   deleted: boolean;
   at: string;
   read: boolean;
+  enc: boolean;
+  kv: number | null;
   edited: boolean;
   forwarded: boolean;
   starred: boolean;
   expiresAt: string | null;
-  replyTo: { id: number; mine: boolean; body: string; deleted: boolean } | null;
+  replyTo: { id: number; mine: boolean; body: string; enc: boolean; deleted: boolean } | null;
   reactions: Reaction[];
 };
 export type Peer = { online: boolean; lastSeen: string | null; typing: boolean; typingNames: string[] };

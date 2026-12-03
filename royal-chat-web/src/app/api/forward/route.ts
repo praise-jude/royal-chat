@@ -15,13 +15,15 @@ export async function POST(req: Request) {
   const messageId = Number(b?.messageId);
   const targets = Array.isArray(b?.conversationIds) ? [...new Set((b!.conversationIds as unknown[]).map(String))].slice(0, 5) : [];
   if (!Number.isSafeInteger(messageId) || targets.length === 0) return fail("Pick a message and at least one chat.");
-  const src = (await pool.query("SELECT conversation_id, body, attachment_id FROM messages WHERE id = $1 AND deleted_at IS NULL", [messageId])).rows[0];
+  const src = (await pool.query("SELECT conversation_id, body, attachment_id, enc FROM messages WHERE id = $1 AND deleted_at IS NULL", [messageId])).rows[0];
   if (!src || !(await membership(src.conversation_id, me.id))) return fail("Message not found.", 404);
 
+  if (src.enc) return fail("Encrypted messages are forwarded from the app after decrypting.");
   let sent = 0;
+
   for (const cid of targets) {
     const mem = await membership(cid, me.id);
-    if (!mem) continue;
+    if (!mem || mem.encrypted) continue;
     let attId: string | null = null;
     if (src.attachment_id) {
       const a = (

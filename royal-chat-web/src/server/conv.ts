@@ -6,13 +6,13 @@ const UPLOAD_DIR = process.env.UPLOAD_DIR ?? path.join(process.cwd(), ".uploads"
 
 export const UUID = /^[0-9a-f-]{36}$/i;
 
-export type Membership = { kind: "direct" | "group"; title: string | null; role: "admin" | "member"; disappearSecs: number | null };
+export type Membership = { kind: "direct" | "group"; title: string | null; role: "admin" | "member"; disappearSecs: number | null; encrypted: boolean; keyVersion: number };
 
 /** Returns my membership in a conversation, or null when it does not exist or I am not in it. */
 export async function membership(convId: string, userId: string): Promise<Membership | null> {
   if (!UUID.test(convId)) return null;
   const { rows } = await pool.query(
-    `SELECT c.kind, c.title, m.role, c.disappear_secs AS "disappearSecs" FROM conversations c
+    `SELECT c.kind, c.title, m.role, c.disappear_secs AS "disappearSecs", c.encrypted, c.key_version AS "keyVersion" FROM conversations c
      JOIN conversation_members m ON m.conversation_id = c.id AND m.user_id = $2 WHERE c.id = $1`,
     [convId, userId],
   );

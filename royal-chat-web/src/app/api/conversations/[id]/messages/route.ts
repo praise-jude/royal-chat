@@ -26,11 +26,11 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
     [id, me.id],
   );
   const { rows } = await pool.query(
-    `SELECT m.id, m.sender_id, m.body, m.created_at, m.read_at, m.deleted_at, m.reply_to, m.edited_at, m.forwarded, m.expires_at,
+    `SELECT m.id, m.sender_id, m.body, m.created_at, m.read_at, m.deleted_at, m.reply_to, m.edited_at, m.forwarded, m.expires_at, m.enc, m.key_version,
             EXISTS (SELECT 1 FROM message_stars st WHERE st.message_id = m.id AND st.user_id = $2) AS starred,
             u.display_name AS sender_name,
             a.id AS att_id, a.name AS att_name, a.mime AS att_mime, a.size AS att_size, a.duration_ms AS att_duration,
-            r.body AS reply_body, r.sender_id AS reply_sender, r.deleted_at AS reply_deleted,
+            r.body AS reply_body, r.sender_id AS reply_sender, r.deleted_at AS reply_deleted, r.enc AS reply_enc,
             COALESCE((SELECT json_agg(json_build_object('emoji', x.emoji, 'user', x.user_id))
                       FROM message_reactions x WHERE x.message_id = m.id), '[]'::json) AS reactions
      FROM (SELECT * FROM messages WHERE conversation_id = $1 ORDER BY id DESC LIMIT 200) m
@@ -54,6 +54,8 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
   return json({
     kind: mem.kind,
     disappearSecs: mem.disappearSecs,
+    encrypted: mem.encrypted,
+    keyVersion: mem.keyVersion,
     peer,
     messages: rows.map((r) => {
       const deleted = !!r.deleted_at;
@@ -72,6 +74,8 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
         deleted,
         at: r.created_at,
         read: !!r.read_at,
+        enc: !!r.enc,
+        kv: r.key_version,
         edited: !!r.edited_at,
         forwarded: !!r.forwarded,
         starred: !!r.starred,
@@ -79,7 +83,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
         attachment:
           !deleted && r.att_id ? { id: r.att_id, name: r.att_name, mime: r.att_mime, size: r.att_size, durationMs: r.att_duration } : null,
         replyTo: r.reply_to
-          ? { id: Number(r.reply_to), mine: r.reply_sender === me.id, body: r.reply_deleted ? "" : (r.reply_body ?? "").slice(0, 120), deleted: !!r.reply_deleted }
+          ? { id: Number(r.reply_to), mine: r.reply_sender === me.id, body: r.reply_deleted ? "" : r.reply_enc ? (r.reply_body ?? "") : (r.reply_body ?? "").slice(0, 120), enc: !!r.reply_enc, deleted: !!r.reply_deleted }
           : null,
         reactions: deleted ? [] : [...counts.values()],
       };
@@ -97,6 +101,12 @@ export async function POST(req: Request, ctx: RouteContext<"/api/conversations/[
   const body = await readJson(req);
   const text = String(body?.body ?? "").trim();
   if (text.length > 4000) return fail("Message must be at most 4000 characters.");
+  // In an encrypted chat the server only ever accepts ciphertext.
+  const enc = /^e2e1:\d+:[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/.test(text);
+  if (mem.encrypted && !enc) return fail("This chat is end-to-end encrypted. Update your app to send messages.", 400);
+  if (!mem.encrypted && enc) return fail("This chat is not encrypted.", 400);
+  const kv = enc ? Number(text.split(":")[1]) : null;
+  if (enc && (!kv || kv > mem.keyVersion)) return fail("Unknown chat key. Reload and try again.", 409);
 
   // An attachment must be one I uploaded to this conversation and have not already sent.
   let attachmentId: string | null = null;
@@ -124,9 +134,9 @@ export async function POST(req: Request, ctx: RouteContext<"/api/conversations/[
     replyTo = rid;
   }
   const { rows } = await pool.query(
-    "INSERT INTO messages (conversation_id, sender_id, body, reply_to, attachment_id, expires_at) VALUES ($1, $2, $3, $4, $5, CASE WHEN $6::int IS NULL THEN NULL ELSE now() + make_interval(secs => $6::int) END) RETURNING id, created_at",
-    [id, me.id, text, replyTo, attachmentId, mem.disappearSecs],
+    "INSERT INTO messages (conversation_id, sender_id, body, reply_to, attachment_id, expires_at, enc, key_version, forwarded) VALUES ($1, $2, $3, $4, $5, CASE WHEN $6::int IS NULL THEN NULL ELSE now() + make_interval(secs => $6::int) END, $7, $8, $9) RETURNING id, created_at",
+    [id, me.id, text, replyTo, attachmentId, mem.disappearSecs, enc, kv, body?.forwarded === true],
   );
-  void notifyMembers(id, me, mem.kind === "group" ? (mem.title ?? "Group") : null, preview);
+  void notifyMembers(id, me, mem.kind === "group" ? (mem.title ?? "Group") : null, enc ? "🔒 New message" : preview);
   return json({ message: { id: Number(rows[0].id), at: rows[0].created_at } }, 201);
 }

@@ -8,7 +8,7 @@ export async function GET(req: Request) {
   const { rows } = await pool.query(
     `SELECT m.id, m.conversation_id, m.body, m.created_at, m.sender_id, u.display_name AS sender, c.kind, c.title,
             (SELECT o.display_name FROM conversation_members x JOIN users o ON o.id = x.user_id WHERE x.conversation_id = c.id AND x.user_id <> $1 LIMIT 1) AS other_name,
-            a.mime
+            a.mime, m.enc
      FROM message_stars s JOIN messages m ON m.id = s.message_id AND m.deleted_at IS NULL
      JOIN conversation_members me ON me.conversation_id = m.conversation_id AND me.user_id = $1
      JOIN conversations c ON c.id = m.conversation_id JOIN users u ON u.id = m.sender_id
@@ -22,7 +22,7 @@ export async function GET(req: Request) {
       conversationId: r.conversation_id,
       chat: r.kind === "group" ? (r.title ?? "Group") : r.other_name,
       sender: r.sender_id === me.id ? "You" : r.sender,
-      body: r.body || (r.mime ? "📎 Attachment" : ""),
+      body: r.enc ? "🔒 Encrypted message" : r.body || (r.mime ? "📎 Attachment" : ""),
       at: r.created_at,
     })),
   });

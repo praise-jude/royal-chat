@@ -4,14 +4,17 @@ import { useEffect, useRef, useState } from "react";
 import { Camera, X } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import { ApiError, api, type Me } from "@/lib/api";
+import { recoveryCode, resetKey, restoreKey, type KeyState } from "@/lib/e2e";
 
 /** Edit my name, "about" line and profile photo. */
-export default function ProfilePanel({ onClose, onSaved }: { onClose: () => void; onSaved: (u: Me) => void }) {
+export default function ProfilePanel({ keyState, onKeyState, onClose, onSaved }: { keyState: KeyState | null; onKeyState: (s: KeyState) => void; onClose: () => void; onSaved: (u: Me) => void }) {
   const [me, setMe] = useState<Me | null>(null);
   const [name, setName] = useState("");
   const [about, setAbout] = useState("");
   const [msg, setMsg] = useState("");
   const file = useRef<HTMLInputElement>(null);
+  const [showCode, setShowCode] = useState(false);
+  const [code, setCode] = useState("");
 
   useEffect(() => {
     api<{ user: Me }>("/me").then((r) => {
@@ -82,6 +85,28 @@ export default function ProfilePanel({ onClose, onSaved }: { onClose: () => void
             Save
           </button>
           {msg && <p role="status">{msg}</p>}
+          <hr style={{ width: "100%", opacity: 0.2 }} />
+          <h3>Encryption key</h3>
+          {keyState === "ready" ? (
+            <>
+              <p className="text-muted">Secure chats are locked with a key that lives only on this device. Save your recovery code somewhere safe to open them on a new phone or browser.</p>
+              <button type="button" className="btn btn-ghost" onClick={() => setShowCode((v) => !v)}>
+                {showCode ? "Hide recovery code" : "Show recovery code"}
+              </button>
+              {showCode && <code style={{ wordBreak: "break-all", userSelect: "all" }}>{recoveryCode(me.id)}</code>}
+            </>
+          ) : (
+            <>
+              <p role="alert" style={{ color: "var(--danger)" }}>This device doesn’t have your encryption key. Paste your recovery code to open your secure chats.</p>
+              <input className="input" placeholder="Recovery code" value={code} onChange={(e) => setCode(e.target.value)} />
+              <button type="button" className="btn btn-primary" disabled={!code.trim()} onClick={() => restoreKey(me.id, code).then((s) => { onKeyState(s); setMsg("Key restored."); }).catch((e) => setMsg((e as Error).message))}>
+                Restore key
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => window.confirm("Make a new key? Secure chats made with your old key will stay locked forever.") && resetKey(me.id).then(() => { onKeyState("ready"); setMsg("New key created."); }).catch((e) => setMsg((e as Error).message))}>
+                I lost my code — start a new key
+              </button>
+            </>
+          )}
         </form>
       )}
     </aside>

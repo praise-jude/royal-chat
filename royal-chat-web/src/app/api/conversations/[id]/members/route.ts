@@ -32,8 +32,9 @@ export async function POST(req: Request, ctx: RouteContext<"/api/conversations/[
   if (mem.kind !== "group") return fail("Only groups have members to add.");
   if (mem.role !== "admin") return fail("Only admins can add people.", 403);
   const body = await readJson(req);
-  const u = (await pool.query("SELECT id FROM users WHERE username = $1", [String(body?.username ?? "").trim().toLowerCase()])).rows[0];
+  const u = (await pool.query("SELECT id, public_key FROM users WHERE username = $1", [String(body?.username ?? "").trim().toLowerCase()])).rows[0];
   if (!u) return fail("No such user.", 404);
+  if (mem.encrypted && !u.public_key) return fail("That person hasn't set up encryption yet. Ask them to open Royal Chat first.");
   const count = (await pool.query("SELECT count(*)::int AS n FROM conversation_members WHERE conversation_id = $1", [id])).rows[0].n;
   if (count >= 256) return fail("Groups are limited to 256 people.");
   await pool.query(

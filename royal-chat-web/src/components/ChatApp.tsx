@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, ArrowLeft, Bell, BellOff, Check, CheckCheck, CornerUpLeft, FileText, Forward, Info, Mic, MoreHorizontal, Paperclip, Pencil, Phone, Pin, Search, Send, SquarePen, Star, Timer, Trash2, Users, Video, X } from "lucide-react";
+import { Archive, ArrowLeft, Bell, BellOff, Check, CheckCheck, CornerUpLeft, FileText, Forward, Info, Lock, Mic, MoreHorizontal, Paperclip, Pencil, Phone, Pin, Search, Send, SquarePen, Star, Timer, Trash2, Users, Video, X } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import ForwardDialog from "@/components/ForwardDialog";
 import ProfilePanel from "@/components/ProfilePanel";
 import StarredPanel from "@/components/StarredPanel";
+import { enableEncryption, openFile, openMessages, safetyCode, sealFile, sealText, setupKeys, loadChat, type KeyState, type Plain } from "@/lib/e2e";
 import GroupPanel from "@/components/GroupPanel";
 import { useCall } from "@/components/CallProvider";
 import { useLive } from "@/lib/live";
@@ -25,6 +26,37 @@ import {
   type Me,
   type Peer,
 } from "@/lib/api";
+
+function EncAttachment({ convId, attachmentId, file }: { convId: string; attachmentId: string; file: NonNullable<Plain["file"]> }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let revoked = "";
+    openFile(convId, attachmentId, file)
+      .then((b) => setUrl((revoked = URL.createObjectURL(b))))
+      .catch(() => setFailed(true));
+    return () => {
+      if (revoked) URL.revokeObjectURL(revoked);
+    };
+  }, [convId, attachmentId, file]);
+  if (failed) return <em>🔒 Can’t open this file on this device</em>;
+  if (!url) return <em>Decrypting…</em>;
+  if (/^image\/(jpeg|png|gif|webp)$/.test(file.m)) return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img className="att-img" src={url} alt={file.n} />
+  );
+  if (file.m.startsWith("audio/")) return <audio className="att-audio" controls src={url} aria-label="Voice message" />;
+  if (/^video\/(mp4|webm|quicktime)$/.test(file.m)) return <video className="att-img" controls src={url} />;
+  return (
+    <a className="att-file" href={url} download={file.n}>
+      <FileText size={22} />
+      <span>
+        <strong>{file.n}</strong>
+        <small>{fileSize(file.s)}</small>
+      </span>
+    </a>
+  );
+}
 
 function AttachmentView({ a }: { a: Attachment }) {
   const src = `/api/attachments/${a.id}`;
@@ -79,6 +111,12 @@ export default function ChatApp() {
   const [searching, setSearching] = useState(false);
   const [searchQ, setSearchQ] = useState("");
   const [results, setResults] = useState<{ id: number; mine: boolean; sender: string; body: string; at: string }[]>([]);
+  const [keyState, setKeyState] = useState<KeyState | null>(null);
+  const [plain, setPlain] = useState<Record<number, Plain>>({});
+  const [codeFor, setCodeFor] = useState<string | null>(null);
+  const activeRef = useRef<string | null>(null);
+  const textOf = (m: ChatMessage) => (m.enc ? (plain[m.id]?.locked ? "" : (plain[m.id]?.text ?? "")) : m.body);
+  const wire = (t: string) => (convs.find((c) => c.id === activeId)?.encrypted && activeId ? sealText(activeId, { t }) : Promise.resolve(t));
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
   const [push, setPush] = useState<"on" | "off" | "denied" | "unsupported">("unsupported");
@@ -99,7 +137,12 @@ export default function ChatApp() {
 
   useEffect(() => {
     pushState().then(setPush);
-    api<{ user: Me }>("/me").then((r) => setMe(r.user)).catch(() => {});
+    api<{ user: Me }>("/me")
+      .then((r) => {
+        setMe(r.user);
+        return setupKeys(r.user.id).then(setKeyState);
+      })
+      .catch(() => {});
   }, []);
 
   // Chat list refreshes every 4 seconds.
@@ -118,6 +161,8 @@ export default function ChatApp() {
       const r = await api<{ messages: ChatMessage[]; peer: Peer; disappearSecs: number | null }>(`/conversations/${activeId}/messages`);
       setMessages(r.messages);
       setDisappear(r.disappearSecs);
+      const id = activeId;
+      void openMessages(id, r.messages).then((p) => activeRef.current === id && setPlain(p));
       setPeer(r.peer);
     } catch {
       /* retry on next tick */
@@ -148,6 +193,15 @@ export default function ChatApp() {
     const t = setTimeout(pull, 4500);
     return () => clearTimeout(t);
   }, [typing, pull]);
+
+  useEffect(() => {
+    activeRef.current = activeId;
+  }, [activeId]);
+  useEffect(() => {
+    if (keyState !== "ready") return;
+    const t = setTimeout(pull, 0);
+    return () => clearTimeout(t);
+  }, [keyState, pull]);
 
   const lastId = messages.length ? messages[messages.length - 1].id : 0;
   useEffect(() => {
@@ -181,10 +235,20 @@ export default function ChatApp() {
     const pool = q ? convs : convs.filter((c) => c.archived === showArchived);
     return q ? pool.filter((c) => c.other.displayName.toLowerCase().includes(q) || c.other.username.includes(q)) : pool;
   }, [convs, query, showArchived]);
+  const shownResults = active?.encrypted
+    ? searchQ.trim().length < 2
+      ? []
+      : messages
+          .filter((m) => !m.deleted && textOf(m).toLowerCase().includes(searchQ.trim().toLowerCase()))
+          .slice(-30)
+          .reverse()
+          .map((m) => ({ id: m.id, mine: m.mine, sender: m.sender, body: textOf(m).slice(0, 200), at: m.at }))
+    : results;
   const archivedCount = convs.filter((c) => c.archived).length;
 
   function open(id: string) {
     setActiveId(id);
+    setPlain({});
     setMessages([]);
     setPeer(null);
     setReplyTo(null);
@@ -221,7 +285,7 @@ export default function ChatApp() {
       setEditing(null);
       setDraft("");
       try {
-        await api(`/conversations/${activeId}/messages/${target.id}`, { method: "PATCH", body: { body } });
+        await api(`/conversations/${activeId}/messages/${target.id}`, { method: "PATCH", body: { body: await wire(body) } });
         await pull();
         loadConvs();
       } catch (err) {
@@ -236,7 +300,7 @@ export default function ChatApp() {
     setReplyTo(null);
     setError("");
     try {
-      await api(`/conversations/${activeId}/messages`, { body: { body, replyTo: reply?.id } });
+      await api(`/conversations/${activeId}/messages`, { body: { body: await wire(body), replyTo: reply?.id } });
       await pull();
       loadConvs();
     } catch (err) {
@@ -283,7 +347,7 @@ export default function ChatApp() {
     setMenuFor(null);
     setReplyTo(null);
     setEditing(m);
-    setDraft(m.body);
+    setDraft(textOf(m));
   }
 
   async function setPrefs(patch: { pinned?: boolean; muted?: boolean; archived?: boolean }) {
@@ -313,6 +377,45 @@ export default function ChatApp() {
     }
   }
 
+  async function turnOnEncryption() {
+    setHeadMenu(false);
+    if (!activeId) return;
+    if (!window.confirm("Turn on end-to-end encryption for this chat?\n\nNew messages will be readable only by the people in the chat, not even by our server. This can't be turned off. Search on the server, previews and notification text won't show message content. Older messages stay as they are.")) return;
+    try {
+      await enableEncryption(activeId);
+      await loadConvs();
+      await pull();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function verifyCode() {
+    setHeadMenu(false);
+    if (!activeId || !me) return;
+    try {
+      const { info } = await loadChat(activeId, true);
+      const mine = info.members.find((m) => m.id === me.id)?.publicKey;
+      const theirs = info.members.find((m) => m.id !== me.id)?.publicKey;
+      if (mine && theirs) setCodeFor(safetyCode(mine, theirs));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function forwardText(m: ChatMessage, ids: string[]) {
+    const text = textOf(m);
+    if (!text) throw new Error("Files and voice notes from secure chats can't be forwarded.");
+    let n = 0;
+    for (const id of ids) {
+      const target = convs.find((c) => c.id === id);
+      const body = target?.encrypted ? await sealText(id, { t: text }) : text;
+      await api(`/conversations/${id}/messages`, { body: { body, forwarded: true } });
+      n += 1;
+    }
+    return n;
+  }
+
   function jumpTo(id: number) {
     const el = document.getElementById(`msg-${id}`);
     if (!el) return setError("That message is older than the 200 most recent ones.");
@@ -327,8 +430,15 @@ export default function ChatApp() {
     setBusy(true);
     setError("");
     try {
-      const attachment = await uploadFile(activeId, file, name, durationMs);
-      await api(`/conversations/${activeId}/messages`, { body: { attachmentId: attachment.id, replyTo: replyTo?.id } });
+      if (convs.find((c) => c.id === activeId)?.encrypted) {
+        const sealed = await sealFile(activeId, file);
+        const attachment = await uploadFile(activeId, sealed.blob, "secure-file.bin", durationMs);
+        const text = await sealText(activeId, { t: "", a: { n: name, m: file.type || "application/octet-stream", s: file.size, d: durationMs ?? null, x: sealed.nonce } });
+        await api(`/conversations/${activeId}/messages`, { body: { body: text, attachmentId: attachment.id, replyTo: replyTo?.id } });
+      } else {
+        const attachment = await uploadFile(activeId, file, name, durationMs);
+        await api(`/conversations/${activeId}/messages`, { body: { attachmentId: attachment.id, replyTo: replyTo?.id } });
+      }
       setReplyTo(null);
       await pull();
       loadConvs();
@@ -495,6 +605,11 @@ export default function ChatApp() {
           </div>
         )}
 
+        {(keyState === "missing" || keyState === "mismatch") && (
+          <button type="button" className="notify-banner" onClick={() => setShowProfile(true)}>
+            <Lock size={16} /> Restore your encryption key to open secure chats
+          </button>
+        )}
         {push === "off" && (
           <button type="button" className="notify-banner" onClick={() => enablePush().then(setPush)}>
             <Bell size={16} /> Turn on message notifications
@@ -556,7 +671,7 @@ export default function ChatApp() {
               </button>
               <Avatar name={active.other.displayName} size={38} online={isGroup ? false : (peer?.online ?? active.online)} userId={isGroup ? undefined : active.other.id} v={active.other.avatarV} />
               <div className="who">
-                <strong>{active.other.displayName}</strong>
+                <strong>{active.other.displayName}{active.encrypted && <Lock size={12} aria-label="End-to-end encrypted" style={{ marginLeft: 6, opacity: 0.7 }} />}</strong>
                 <div className={peer?.typing || (!isGroup && peer?.online) ? "status-online" : "text-muted"} style={{ fontSize: 12 }}>
                   {headline}
                 </div>
@@ -579,6 +694,16 @@ export default function ChatApp() {
                     <button type="button" role="menuitem" onClick={() => setPrefs({ archived: !active.archived })}>
                       <Archive size={14} /> {active.archived ? "Unarchive chat" : "Archive chat"}
                     </button>
+                    {!active.encrypted && keyState === "ready" && (
+                      <button type="button" role="menuitem" onClick={turnOnEncryption}>
+                        <Lock size={14} /> Turn on end-to-end encryption
+                      </button>
+                    )}
+                    {active.encrypted && !isGroup && (
+                      <button type="button" role="menuitem" onClick={verifyCode}>
+                        <Lock size={14} /> Verify security code
+                      </button>
+                    )}
                     <div className="menu-label text-muted">
                       <Timer size={14} /> Disappearing messages
                     </div>
@@ -607,8 +732,8 @@ export default function ChatApp() {
             {searching && (
               <div className="search-panel">
                 <input className="input" autoFocus placeholder="Search in this chat" aria-label="Search in this chat" value={searchQ} onChange={(e) => setSearchQ(e.target.value)} />
-                {searchQ.trim().length >= 2 && results.length === 0 && <p className="text-muted">No messages found.</p>}
-                {results.map((r) => (
+                {searchQ.trim().length >= 2 && shownResults.length === 0 && <p className="text-muted">No messages found.</p>}
+                {shownResults.map((r) => (
                   <button key={r.id} type="button" className="row" onClick={() => jumpTo(r.id)}>
                     <div className="row-main">
                       <div className="row-top">
@@ -640,12 +765,17 @@ export default function ChatApp() {
                     {m.replyTo && !m.deleted && (
                       <div className="quote">
                         <strong>{m.replyTo.mine ? "You" : isGroup ? "Reply" : active.other.displayName}</strong>
-                        <div>{m.replyTo.deleted ? "Message deleted" : m.replyTo.body}</div>
+                        <div>{m.replyTo.deleted ? "Message deleted" : m.replyTo.enc ? (plain[-m.id]?.locked ? "🔒 Locked" : (plain[-m.id]?.text ?? "…")) : m.replyTo.body}</div>
                       </div>
                     )}
                     {m.deleted ? <em>This message was deleted</em> : null}
-                    {m.attachment && <AttachmentView a={m.attachment} />}
-                    {!m.deleted && m.body}
+                    {m.attachment &&
+                      (m.enc ? (
+                        plain[m.id]?.file ? <EncAttachment convId={activeId!} attachmentId={m.attachment.id} file={plain[m.id].file!} /> : <em>🔒 Attachment</em>
+                      ) : (
+                        <AttachmentView a={m.attachment} />
+                      ))}
+                    {!m.deleted && (m.enc ? (plain[m.id]?.locked ? <em>🔒 Can’t open this message on this device</em> : (plain[m.id]?.text ?? "")) : m.body)}
                     <div className="meta" style={{ justifyContent: m.mine ? "flex-end" : "flex-start" }}>
                       {m.starred && <Star size={12} fill="currentColor" aria-label="Starred" />}
                       {m.edited && !m.deleted && <span>edited</span>}
@@ -708,7 +838,7 @@ export default function ChatApp() {
                           >
                             <Forward size={14} /> Forward
                           </button>
-                          {m.mine && m.body && (
+                          {m.mine && textOf(m) && (
                             <button type="button" role="menuitem" onClick={() => startEdit(m)}>
                               <Pencil size={14} /> Edit
                             </button>
@@ -742,7 +872,7 @@ export default function ChatApp() {
               <div className="reply-bar">
                 <div>
                   <strong>Editing message</strong>
-                  <div className="text-muted">{editing.body.slice(0, 100)}</div>
+                  <div className="text-muted">{textOf(editing).slice(0, 100)}</div>
                 </div>
                 <button
                   type="button"
@@ -761,7 +891,7 @@ export default function ChatApp() {
               <div className="reply-bar">
                 <div>
                   <strong>Replying to {replyTo.mine ? "yourself" : isGroup ? replyTo.sender : active.other.displayName}</strong>
-                  <div className="text-muted">{replyTo.body.slice(0, 100) || (replyTo.attachment ? "Attachment" : "")}</div>
+                  <div className="text-muted">{textOf(replyTo).slice(0, 100) || (replyTo.attachment ? "Attachment" : "")}</div>
                 </div>
                 <button type="button" className="btn btn-ghost btn-icon" aria-label="Cancel reply" onClick={() => setReplyTo(null)}>
                   <X size={16} />
@@ -819,6 +949,7 @@ export default function ChatApp() {
             {showInfo && isGroup && activeId && (
               <GroupPanel
                 convId={activeId}
+                encrypted={!!active.encrypted}
                 onClose={() => setShowInfo(false)}
                 onChanged={loadConvs}
                 onLeft={() => {
@@ -836,7 +967,7 @@ export default function ChatApp() {
           </div>
         )}
       </section>
-      {showProfile && <ProfilePanel onClose={() => setShowProfile(false)} onSaved={(u) => { setMe(u); loadConvs(); }} />}
+      {showProfile && <ProfilePanel keyState={keyState} onKeyState={setKeyState} onClose={() => setShowProfile(false)} onSaved={(u) => { setMe(u); loadConvs(); }} />}
       {showStarred && (
         <StarredPanel
           onClose={() => setShowStarred(false)}
@@ -846,10 +977,25 @@ export default function ChatApp() {
           }}
         />
       )}
+      {codeFor && (
+        <aside className="group-panel" aria-label="Security code" style={{ position: "fixed", zIndex: 40 }}>
+          <div className="pane-head">
+            <h2>Security code</h2>
+            <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={() => setCodeFor(null)}>
+              <X size={20} />
+            </button>
+          </div>
+          <div style={{ padding: 16 }}>
+            <p className="text-muted">If this code is the same on both phones, nobody has tampered with your encrypted chat. Compare it in person or on a call.</p>
+            <pre style={{ fontSize: 20, lineHeight: 1.8, textAlign: "center" }}>{codeFor}</pre>
+          </div>
+        </aside>
+      )}
       {forwarding && (
         <ForwardDialog
           message={forwarding}
           convs={convs}
+          send={forwarding.enc || !forwarding.attachment ? (ids) => forwardText(forwarding, ids) : undefined}
           onClose={() => setForwarding(null)}
           onDone={() => {
             setForwarding(null);

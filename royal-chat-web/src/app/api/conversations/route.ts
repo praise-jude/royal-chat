@@ -6,10 +6,10 @@ export async function GET(req: Request) {
   const me = await getUser(req);
   if (!me) return fail("Not signed in.", 401);
   const { rows } = await pool.query(
-    `SELECT c.id, c.kind, c.title, c.disappear_secs, me.pinned_at, me.muted, me.archived, o.id AS other_id, o.username, o.display_name, o.last_seen, o.about, o.avatar_v,
+    `SELECT c.id, c.kind, c.title, c.disappear_secs, c.encrypted, me.pinned_at, me.muted, me.archived, o.id AS other_id, o.username, o.display_name, o.last_seen, o.about, o.avatar_v,
             (SELECT count(*) FROM conversation_members WHERE conversation_id = c.id)::int AS member_count,
             lm.body AS last_body, lm.created_at AS last_at, lm.sender_id AS last_sender, lm.deleted_at AS last_deleted,
-            lm.mime AS last_mime, lm.sender_name AS last_sender_name,
+            lm.mime AS last_mime, lm.enc AS last_enc, lm.sender_name AS last_sender_name,
             (SELECT count(*) FROM messages m
               WHERE m.conversation_id = c.id AND m.sender_id <> $1 AND m.id > me.last_read_id AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at > now()))::int AS unread
      FROM conversation_members me
@@ -19,7 +19,7 @@ export async function GET(req: Request) {
        WHERE c.kind = 'direct' AND x.conversation_id = c.id AND x.user_id <> $1 LIMIT 1
      ) o ON true
      LEFT JOIN LATERAL (
-       SELECT m.body, m.created_at, m.sender_id, m.deleted_at, a.mime, s.display_name AS sender_name
+       SELECT m.body, m.created_at, m.sender_id, m.deleted_at, m.enc, a.mime, s.display_name AS sender_name
        FROM messages m LEFT JOIN attachments a ON a.id = m.attachment_id JOIN users s ON s.id = m.sender_id
        WHERE m.conversation_id = c.id AND (m.expires_at IS NULL OR m.expires_at > now()) ORDER BY m.id DESC LIMIT 1
      ) lm ON true
@@ -43,11 +43,12 @@ export async function GET(req: Request) {
         muted: r.muted,
         archived: r.archived,
         disappearSecs: r.disappear_secs,
+        encrypted: r.encrypted,
         online: group ? false : isOnline(r.last_seen),
         lastSeen: group ? null : r.last_seen,
         last: r.last_at
           ? {
-              body: r.last_deleted ? "Message deleted" : label(r.last_body, r.last_mime),
+              body: r.last_deleted ? "Message deleted" : r.last_enc ? "🔒 Encrypted message" : label(r.last_body, r.last_mime),
               at: r.last_at,
               mine: r.last_sender === me.id,
               sender: group && r.last_sender !== me.id ? String(r.last_sender_name).split(" ")[0] : null,

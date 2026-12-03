@@ -6,14 +6,14 @@ import Avatar from "@/components/Avatar";
 import { api, type ChatMessage, type Conversation } from "@/lib/api";
 
 /** Pick up to 5 chats to forward a message to. */
-export default function ForwardDialog({ message, convs, onClose, onDone }: { message: ChatMessage; convs: Conversation[]; onClose: () => void; onDone: (n: number) => void }) {
+export default function ForwardDialog({ message, convs, onClose, onDone, send }: { message: ChatMessage; convs: Conversation[]; onClose: () => void; onDone: (n: number) => void; send?: (ids: string[]) => Promise<number> }) {
   const [sel, setSel] = useState<string[]>([]);
   const [err, setErr] = useState("");
   const toggle = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : s.length < 5 ? [...s, id] : s));
   async function go() {
     try {
-      const r = await api<{ sent: number }>("/forward", { body: { messageId: message.id, conversationIds: sel } });
-      onDone(r.sent);
+      const n = send ? await send(sel) : (await api<{ sent: number }>("/forward", { body: { messageId: message.id, conversationIds: sel } })).sent;
+      onDone(n);
     } catch (e) {
       setErr((e as Error).message);
     }

@@ -13,7 +13,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
   const like = "%" + q.replace(/[\\%_]/g, "\\$&") + "%";
   const { rows } = await pool.query(
     `SELECT m.id, m.sender_id, m.body, m.created_at, u.display_name FROM messages m JOIN users u ON u.id = m.sender_id
-     WHERE m.conversation_id = $1 AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at > now()) AND m.body ILIKE $2
+     WHERE m.conversation_id = $1 AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at > now()) AND NOT m.enc AND m.body ILIKE $2
      ORDER BY m.id DESC LIMIT 30`,
     [id, like],
   );

@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { LogOut, ShieldCheck, ShieldOff, UserMinus, UserPlus, X } from "lucide-react";
+import { rotateKey, shareCurrentKey } from "@/lib/e2e";
 import { api, initials, type Me, type Member } from "@/lib/api";
 
 type Info = { title: string; myRole: "admin" | "member"; members: Member[] };
 
 /** Group details: members, admin tools (add / remove / promote / rename) and leaving the group. */
-export default function GroupPanel({ convId, onClose, onChanged, onLeft }: { convId: string; onClose: () => void; onChanged: () => void; onLeft: () => void }) {
+export default function GroupPanel({ convId, encrypted, onClose, onChanged, onLeft }: { convId: string; encrypted: boolean; onClose: () => void; onChanged: () => void; onLeft: () => void }) {
   const [info, setInfo] = useState<Info | null>(null);
   const [error, setError] = useState("");
   const [find, setFind] = useState("");
@@ -119,7 +120,7 @@ export default function GroupPanel({ convId, onClose, onChanged, onLeft }: { con
                     className="btn btn-ghost btn-icon"
                     aria-label={`Remove ${m.displayName} from the group`}
                     title="Remove from group"
-                    onClick={() => window.confirm(`Remove ${m.displayName} from this group?`) && run(() => api(`/conversations/${convId}/members/${m.id}`, { method: "DELETE" }))}
+                    onClick={() => window.confirm(`Remove ${m.displayName} from this group?`) && run(async () => { await api(`/conversations/${convId}/members/${m.id}`, { method: "DELETE" }); if (encrypted) await rotateKey(convId); })}
                   >
                     <UserMinus size={16} />
                   </button>
@@ -140,7 +141,7 @@ export default function GroupPanel({ convId, onClose, onChanged, onLeft }: { con
                       type="button"
                       className="row"
                       onClick={() =>
-                        run(() => api(`/conversations/${convId}/members`, { body: { username: u.username } }), () => {
+                        run(async () => { await api(`/conversations/${convId}/members`, { body: { username: u.username } }); if (encrypted) await shareCurrentKey(convId); }, () => {
                           setFind("");
                           setFound([]);
                         })
