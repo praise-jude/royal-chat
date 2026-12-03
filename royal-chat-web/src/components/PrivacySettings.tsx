@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import AccountSettings from "@/components/AccountSettings";
+import BusinessSettings from "@/components/BusinessSettings";
 import { settingsNav } from "@/lib/data";
 import { WALLPAPERS, setWallpaper, useWallpaper } from "@/lib/wallpaper";
 
@@ -115,9 +116,7 @@ export default function PrivacySettings() {
           </>
         )}
 
-        {section === "Royal Business" && (
-          <p className="text-muted">Business profiles, catalogues and quick replies arrive in a later phase.</p>
-        )}
+        {section === "Royal Business" && <BusinessSettings />}
       </section>
     </div>
   );

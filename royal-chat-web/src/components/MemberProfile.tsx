@@ -5,10 +5,11 @@ import { Ban, Flag, Gift, MessageCircle, Radio, UserCheck, UserPlus, UserX, X } 
 import Avatar from "@/components/Avatar";
 import GiftTray from "@/components/GiftTray";
 import VerifiedBadge from "@/components/VerifiedBadge";
-import { api, type PublicProfile } from "@/lib/api";
+import { api, money, type Biz, type CatalogItem, type PublicProfile } from "@/lib/api";
 
 /** A member's profile: photo, about, picture gallery, profile song, gifts received, and actions (message, friend, gift). */
-export default function MemberProfile({ userId, onClose, onMessage }: { userId: string; onClose: () => void; onMessage?: (username: string) => void }) {
+export default function MemberProfile({ userId, onClose, onMessage }: { userId: string; onClose: () => void; onMessage?: (username: string, text?: string) => void }) {
+  const [biz, setBiz] = useState<{ business: Biz | null; items?: CatalogItem[] } | null>(null);
   const [p, setP] = useState<PublicProfile | null>(null);
   const [err, setErr] = useState("");
   const [showGifts, setShowGifts] = useState(false);
@@ -18,6 +19,7 @@ export default function MemberProfile({ userId, onClose, onMessage }: { userId: 
   const [big, setBig] = useState<string | null>(null);
 
   const load = useCallback(() => {
+    api<{ business: Biz | null; items?: CatalogItem[] }>(`/users/${userId}/business`).then(setBiz).catch(() => {});
     api<PublicProfile>(`/users/${userId}/profile`).then(setP).catch((e) => setErr((e as Error).message));
   }, [userId]);
   useEffect(() => {
@@ -135,6 +137,48 @@ export default function MemberProfile({ userId, onClose, onMessage }: { userId: 
             <p className="text-muted" style={{ textAlign: "center" }}>
               <Ban size={14} /> You blocked this person.
             </p>
+          )}
+
+          {biz?.business && (
+            <section className="biz-card" aria-label="Business">
+              <h4 className="text-muted" style={{ margin: 0 }}>🏪 Business · {biz.business.category}</h4>
+              <strong style={{ fontSize: 17 }}>{biz.business.name}</strong>
+              {biz.business.description && <span>{biz.business.description}</span>}
+              {biz.business.address && <small className="text-muted">📍 {biz.business.address}</small>}
+              {biz.business.hours && <small className="text-muted">🕒 {biz.business.hours}</small>}
+              {biz.business.website && (
+                <a href={biz.business.website} target="_blank" rel="noopener noreferrer nofollow" style={{ color: "#9fb1ff", wordBreak: "break-all" }}>
+                  {biz.business.website}
+                </a>
+              )}
+            </section>
+          )}
+          {biz?.business && (biz.items?.length ?? 0) > 0 && (
+            <section>
+              <h4 className="text-muted">Catalogue</h4>
+              <div className="catalog-grid">
+                {biz.items!.map((it) => (
+                  <div key={it.id} className={`catalog-card ${it.available ? "" : "sold"}`}>
+                    <span className="catalog-img">
+                      {it.photo ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={`/api/catalog/${it.id}/photo`} alt={it.name} loading="lazy" />
+                      ) : (
+                        <span style={{ fontSize: 28 }}>🛍️</span>
+                      )}
+                    </span>
+                    <strong>{it.name}</strong>
+                    <span className="text-muted">{money(it.price, it.currency)}</span>
+                    {it.description && <small className="text-muted">{it.description}</small>}
+                    {onMessage && !p.me && it.available && (
+                      <button type="button" className="btn btn-secondary" onClick={() => onMessage(p.username, `Hi! I'm interested in “${it.name}” (${money(it.price, it.currency)}). Is it available?`)}>
+                        Ask about this
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
           )}
 
           {p.gifts.length > 0 && (

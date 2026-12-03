@@ -134,6 +134,7 @@ export default function ChatApp() {
   const [showFriends, setShowFriends] = useState(false);
   const [friendReqs, setFriendReqs] = useState(0);
   const [announcement, setAnnouncement] = useState<{ id: number; title: string; body: string } | null>(null);
+  const [quick, setQuick] = useState<{ id: number; shortcut: string; text: string }[]>([]);
   const [showGift, setShowGift] = useState(false);
   const [pending, setPending] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -158,6 +159,7 @@ export default function ChatApp() {
         return setupKeys(r.user.id).then(setKeyState);
       })
       .catch(() => {});
+    api<{ replies: { id: number; shortcut: string; text: string }[] }>("/business/replies").then((r) => setQuick(r.replies)).catch(() => {});
     api<{ announcement: { id: number; title: string; body: string } | null }>("/announcement")
       .then((r) => {
         if (r.announcement && localStorage.getItem("royal-ann") !== String(r.announcement.id)) setAnnouncement(r.announcement);
@@ -1033,6 +1035,18 @@ export default function ChatApp() {
                   <button type="button" className="btn btn-ghost btn-icon" aria-label="Attach a photo or file" disabled={busy} onClick={() => fileInput.current?.click()}>
                     <Paperclip size={20} strokeWidth={1.8} />
                   </button>
+                  {draft.startsWith("/") && !draft.includes(" ") && quick.some((r) => r.shortcut.startsWith(draft.slice(1).toLowerCase())) && (
+                    <div className="quick-pop" role="listbox" aria-label="Quick replies">
+                      {quick
+                        .filter((r) => r.shortcut.startsWith(draft.slice(1).toLowerCase()))
+                        .map((r) => (
+                          <button key={r.id} type="button" role="option" aria-selected="false" onClick={() => setDraft(r.text)}>
+                            <strong>/{r.shortcut}</strong>
+                            <small>{r.text}</small>
+                          </button>
+                        ))}
+                    </div>
+                  )}
                   <input
                     className="input"
                     placeholder={busy ? "Uploading…" : pending.length ? "Add a caption…" : `Message ${active.other.displayName.split(" ")[0]}`}
@@ -1095,10 +1109,10 @@ export default function ChatApp() {
         <MemberProfile
           userId={profileId}
           onClose={() => setProfileId(null)}
-          onMessage={(u) => {
+          onMessage={(u, text) => {
             setProfileId(null);
             setShowFriends(false);
-            void startChat(u);
+            void startChat(u).then(() => text && setDraft(text));
           }}
         />
       )}

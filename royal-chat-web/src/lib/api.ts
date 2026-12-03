@@ -159,3 +159,9 @@ export type PublicProfile = {
   iFollow: boolean;
   liveId: string | null;
 };
+
+export type Biz = { name: string; category: string; description: string; address: string; hours: string; website: string };
+export type CatalogItem = { id: string; name: string; description: string; price: number | null; currency: string; photo: boolean; available: boolean };
+export type QuickReply = { id: number; shortcut: string; text: string };
+export const CURRENCIES = ["NGN", "USD", "GBP", "EUR", "GHS", "KES", "ZAR"];
+export const money = (price: number | null, currency: string) => (price === null ? "Ask for price" : new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: price % 1 ? 2 : 0 }).format(price));
