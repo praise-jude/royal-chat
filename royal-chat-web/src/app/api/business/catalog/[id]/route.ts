@@ -14,6 +14,7 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/business/catal
   if (!UUID.test(id)) return fail("Not found.", 404);
   const b = await readJson(req);
   if (!b) return fail("Send JSON.");
+  if (!(await pool.query("SELECT 1 FROM catalog_items WHERE id = $1 AND user_id = $2", [id, me.id])).rowCount) return fail("Not found.", 404);
   if (typeof b.available === "boolean") await pool.query("UPDATE catalog_items SET available = $3 WHERE id = $1 AND user_id = $2", [id, me.id, b.available]);
   if (typeof b.name === "string" && b.name.trim()) await pool.query("UPDATE catalog_items SET name = $3 WHERE id = $1 AND user_id = $2", [id, me.id, b.name.trim().slice(0, 80)]);
   if (typeof b.description === "string") await pool.query("UPDATE catalog_items SET description = $3 WHERE id = $1 AND user_id = $2", [id, me.id, b.description.trim().slice(0, 400)]);
