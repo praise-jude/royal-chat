@@ -74,35 +74,51 @@ export function endCall(c: Call, reason: NonNullable<Call["reason"]>) {
 
 /** ICE servers: public STUN always; TURN relay when configured (TURN_URLS, TURN_USER, TURN_PASS). */
 type Ice = { urls: string | string[]; username?: string; credential?: string };
-let cached: { at: number; servers: Ice[] } | null = null;
+const gi = globalThis as unknown as { __ice?: { at: number; servers: Ice[]; loading: Promise<void> | null } };
+const iceCache = (gi.__ice ??= { at: 0, servers: [], loading: null });
 
-/** ICE servers for a call. With Twilio set up we also hand out short-lived relay (TURN) logins, so calls connect across phone networks and strict firewalls. */
+/** Fetches short-lived relay (TURN) logins from Twilio. Never throws; keeps the old ones if Twilio is slow. */
+function loadRelays(): Promise<void> {
+  const sid = process.env.TWILIO_ACCOUNT_SID;
+  const token = process.env.TWILIO_AUTH_TOKEN;
+  if (!sid || !token) return Promise.resolve();
+  if (iceCache.loading) return iceCache.loading;
+  iceCache.loading = (async () => {
+    try {
+      const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Tokens.json`, {
+        method: "POST",
+        headers: { Authorization: "Basic " + Buffer.from(`${sid}:${token}`).toString("base64") },
+        body: new URLSearchParams({ Ttl: "86400" }),
+        signal: AbortSignal.timeout(6000),
+      });
+      if (res.ok) {
+        const d = (await res.json()) as { ice_servers?: { urls?: string; url?: string; username?: string; credential?: string }[] };
+        const turn = (d.ice_servers ?? []).map((i) => ({ urls: i.urls ?? i.url ?? "", username: i.username, credential: i.credential })).filter((i) => i.urls);
+        if (turn.length) {
+          iceCache.servers = turn;
+          iceCache.at = Date.now();
+        }
+      }
+    } catch {
+      /* keep what we have */
+    } finally {
+      iceCache.loading = null;
+    }
+  })();
+  return iceCache.loading;
+}
+void loadRelays(); // warm up when the server starts
+
+/** ICE servers for a call. With Twilio set up we also hand out relay (TURN) logins so calls connect across phone networks and strict firewalls.
+ *  Answers instantly from the cache and renews it in the background, so starting or answering a call never waits on Twilio. */
 export async function iceServers(): Promise<Ice[]> {
   const servers: Ice[] = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
   const urls = process.env.TURN_URLS?.split(",").map((s) => s.trim()).filter(Boolean);
   if (urls?.length && process.env.TURN_USER && process.env.TURN_PASS) servers.push({ urls, username: process.env.TURN_USER, credential: process.env.TURN_PASS });
-
-  const sid = process.env.TWILIO_ACCOUNT_SID;
-  const token = process.env.TWILIO_AUTH_TOKEN;
-  if (sid && token) {
-    if (!cached || Date.now() - cached.at > 50 * 60_000) {
-      try {
-        const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Tokens.json`, {
-          method: "POST",
-          headers: { Authorization: "Basic " + Buffer.from(`${sid}:${token}`).toString("base64") },
-          body: new URLSearchParams({ Ttl: "86400" }),
-          signal: AbortSignal.timeout(4000),
-        });
-        if (res.ok) {
-          const d = (await res.json()) as { ice_servers?: { urls?: string; url?: string; username?: string; credential?: string }[] };
-          const turn = (d.ice_servers ?? []).map((i) => ({ urls: i.urls ?? i.url ?? "", username: i.username, credential: i.credential })).filter((i) => i.urls);
-          if (turn.length) cached = { at: Date.now(), servers: turn };
-        }
-      } catch {
-        /* fall back to STUN only */
-      }
-    }
-    if (cached) servers.push(...cached.servers);
+  if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN) {
+    if (!iceCache.servers.length) await loadRelays();
+    else if (Date.now() - iceCache.at > 6 * 3600_000) void loadRelays();
+    servers.push(...iceCache.servers);
   }
   return servers;
 }

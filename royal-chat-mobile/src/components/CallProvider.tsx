@@ -32,6 +32,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const ice = useRef<Poll["iceServers"]>([{ urls: "stun:stun.l.google.com:19302" }]);
   const pendingIce = useRef<Signal["data"][]>([]);
   const busy = useRef(false);
+  const again = useRef(false);
+  const refreshRef = useRef<() => void>(() => {});
 
   const teardown = useCallback(() => {
     pc.current?.close();
@@ -123,10 +125,16 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   );
 
   const refresh = useCallback(async () => {
-    if (!token || busy.current) return;
+    if (!token) return;
+    // If a check is already running, run again right after it instead of dropping this one.
+    if (busy.current) {
+      again.current = true;
+      return;
+    }
     busy.current = true;
     try {
-      const r = await api<Poll>("/calls", { token });
+      const sid = setupId.current;
+      const [r, sg] = await Promise.all([api<Poll>("/calls", { token }), sid ? api<{ signals: Signal[] }>(`/calls/${sid}/signal?after=${lastSig.current}`, { token }).catch(() => null) : Promise.resolve(null)]);
       if (r.iceServers) ice.current = r.iceServers;
       setCall(r.call);
       const c = r.call;
@@ -134,9 +142,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         if (setupId.current) teardown();
         return;
       }
-      if (setupId.current === c.id) {
-        const { signals } = await api<{ signals: Signal[] }>(`/calls/${c.id}/signal?after=${lastSig.current}`, { token });
-        for (const s of signals) {
+      if (sg && sid === c.id && setupId.current === c.id) {
+        for (const s of sg.signals) {
           lastSig.current = s.n;
           await handleSignal(c.id, s);
         }
@@ -145,14 +152,21 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       /* transient */
     } finally {
       busy.current = false;
+      if (again.current) {
+        again.current = false;
+        refreshRef.current();
+      }
     }
   }, [handleSignal, teardown, token]);
+  useEffect(() => {
+    refreshRef.current = () => void refresh();
+  }, [refresh]);
 
   const live = !!call && call.state !== "ended";
   useEffect(() => {
     if (!token) return;
     const first = setTimeout(refresh, 0);
-    const t = setInterval(refresh, live ? 1200 : 3000);
+    const t = setInterval(refresh, live ? 500 : 2500);
     return () => {
       clearTimeout(first);
       clearInterval(t);
@@ -196,7 +210,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(() => ({ startCall, inCall: live }), [startCall, live]);
   const ringing = call?.state === "ringing";
-  const label = !call ? "" : call.state === "active" ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}` : call.incoming ? `Incoming ${call.video ? "video" : "voice"} call` : "Calling…";
+  const label = !call ? "" : call.state === "active" ? (remoteUrl ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}` : "Connecting…") : call.incoming ? `Incoming ${call.video ? "video" : "voice"} call` : "Calling…";
   const Round = ({ onPress, bg, label: l, children }: { onPress: () => void; bg?: string; label: string; children: ReactNode }) => (
     <Pressable accessibilityRole="button" accessibilityLabel={l} onPress={onPress} style={{ width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center", backgroundColor: bg ?? "rgba(255,255,255,0.2)" }}>
       {children}

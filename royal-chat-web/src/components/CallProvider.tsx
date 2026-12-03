@@ -37,6 +37,10 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const localEl = useRef<HTMLVideoElement>(null);
   const remoteEl = useRef<HTMLVideoElement>(null);
   const busy = useRef(false);
+  const again = useRef(false);
+  const refreshRef = useRef<() => void>(() => {});
+  const [mediaUp, setMediaUp] = useState(false);
+  const restartTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const remote = useRef<MediaStream | null>(null);
   const remoteAudio = useRef<HTMLAudioElement>(null);
   const [soundBlocked, setSoundBlocked] = useState(false);
@@ -60,6 +64,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     a.muted = false;
     a.volume = 1;
     a.play().then(() => setSoundBlocked(false)).catch(() => setSoundBlocked(true));
+    void remoteEl.current?.play().catch(() => {});
   }, []);
 
   const teardown = useCallback(() => {
@@ -73,6 +78,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       remoteAudio.current.removeAttribute("src");
     }
     setSoundBlocked(false);
+    setMediaUp(false);
+    if (restartTimer.current) clearTimeout(restartTimer.current);
     setupId.current = null;
     lastSig.current = 0;
     pendingIce.current = [];
@@ -103,6 +110,23 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         remote.current = e.streams[0];
         if (remoteEl.current) remoteEl.current.srcObject = e.streams[0];
         playRemote();
+        setMediaUp(true);
+      };
+      // If the link drops (switching from Wi-Fi to mobile data, a weak signal), the caller quietly sets it up again.
+      const retry = () => {
+        if (!caller || conn.signalingState !== "stable") return;
+        conn
+          .createOffer({ iceRestart: true })
+          .then(async (o) => {
+            await conn.setLocalDescription(o);
+            await sendSignal(c.id, { type: "offer", sdp: o.sdp });
+          })
+          .catch(() => {});
+      };
+      conn.oniceconnectionstatechange = () => {
+        if (restartTimer.current) clearTimeout(restartTimer.current);
+        if (conn.iceConnectionState === "failed") retry();
+        else if (conn.iceConnectionState === "disconnected") restartTimer.current = setTimeout(retry, 3000);
       };
       if (caller) {
         const offer = await conn.createOffer();
@@ -136,10 +160,15 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   );
 
   const refresh = useCallback(async () => {
-    if (busy.current) return;
+    // If something arrives while we are already checking, check again right after instead of dropping it.
+    if (busy.current) {
+      again.current = true;
+      return;
+    }
     busy.current = true;
     try {
-      const r = await api<Poll>("/calls");
+      const sid = setupId.current;
+      const [r, sg] = await Promise.all([api<Poll>("/calls"), sid ? api<{ signals: Signal[] }>(`/calls/${sid}/signal?after=${lastSig.current}`).catch(() => null) : Promise.resolve(null)]);
       if (r.iceServers) ice.current = r.iceServers;
       setCall(r.call);
       const c = r.call;
@@ -147,9 +176,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         if (setupId.current) teardown();
         return;
       }
-      if (setupId.current === c.id) {
-        const { signals } = await api<{ signals: Signal[] }>(`/calls/${c.id}/signal?after=${lastSig.current}`);
-        for (const s of signals) {
+      if (sg && sid === c.id && setupId.current === c.id) {
+        for (const s of sg.signals) {
           lastSig.current = s.n;
           await handleSignal(c.id, s);
         }
@@ -158,14 +186,21 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       /* transient */
     } finally {
       busy.current = false;
+      if (again.current) {
+        again.current = false;
+        refreshRef.current();
+      }
     }
   }, [handleSignal, teardown]);
 
+  useEffect(() => {
+    refreshRef.current = () => void refresh();
+  }, [refresh]);
   useLive((e) => e.type === "call" && void refresh());
   const live = !!call && call.state !== "ended";
   useEffect(() => {
     const first = setTimeout(refresh, 0);
-    const t = setInterval(refresh, live ? 1500 : 6000);
+    const t = setInterval(refresh, live ? 600 : 5000);
     return () => {
       clearTimeout(first);
       clearInterval(t);
@@ -227,7 +262,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(() => ({ startCall, inCall: live }), [startCall, live]);
   const ringing = call?.state === "ringing";
-  const label = !call ? "" : call.state === "active" ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}` : call.incoming ? `Incoming ${call.video ? "video" : "voice"} call` : "Calling…";
+  const label = !call ? "" : call.state === "active" ? (mediaUp ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}` : "Connecting…") : call.incoming ? `Incoming ${call.video ? "video" : "voice"} call` : "Calling…";
   return (
     <Ctx.Provider value={value}>
       {children}
