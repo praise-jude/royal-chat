@@ -1,7 +1,8 @@
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Alert, ScrollView, Text, TextInput, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { Alert, Pressable, ScrollView, Switch, Text, TextInput, View } from "react-native";
 import { ArrowLeft } from "lucide-react-native";
 import { Avatar, Button, Header, IconButton, Screen, T, inputStyle } from "@/components/ui";
 import { API_URL, ApiError, api, avatarUrl, initials } from "@/lib/api";
@@ -9,6 +10,7 @@ import { recoveryCode, resetKey, restoreKey } from "@/lib/e2e";
 import { useKeys } from "@/lib/keys";
 import { useSession } from "@/lib/session";
 import { fixed, useTheme } from "@/lib/theme";
+import { WALLPAPERS, setWallpaper, useWallpaper } from "@/lib/wallpaper";
 
 /** Edit my name, "about" line and photo, and manage my encryption key. */
 export default function Profile() {
@@ -21,6 +23,11 @@ export default function Profile() {
   const [msg, setMsg] = useState("");
   const [code, setCode] = useState("");
   const [shown, setShown] = useState<string | null>(null);
+  const wallpaper = useWallpaper();
+  const setPrivacy = (patch: { readReceipts?: boolean; showLastSeen?: boolean }) =>
+    api("/me", { token, method: "PATCH", body: patch })
+      .then(refreshMe)
+      .catch((e) => setMsg((e as Error).message));
 
   useEffect(() => {
     void refreshMe();
@@ -81,6 +88,43 @@ export default function Profile() {
         <T muted>@{me?.username}</T>
         <Button label="Save" disabled={!name.trim()} onPress={save} />
         {msg ? <T>{msg}</T> : null}
+
+        <T heavy size={17} style={{ marginTop: 16 }}>
+          Privacy
+        </T>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <View style={{ flex: 1 }}>
+            <T semi>Read receipts</T>
+            <T muted size={12}>
+              Turn off and you won&apos;t send blue ticks either.
+            </T>
+          </View>
+          <Switch accessibilityLabel="Read receipts" value={me?.readReceipts !== false} onValueChange={(v) => setPrivacy({ readReceipts: v })} />
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <View style={{ flex: 1 }}>
+            <T semi>Show last seen &amp; online</T>
+            <T muted size={12}>
+              Turn off to hide it from everyone.
+            </T>
+          </View>
+          <Switch accessibilityLabel="Show last seen" value={me?.showLastSeen !== false} onValueChange={(v) => setPrivacy({ showLastSeen: v })} />
+        </View>
+
+        <T heavy size={17} style={{ marginTop: 16 }}>
+          Chat background
+        </T>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+          {WALLPAPERS.map((w) => (
+            <Pressable key={w.id} accessibilityRole="button" accessibilityLabel={`${w.label} background`} accessibilityState={{ selected: wallpaper.id === w.id }} onPress={() => setWallpaper(w.id)}>
+              <LinearGradient colors={[...w.colors]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ width: 76, height: 100, borderRadius: 14, borderWidth: 2, borderColor: wallpaper.id === w.id ? "#8fa2ff" : "transparent", justifyContent: "flex-end", padding: 4 }}>
+                <T size={11} style={{ color: "#fff", textAlign: "center" }}>
+                  {w.label}
+                </T>
+              </LinearGradient>
+            </Pressable>
+          ))}
+        </View>
 
         <T heavy size={17} style={{ marginTop: 16 }}>
           Encryption key

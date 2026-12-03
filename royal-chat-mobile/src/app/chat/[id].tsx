@@ -1,16 +1,18 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, TextInput, View } from "react-native";
+import { Alert, FlatList, ImageBackground, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder } from "expo-audio";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
-import { Archive, ArrowLeft, BellOff, Camera, Check, CheckCheck, CornerUpLeft, Ellipsis, FileText, Forward, Image as ImageIcon, Info, Lock, Mic, Paperclip, Pencil, Phone, Pin, Search, Send, Star, Timer, Trash2, Video, X } from "lucide-react-native";
+import { Archive, ArrowLeft, Ban, BellOff, Camera, Check, CheckCheck, CornerUpLeft, Ellipsis, FileText, Forward, Image as ImageIcon, Info, Lock, Mic, Paperclip, Pencil, Phone, Pin, Search, Send, Star, Timer, Trash2, Video, X } from "lucide-react-native";
 import { AttachmentView } from "@/components/attachments";
 import { useCall } from "@/components/CallProvider";
 import { Avatar, Grad, Header, IconButton, Screen, T, inputStyle } from "@/components/ui";
 import { DISAPPEAR, REACTIONS, api, disappearLabel, presenceText, shortTime, uploadFile, type ChatMessage, type Conversation, type Peer } from "@/lib/api";
 import { enableEncryption, loadChat, openMessages, safetyCode, sealText, type Plain } from "@/lib/e2e";
 import { useKeys } from "@/lib/keys";
+import { useWallpaper } from "@/lib/wallpaper";
 import { useSession } from "@/lib/session";
 import { fixed, useTheme } from "@/lib/theme";
 
@@ -109,6 +111,8 @@ export default function Conversation_() {
   const [sheet, setSheet] = useState<ChatMessage | null>(null);
   const [error, setError] = useState("");
   const keys = useKeys();
+  const wallpaper = useWallpaper();
+  const [blockedIds, setBlockedIds] = useState<string[]>([]);
   const { me } = useSession();
   const [plain, setPlain] = useState<Record<number, Plain>>({});
   const [disappear, setDisappear] = useState<number | null>(null);
@@ -165,6 +169,28 @@ export default function Conversation_() {
       lastTyping.current = Date.now();
       api(`/conversations/${id}/typing`, { token, method: "POST", body: {} }).catch(() => {});
     }
+  }
+
+  useEffect(() => {
+    api<{ blocked: { id: string }[] }>("/blocks", { token })
+      .then((r) => setBlockedIds(r.blocked.map((b) => b.id)))
+      .catch(() => {});
+  }, [token]);
+
+  function toggleBlock() {
+    setMenu(false);
+    if (!conv || group) return;
+    const now = blockedIds.includes(conv.other.id);
+    const run = async () => {
+      try {
+        await api(`/blocks/${conv.other.id}`, { token, method: now ? "DELETE" : "PUT" });
+        setBlockedIds((ids) => (now ? ids.filter((i) => i !== conv.other.id) : [...ids, conv.other.id]));
+      } catch (e) {
+        setError((e as Error).message);
+      }
+    };
+    if (now) void run();
+    else Alert.alert(`Block ${conv.other.displayName}?`, "They won't be able to message or call you.", [{ text: "Cancel", style: "cancel" }, { text: "Block", style: "destructive", onPress: run }]);
   }
 
   const wire = (t: string) => (conv?.encrypted ? sealText(id, { t }) : Promise.resolve(t));
@@ -469,6 +495,8 @@ export default function Conversation_() {
         }
       />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <LinearGradient colors={[...wallpaper.colors]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+        {wallpaper.doodle ? <ImageBackground source={require("../../../assets/doodle.png")} resizeMode="repeat" style={StyleSheet.absoluteFill} imageStyle={{ opacity: 0.9 }} /> : null}
         {searching ? (
           <View style={{ paddingHorizontal: 12, gap: 6, maxHeight: 240 }}>
             <TextInput accessibilityLabel="Search in this chat" autoFocus value={searchQ} onChangeText={setSearchQ} placeholder="Search in this chat" placeholderTextColor={colors.muted} selectionColor={fixed.accent} style={inputStyle(colors)} />
@@ -675,6 +703,7 @@ export default function Conversation_() {
               { label: conv?.pinned ? "Unpin chat" : "Pin chat", Icon: Pin, run: () => prefs({ pinned: !conv?.pinned }) },
               { label: conv?.muted ? "Unmute notifications" : "Mute notifications", Icon: BellOff, run: () => prefs({ muted: !conv?.muted }) },
               { label: conv?.archived ? "Unarchive chat" : "Archive chat", Icon: Archive, run: () => prefs({ archived: !conv?.archived }) },
+              ...(!group && conv ? [{ label: `${blockedIds.includes(conv.other.id) ? "Unblock" : "Block"} ${conv.other.displayName.split(" ")[0]}`, Icon: Ban, run: toggleBlock }] : []),
               ...(!conv?.encrypted && keys.state === "ready" ? [{ label: "Turn on end-to-end encryption", Icon: Lock, run: turnOnEncryption }] : []),
               ...(conv?.encrypted && !group ? [{ label: "Verify security code", Icon: Lock, run: verifyCode }] : []),
             ].map(({ label, Icon, run }) => (
