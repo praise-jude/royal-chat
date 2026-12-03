@@ -42,11 +42,11 @@ export async function verifyPassword(password: string, stored: string): Promise<
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
-export async function createSession(userId: string): Promise<string> {
+export async function createSession(userId: string, userAgent?: string | null): Promise<string> {
   const token = randomBytes(32).toString("hex");
   await pool.query(
-    "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, now() + make_interval(days => $3))",
-    [sha256(token), userId, SESSION_DAYS],
+    "INSERT INTO sessions (token_hash, user_id, expires_at, user_agent) VALUES ($1, $2, now() + make_interval(days => $3), $4)",
+    [sha256(token), userId, SESSION_DAYS, (userAgent ?? "").slice(0, 300) || null],
   );
   return token;
 }
@@ -84,6 +84,12 @@ function touch(userId: string) {
   if (now - (lastTouch.get(userId) ?? 0) < 20_000) return;
   lastTouch.set(userId, now);
   pool.query("UPDATE users SET last_seen = now() WHERE id = $1", [userId]).catch(() => {});
+}
+
+/** Identifier of the session making this request (a hash, never the token itself). */
+export function currentSessionId(req: Request): string | null {
+  const t = tokenFrom(req);
+  return t ? sha256(t) : null;
 }
 
 export async function endSession(req: Request) {

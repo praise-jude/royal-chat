@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Archivo } from "next/font/google";
 import "./globals.css";
 import "./royal.css";
@@ -14,6 +14,8 @@ export const metadata: Metadata = {
   title: "Royal Chat",
   description: "Messaging built for the world. Private, fast, and yours.",
 };
+
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#070b24" };
 
 // Applies the saved theme (dark by default) before first paint to avoid a flash.
 const themeScript = `try{var t=localStorage.getItem('royal-theme');document.documentElement.setAttribute('data-theme',t==='light'?'light':'dark')}catch(e){document.documentElement.setAttribute('data-theme','dark')}`;

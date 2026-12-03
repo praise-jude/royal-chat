@@ -18,7 +18,7 @@ export async function POST(req: Request) {
       "INSERT INTO users (username, display_name, password_hash) VALUES ($1, $2, $3) RETURNING id",
       [username, displayName, await hashPassword(password)],
     );
-    const token = await createSession(rows[0].id);
+    const token = await createSession(rows[0].id, req.headers.get("user-agent"));
     return json({ token, user: { id: rows[0].id, username, displayName } }, 201, {
       "Set-Cookie": sessionCookie(token),
     });

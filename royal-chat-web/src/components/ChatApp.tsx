@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, ArrowLeft, Bell, BellOff, Check, CheckCheck, CornerUpLeft, FileText, Forward, Info, Lock, Mic, MoreHorizontal, Paperclip, Pencil, Phone, Pin, Search, Send, SquarePen, Star, Timer, Trash2, Users, Video, X } from "lucide-react";
+import { Archive, ArrowLeft, Ban, Bell, BellOff, Check, CheckCheck, CornerUpLeft, FileText, Forward, Info, Lock, Mic, MoreHorizontal, Paperclip, Pencil, Phone, Pin, Search, Send, SquarePen, Star, Timer, Trash2, Users, Video, X } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import ForwardDialog from "@/components/ForwardDialog";
 import ProfilePanel from "@/components/ProfilePanel";
@@ -10,6 +10,7 @@ import { enableEncryption, openFile, openMessages, safetyCode, sealFile, sealTex
 import GroupPanel from "@/components/GroupPanel";
 import { useCall } from "@/components/CallProvider";
 import { useLive } from "@/lib/live";
+import { useWallpaper } from "@/lib/wallpaper";
 import { enablePush, pushState } from "@/lib/push";
 import {
   DISAPPEAR,
@@ -111,6 +112,8 @@ export default function ChatApp() {
   const [searching, setSearching] = useState(false);
   const [searchQ, setSearchQ] = useState("");
   const [results, setResults] = useState<{ id: number; mine: boolean; sender: string; body: string; at: string }[]>([]);
+  const wallpaper = useWallpaper();
+  const [blockedIds, setBlockedIds] = useState<string[]>([]);
   const [keyState, setKeyState] = useState<KeyState | null>(null);
   const [plain, setPlain] = useState<Record<number, Plain>>({});
   const [codeFor, setCodeFor] = useState<string | null>(null);
@@ -142,6 +145,9 @@ export default function ChatApp() {
         setMe(r.user);
         return setupKeys(r.user.id).then(setKeyState);
       })
+      .catch(() => {});
+    api<{ blocked: Me[] }>("/blocks")
+      .then((r) => setBlockedIds(r.blocked.map((b) => b.id)))
       .catch(() => {});
   }, []);
 
@@ -372,6 +378,20 @@ export default function ChatApp() {
       await api(`/conversations/${activeId}`, { method: "PATCH", body: { disappearSecs: secs } });
       await pull();
       loadConvs();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function toggleBlock() {
+    setHeadMenu(false);
+    const who = active;
+    if (!who || who.kind !== "direct") return;
+    const isBlockedNow = blockedIds.includes(who.other.id);
+    if (!isBlockedNow && !window.confirm(`Block ${who.other.displayName}? They won't be able to message or call you.`)) return;
+    try {
+      await api(`/blocks/${who.other.id}`, { method: isBlockedNow ? "DELETE" : "PUT" });
+      setBlockedIds((ids) => (isBlockedNow ? ids.filter((i) => i !== who.other.id) : [...ids, who.other.id]));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -694,6 +714,11 @@ export default function ChatApp() {
                     <button type="button" role="menuitem" onClick={() => setPrefs({ archived: !active.archived })}>
                       <Archive size={14} /> {active.archived ? "Unarchive chat" : "Archive chat"}
                     </button>
+                    {!isGroup && (
+                      <button type="button" role="menuitem" onClick={toggleBlock}>
+                        <Ban size={14} /> {blockedIds.includes(active.other.id) ? "Unblock" : "Block"} {active.other.displayName.split(" ")[0]}
+                      </button>
+                    )}
                     {!active.encrypted && keyState === "ready" && (
                       <button type="button" role="menuitem" onClick={turnOnEncryption}>
                         <Lock size={14} /> Turn on end-to-end encryption
@@ -751,7 +776,7 @@ export default function ChatApp() {
                 <Timer size={14} /> New messages disappear after {disappearLabel(disappear)}
               </div>
             )}
-            <div className="thread" role="log" aria-live="polite" ref={thread} onClick={() => setMenuFor(null)}>
+            <div className={`thread wp-${wallpaper}`} role="log" aria-live="polite" ref={thread} onClick={() => setMenuFor(null)}>
               {messages.length === 0 && <p className="text-muted">No messages yet. Say hello.</p>}
               {messages.map((m) => (
                 <div key={m.id} id={`msg-${m.id}`} className={`msg ${m.mine ? "mine" : ""}`}>

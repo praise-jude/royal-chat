@@ -19,6 +19,12 @@ export async function membership(convId: string, userId: string): Promise<Member
   return rows[0] ?? null;
 }
 
+/** True when either person has blocked the other. */
+export async function isBlocked(a: string, b: string): Promise<boolean> {
+  const r = await pool.query("SELECT 1 FROM blocks WHERE (user_id = $1 AND blocked_id = $2) OR (user_id = $2 AND blocked_id = $1)", [a, b]);
+  return !!r.rowCount;
+}
+
 export async function memberIds(convId: string): Promise<string[]> {
   const { rows } = await pool.query("SELECT user_id FROM conversation_members WHERE conversation_id = $1", [convId]);
   return rows.map((r) => r.user_id);
@@ -26,11 +32,11 @@ export async function memberIds(convId: string): Promise<string[]> {
 
 export async function otherMembers(convId: string, userId: string) {
   const { rows } = await pool.query(
-    `SELECT u.id, u.username, u.display_name, u.last_seen FROM conversation_members m JOIN users u ON u.id = m.user_id
+    `SELECT u.id, u.username, u.display_name, u.last_seen, u.show_last_seen FROM conversation_members m JOIN users u ON u.id = m.user_id
      WHERE m.conversation_id = $1 AND m.user_id <> $2`,
     [convId, userId],
   );
-  return rows as { id: string; username: string; display_name: string; last_seen: string | null }[];
+  return rows as { id: string; username: string; display_name: string; last_seen: string | null; show_last_seen: boolean }[];
 }
 
 /** Deletes disappearing messages whose time is up, together with their attached files. */

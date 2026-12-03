@@ -6,7 +6,7 @@ export async function GET(req: Request) {
   const me = await getUser(req);
   if (!me) return fail("Not signed in.", 401);
   const { rows } = await pool.query(
-    `SELECT c.id, c.kind, c.title, c.disappear_secs, c.encrypted, me.pinned_at, me.muted, me.archived, o.id AS other_id, o.username, o.display_name, o.last_seen, o.about, o.avatar_v,
+    `SELECT c.id, c.kind, c.title, c.disappear_secs, c.encrypted, me.pinned_at, me.muted, me.archived, o.id AS other_id, o.username, o.display_name, o.last_seen, o.about, o.avatar_v, o.show_last_seen,
             (SELECT count(*) FROM conversation_members WHERE conversation_id = c.id)::int AS member_count,
             lm.body AS last_body, lm.created_at AS last_at, lm.sender_id AS last_sender, lm.deleted_at AS last_deleted,
             lm.mime AS last_mime, lm.enc AS last_enc, lm.sender_name AS last_sender_name,
@@ -15,7 +15,7 @@ export async function GET(req: Request) {
      FROM conversation_members me
      JOIN conversations c ON c.id = me.conversation_id
      LEFT JOIN LATERAL (
-       SELECT u.id, u.username, u.display_name, u.last_seen, u.about, u.avatar_v FROM conversation_members x JOIN users u ON u.id = x.user_id
+       SELECT u.id, u.username, u.display_name, u.last_seen, u.about, u.avatar_v, u.show_last_seen FROM conversation_members x JOIN users u ON u.id = x.user_id
        WHERE c.kind = 'direct' AND x.conversation_id = c.id AND x.user_id <> $1 LIMIT 1
      ) o ON true
      LEFT JOIN LATERAL (
@@ -44,8 +44,8 @@ export async function GET(req: Request) {
         archived: r.archived,
         disappearSecs: r.disappear_secs,
         encrypted: r.encrypted,
-        online: group ? false : isOnline(r.last_seen),
-        lastSeen: group ? null : r.last_seen,
+        online: group || !r.show_last_seen ? false : isOnline(r.last_seen),
+        lastSeen: group || !r.show_last_seen ? null : r.last_seen,
         last: r.last_at
           ? {
               body: r.last_deleted ? "Message deleted" : r.last_enc ? "🔒 Encrypted message" : label(r.last_body, r.last_mime),

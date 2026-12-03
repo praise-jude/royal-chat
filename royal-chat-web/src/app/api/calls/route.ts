@@ -1,6 +1,6 @@
 import { fail, getUser, json, readJson, tooMany } from "@/server/auth";
 import { createCall, currentCall, iceServers } from "@/server/calls";
-import { membership, otherMembers } from "@/server/conv";
+import { isBlocked, membership, otherMembers } from "@/server/conv";
 import { notifyUsers } from "@/server/notify";
 
 const view = (c: NonNullable<ReturnType<typeof currentCall>>, me: string) => ({
@@ -34,6 +34,7 @@ export async function POST(req: Request) {
   if (mem.kind !== "direct") return fail("Calls are available in one-to-one chats.");
   const other = (await otherMembers(convId, me.id))[0];
   if (!other) return fail("Conversation not found.", 404);
+  if (await isBlocked(me.id, other.id)) return fail("You can't call this person.", 403);
   const call = createCall({
     convId,
     caller: { id: me.id, name: me.displayName },

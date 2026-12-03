@@ -23,9 +23,8 @@ export default function Rail() {
 
   return (
     <nav className="rail" aria-label="Main">
-      <div className="rail-brand" aria-hidden>
-        R
-      </div>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img className="rail-brand" src="/logo.svg" alt="Royal Chat" width={40} height={40} style={{ background: "none", borderRadius: 12 }} />
       {items.map(({ href, label, Icon }) => (
         <Link
           key={label}

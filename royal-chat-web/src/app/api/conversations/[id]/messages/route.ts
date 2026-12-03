@@ -1,6 +1,6 @@
 import { fail, getUser, json, readJson } from "@/server/auth";
 import { pool } from "@/server/db";
-import { membership, otherMembers, purgeExpired } from "@/server/conv";
+import { isBlocked, membership, otherMembers, purgeExpired } from "@/server/conv";
 import { notifyMembers } from "@/server/notify";
 import { isOnline, typingUsers } from "@/server/typing";
 
@@ -15,7 +15,8 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
   if (!mem) return fail("Conversation not found.", 404);
 
   await purgeExpired(id).catch(() => {});
-  if (mem.kind === "direct") {
+  const receipts = (await pool.query("SELECT read_receipts FROM users WHERE id = $1", [me.id])).rows[0]?.read_receipts !== false;
+  if (mem.kind === "direct" && receipts) {
     await pool.query(
       "UPDATE messages SET read_at = now() WHERE conversation_id = $1 AND sender_id <> $2 AND read_at IS NULL AND deleted_at IS NULL",
       [id, me.id],
@@ -44,7 +45,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
   const typers = typingUsers(id, others.map((o) => o.id));
   const peer =
     mem.kind === "direct" && others[0]
-      ? { online: isOnline(others[0].last_seen), lastSeen: others[0].last_seen, typing: typers.length > 0, typingNames: [] as string[] }
+      ? { online: others[0].show_last_seen && isOnline(others[0].last_seen), lastSeen: others[0].show_last_seen ? others[0].last_seen : null, typing: typers.length > 0, typingNames: [] as string[] }
       : {
           online: false,
           lastSeen: null,
@@ -98,6 +99,10 @@ export async function POST(req: Request, ctx: RouteContext<"/api/conversations/[
   const mem = await membership(id, me.id);
   if (!mem) return fail("Conversation not found.", 404);
 
+  if (mem.kind === "direct") {
+    const o = (await otherMembers(id, me.id))[0];
+    if (o && (await isBlocked(me.id, o.id))) return fail("You can't message this person.", 403);
+  }
   const body = await readJson(req);
   const text = String(body?.body ?? "").trim();
   if (text.length > 4000) return fail("Message must be at most 4000 characters.");

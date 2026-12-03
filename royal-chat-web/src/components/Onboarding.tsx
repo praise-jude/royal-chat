@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
+import PasswordInput from "@/components/PasswordInput";
 import { api } from "@/lib/api";
 
-type Step = "welcome" | "register" | "login" | "phone" | "code";
+type Step = "welcome" | "register" | "login" | "phone" | "code" | "forgot" | "reset";
 
 export default function Onboarding() {
   const router = useRouter();
@@ -18,6 +19,9 @@ export default function Onboarding() {
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [needsName, setNeedsName] = useState(false);
+  const [identifier, setIdentifier] = useState("");
+  const [resetCode, setResetCode] = useState("");
+  const [newPassword, setNewPassword] = useState("");
 
   async function sendCode(e: React.FormEvent) {
     e.preventDefault();
@@ -47,6 +51,32 @@ export default function Onboarding() {
     }
   }
 
+  async function sendReset(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await api("/auth/reset/start", { body: { identifier } });
+      setStep("reset");
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy(false);
+  }
+
+  async function finishReset(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await api("/auth/reset/finish", { body: { identifier, code: resetCode, password: newPassword } });
+      router.replace("/");
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -71,9 +101,8 @@ export default function Onboarding() {
     <main className="onboard">
       {step === "welcome" && (
         <div className="onboard-card center">
-          <div className="logo-mark" aria-hidden>
-            R
-          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo.svg" alt="" width={88} height={88} style={{ borderRadius: 24, boxShadow: "0 10px 40px rgba(111,134,255,.45)" }} />
           <h1>Royal Chat</h1>
           <p className="text-muted">Messaging built for the world. Private, fast, and yours.</p>
           <button type="button" className="btn btn-primary block" onClick={() => go("phone")}>
@@ -164,6 +193,48 @@ export default function Onboarding() {
         </form>
       )}
 
+      {step === "forgot" && (
+        <form className="onboard-card" onSubmit={sendReset}>
+          <button type="button" className="btn btn-ghost btn-icon" aria-label="Back" onClick={() => go("login")}>
+            <ArrowLeft size={20} />
+          </button>
+          <h2>Reset your password</h2>
+          <p className="text-muted">Enter your username or phone number. We&apos;ll text a code to the phone number saved on your account.</p>
+          <input className="input" aria-label="Username or phone number" placeholder="Username or +234 801 234 5678" value={identifier} onChange={(e) => setIdentifier(e.target.value)} autoCapitalize="none" autoFocus required />
+          {error && (
+            <p role="alert" style={{ margin: 0, color: "var(--danger)", fontSize: 14 }}>
+              {error}
+            </p>
+          )}
+          <button type="submit" className="btn btn-primary block" disabled={busy || !identifier.trim()}>
+            {busy ? "Sending…" : "Send code"}
+          </button>
+        </form>
+      )}
+
+      {step === "reset" && (
+        <form className="onboard-card" onSubmit={finishReset}>
+          <button type="button" className="btn btn-ghost btn-icon" aria-label="Back" onClick={() => go("forgot")}>
+            <ArrowLeft size={20} />
+          </button>
+          <h2>Choose a new password</h2>
+          <p className="text-muted">If that account has a phone number, a 6-digit code is on its way. No text? Accounts with no phone number saved can&apos;t be reset.</p>
+          <input className="input otp" aria-label="Verification code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="······" value={resetCode} onChange={(e) => setResetCode(e.target.value.replace(/\D/g, "").slice(0, 6))} autoFocus />
+          <label className="field">
+            New password
+            <PasswordInput value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="At least 8 characters" autoComplete="new-password" minLength={8} required />
+          </label>
+          {error && (
+            <p role="alert" style={{ margin: 0, color: "var(--danger)", fontSize: 14 }}>
+              {error}
+            </p>
+          )}
+          <button type="submit" className="btn btn-primary block" disabled={busy || resetCode.length !== 6 || newPassword.length < 8}>
+            {busy ? "Saving…" : "Save and sign in"}
+          </button>
+        </form>
+      )}
+
       {(step === "register" || step === "login") && (
         <form className="onboard-card" onSubmit={submit}>
           <button type="button" className="btn btn-ghost btn-icon" aria-label="Back" onClick={() => go("welcome")}>
@@ -199,9 +270,7 @@ export default function Onboarding() {
           </label>
           <label className="field">
             Password
-            <input
-              className="input"
-              type="password"
+            <PasswordInput
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder={step === "register" ? "At least 8 characters" : "Your password"}
@@ -218,6 +287,11 @@ export default function Onboarding() {
           <button type="submit" className="btn btn-primary block" disabled={busy}>
             {busy ? "Please wait…" : step === "register" ? "Create account" : "Log in"}
           </button>
+          {step === "login" && (
+            <button type="button" className="btn btn-ghost" onClick={() => go("forgot")}>
+              Forgot password?
+            </button>
+          )}
         </form>
       )}
     </main>

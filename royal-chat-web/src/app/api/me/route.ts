@@ -1,9 +1,20 @@
 import { fail, getUser, json, readJson } from "@/server/auth";
 import { pool } from "@/server/db";
+import { maskPhone } from "@/server/phone";
 
 async function profile(id: string) {
-  const r = (await pool.query("SELECT id, username, display_name, about, avatar_v FROM users WHERE id = $1", [id])).rows[0];
-  return { id: r.id, username: r.username, displayName: r.display_name, about: r.about ?? "", avatarV: r.avatar_v as number };
+  const r = (await pool.query("SELECT id, username, display_name, about, avatar_v, phone, read_receipts, show_last_seen, password_hash IS NOT NULL AS has_password FROM users WHERE id = $1", [id])).rows[0];
+  return {
+    id: r.id,
+    username: r.username,
+    displayName: r.display_name,
+    about: r.about ?? "",
+    avatarV: r.avatar_v as number,
+    phoneHint: r.phone ? maskPhone(r.phone) : null,
+    hasPassword: r.has_password as boolean,
+    readReceipts: r.read_receipts as boolean,
+    showLastSeen: r.show_last_seen as boolean,
+  };
 }
 
 export async function GET(req: Request) {
@@ -27,5 +38,7 @@ export async function PATCH(req: Request) {
     if (a.length > 140) return fail("About must be at most 140 characters.");
     await pool.query("UPDATE users SET about = $2 WHERE id = $1", [me.id, a || null]);
   }
+  if (typeof b.readReceipts === "boolean") await pool.query("UPDATE users SET read_receipts = $2 WHERE id = $1", [me.id, b.readReceipts]);
+  if (typeof b.showLastSeen === "boolean") await pool.query("UPDATE users SET show_last_seen = $2 WHERE id = $1", [me.id, b.showLastSeen]);
   return json({ user: await profile(me.id) });
 }

@@ -66,7 +66,7 @@ export async function POST(req: Request) {
     await client.query("DELETE FROM phone_codes WHERE phone = $1", [phone]);
     await client.query("COMMIT");
 
-    const token = await createSession(user.id);
+    const token = await createSession(user.id, req.headers.get("user-agent"));
     return json({ token, user: { id: user.id, username: user.username, displayName: user.display_name } }, 200, {
       "Set-Cookie": sessionCookie(token),
     });

@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import AccountSettings from "@/components/AccountSettings";
 import { settingsNav } from "@/lib/data";
+import { WALLPAPERS, setWallpaper, useWallpaper } from "@/lib/wallpaper";
 
 type Section = (typeof settingsNav)[number];
 
@@ -33,7 +35,7 @@ const ON_OFF = ["On", "Off"];
 
 export default function PrivacySettings() {
   const [section, setSection] = useState<Section>("Privacy & security");
-  const [readReceipts, setReadReceipts] = useState("On");
+  const wallpaper = useWallpaper();
   const [sounds, setSounds] = useState("On");
   const [previews, setPreviews] = useState("On");
   const [theme, setTheme] = useState(() =>
@@ -74,30 +76,7 @@ export default function PrivacySettings() {
       <section className="settings-main" aria-labelledby="section-title">
         <h2 id="section-title">{section}</h2>
 
-        {section === "Privacy & security" && (
-          <>
-            <p className="text-muted">Control who can see your activity and how your account is protected.</p>
-            <Row title="Last seen & online" sub="Everyone" />
-            <Row title="Read receipts" sub={readReceipts}>
-              <Seg label="Read receipts" options={ON_OFF} value={readReceipts} onChange={setReadReceipts} />
-            </Row>
-            <Row title="Two-step verification" sub="Adds a PIN when registering your number">
-              <button type="button" className="btn btn-secondary" disabled title="Needs the backend (later phase)">
-                Enable
-              </button>
-            </Row>
-            <Row title="Blocked contacts" sub="2 contacts">
-              <button type="button" className="btn btn-ghost" disabled>
-                Manage
-              </button>
-            </Row>
-            <Row title="Active sessions" sub="This browser · current">
-              <button type="button" className="btn btn-ghost" disabled>
-                View all
-              </button>
-            </Row>
-          </>
-        )}
+        {section === "Privacy & security" && <AccountSettings />}
 
         {section === "Chats & theme" && (
           <>
@@ -105,6 +84,14 @@ export default function PrivacySettings() {
             <Row title="Theme" sub={theme}>
               <Seg label="Theme" options={["Light", "Dark"]} value={theme} onChange={changeTheme} />
             </Row>
+            <Row title="Chat background" sub={WALLPAPERS.find((w) => w.id === wallpaper)?.label ?? ""} />
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 12, padding: "4px 0 16px" }}>
+              {WALLPAPERS.map((w) => (
+                <button key={w.id} type="button" className={`wp-swatch wp-${w.id}`} aria-pressed={wallpaper === w.id} aria-label={`${w.label} background`} onClick={() => setWallpaper(w.id)}>
+                  <span>{w.label}</span>
+                </button>
+              ))}
+            </div>
           </>
         )}
 
