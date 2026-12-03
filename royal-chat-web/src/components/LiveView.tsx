@@ -43,6 +43,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const touchY = useRef<number | null>(null);
   const chatBox = useRef<HTMLDivElement>(null);
   const ending = useRef(false);
+  const polling = useRef(false);
 
   const sendSig = useCallback((to: string | null, data: unknown) => api(`/lives/${id}/signal`, { body: { to, data } }).catch(() => {}), [id]);
 
@@ -144,24 +145,33 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   // poll room state + hand-shake messages
   useEffect(() => {
     const t = setInterval(async () => {
+      // On a slow connection a check can take longer than a second: never run two at once (they would repeat chat lines and setup messages).
+      if (polling.current) return;
+      polling.current = true;
       try {
         const st = await api<State>(`/lives/${id}?after=${lastChat.current}`);
         if (st.ended) return onExit(host ? "Your live has ended." : "This live has ended.");
         setInfo((old) => ({ ...(old ?? {}), ...st, chat: undefined }));
         if (st.chat?.length) {
           lastChat.current = st.chat[st.chat.length - 1].n;
-          setChat((c) => [...c, ...st.chat!].slice(-150));
+          setChat((c) => {
+            const seen = new Set(c.map((x) => x.n));
+            return [...c, ...st.chat!.filter((x) => !seen.has(x.n))].slice(-150);
+          });
           const gs = st.chat.filter((c) => c.kind === "gift");
           if (gs.length) setFloats((f) => [...f, ...gs.map((g) => ({ k: g.n, emoji: g.emoji ?? "🎁", who: g.name }))]);
         }
         const { signals } = await api<{ signals: Sig[] }>(`/lives/${id}/signal?after=${lastSig.current}`);
         for (const s of signals) {
+          if (s.n <= lastSig.current) continue;
           lastSig.current = s.n;
           if (host) await hostHandle(s);
           else await viewerHandle(s);
         }
       } catch {
         /* transient */
+      } finally {
+        polling.current = false;
       }
     }, 1000);
     return () => clearInterval(t);

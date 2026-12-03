@@ -64,15 +64,15 @@ export default function Rail() {
           href="/settings"
           className="rail-link"
           aria-label="Settings"
-          title="Settings"
+          title={t("Settings")}
           aria-current={current("/settings") ? "page" : undefined}
         >
           <Settings size={22} strokeWidth={1.8} />
-          <span className="rail-label">Settings</span>
+          <span className="rail-label">{t("Settings")}</span>
         </Link>
-        <button type="button" className="rail-link" onClick={logout} aria-label="Log out" title="Log out">
+        <button type="button" className="rail-link" onClick={logout} aria-label="Log out" title={t("Log out")}>
           <LogOut size={22} strokeWidth={1.8} />
-          <span className="rail-label">Log out</span>
+          <span className="rail-label">{t("Log out")}</span>
         </button>
         <div className="avatar rail-avatar" style={{ width: 40, height: 40, fontSize: 14 }} title={me.displayName}>
           {initials(me.displayName)}
