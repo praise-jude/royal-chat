@@ -109,3 +109,19 @@
   .orb, .s3d-phone, .s3d-card, .s3d-orb { animation: none !important; }
   .s3d-stage { transition: none; }
 }
+
+/* inside the floating slab, panes fill the slab instead of the whole window */
+@media (min-width: 901px) {
+  .shell > main, .shell .chats, .shell .settings, .shell .page, .shell .rail { height: 100%; min-height: 0; }
+  .shell > main { overflow: hidden; }
+}
+/* pattern tiles: the pattern repeats, the gradient stretches (no visible seams) */
+.thread { background-size: 220px 220px, 100% 100%; }
+.thread.wp-aurora, .thread.wp-sunset, .wp-swatch.wp-aurora, .wp-swatch.wp-sunset { background-size: 100% 100%; }
+.wp-swatch { background-size: 110px 110px, 100% 100%; }
+/* quieter orbs on phones so they never cover content */
+@media (max-width: 900px) {
+  .orb-a { width: 64px; height: 64px; left: -18px; top: 64vh; opacity: 0.55; }
+  .orb-b { width: 40px; height: 40px; right: 10px; bottom: 90px; opacity: 0.55; }
+  .orb-c, .orb-d { display: none; }
+}
