@@ -21,13 +21,14 @@ const THREATS = [
 ];
 
 const LEET: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s", "!": "i", "€": "e" };
-const norm = (t: string) =>
+// Two readings of the text: letters repeated 3+ times squeezed to two ("fuuuck" -> "fuuck") and to one ("fuuuck" -> "fuck").
+const norm = (t: string, keep: 1 | 2 = 2) =>
   t
     .toLowerCase()
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[0134-57@$!€]/g, (c) => LEET[c] ?? c)
-    .replace(/([a-z])\1{2,}/g, "$1$1");
+    .replace(/([a-z])\1{2,}/g, keep === 2 ? "$1$1" : "$1");
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const reFor = (term: string) => {
@@ -55,9 +56,10 @@ export const refreshWords = () => (custom.at = 0);
 export async function scan(text: string): Promise<string[]> {
   if (!text || text.length < 2) return [];
   const n = norm(text);
+  const m = norm(text, 1);
   const hits = new Set<string>();
-  for (const { w, re } of [...base, ...(await customWords())]) if (re.test(n)) hits.add(w);
-  for (const re of THREATS) if (re.test(n)) hits.add("threat");
+  for (const { w, re } of [...base, ...(await customWords())]) if (re.test(n) || re.test(m)) hits.add(w);
+  for (const re of THREATS) if (re.test(n) || re.test(m)) hits.add("threat");
   return [...hits];
 }
 
