@@ -26,6 +26,7 @@ export default function HomeView() {
   const [viewing, setViewing] = useState<StatusGroup | null>(null);
   const [profile, setProfile] = useState<string | null>(null);
   const [requests, setRequests] = useState(0);
+  const [bdays, setBdays] = useState<Person[]>([]);
   const [msg, setMsg] = useState("");
 
   const loadTop = useCallback(() => {
@@ -34,6 +35,9 @@ export default function HomeView() {
     api<{ groups: StatusGroup[] }>("/updates").then((r) => setGroups(r.groups)).catch(() => {});
     api<{ lives: LiveItem[] }>("/lives").then((r) => setLives(r.lives)).catch(() => {});
     api<{ incoming: unknown[] }>("/friends").then((r) => setRequests(r.incoming.length)).catch(() => {});
+    api<{ contacts: (Person & { birthdayToday: boolean })[] }>("/contacts")
+      .then((r) => setBdays(r.contacts.filter((c) => c.birthdayToday)))
+      .catch(() => {});
   }, []);
   useEffect(() => {
     const t = setTimeout(loadTop, 0);
@@ -97,6 +101,32 @@ export default function HomeView() {
         </div>
       </header>
       {msg && <p role="status" className="text-muted">{msg}</p>}
+
+      {bdays.length > 0 && (
+        <section aria-label="Birthdays today" className="home-hero" style={{ background: "linear-gradient(135deg, rgba(255,211,107,.25), rgba(255,90,122,.15))" }}>
+          <div>
+            <h3 style={{ margin: 0 }}>🎂 Birthdays today</h3>
+            <p className="text-muted" style={{ margin: 0 }}>Make someone&apos;s day.</p>
+          </div>
+          <div className="home-chips">
+            {bdays.map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                className="btn btn-secondary"
+                onClick={() =>
+                  void api<{ id: string }>("/conversations", { body: { username: b.username } }).then(({ id }) => {
+                    sessionStorage.setItem("royal-draft", JSON.stringify({ id, text: `Happy birthday, ${b.displayName.split(" ")[0]}! 🎂🎉` }));
+                    router.push("/");
+                  })
+                }
+              >
+                <Avatar name={b.displayName} size={22} userId={b.id} v={b.avatarV} /> Wish {b.displayName.split(" ")[0]}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section aria-label="Stories">
         <h3 className="section-label" style={{ padding: 0 }}>Stories</h3>

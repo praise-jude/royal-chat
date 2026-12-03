@@ -1,4 +1,4 @@
-export type Me = { id: string; username: string; displayName: string; about?: string | null; avatarV?: number; verified?: boolean };
+export type Me = { id: string; username: string; displayName: string; about?: string | null; avatarV?: number; verified?: boolean; settings?: { sounds?: boolean; fontSize?: "small" | "normal" | "large" } };
 export type Conversation = {
   id: string;
   kind: "direct" | "group";
@@ -27,6 +27,7 @@ export type ChatMessage = {
   at: string;
   read: boolean;
   enc: boolean;
+  auto?: boolean;
   kv: number | null;
   edited: boolean;
   forwarded: boolean;
@@ -154,6 +155,10 @@ export type PublicProfile = {
   music: { title: string } | null;
   gifts: { id: string; emoji: string; name: string; count: number }[];
   friend: FriendState;
+  premium?: boolean;
+  gender?: string;
+  birthday?: string;
+  birthdayToday?: boolean;
   followers: number;
   following: number;
   iFollow: boolean;

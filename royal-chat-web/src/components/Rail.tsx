@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { CircleDashed, House, LogOut, MessageSquare, Phone, Radio, Settings, ShieldCheck, Sparkles, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, initials } from "@/lib/api";
+import { setLang, useT } from "@/lib/i18n";
 import { useAuth } from "./AuthGate";
 import ThemeToggle from "./ThemeToggle";
 
@@ -23,8 +24,14 @@ export default function Rail() {
   const pathname = usePathname();
   const { me, logout } = useAuth();
   const [admin, setAdmin] = useState(false);
+  const t = useT();
   useEffect(() => {
-    api<{ user: { isAdmin?: boolean } }>("/me").then((r) => setAdmin(!!r.user.isAdmin)).catch(() => {});
+    api<{ user: { isAdmin?: boolean; language?: string } }>("/me")
+      .then((r) => {
+        setAdmin(!!r.user.isAdmin);
+        if (r.user.language) setLang(r.user.language);
+      })
+      .catch(() => {});
   }, []);
   const current = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
@@ -42,13 +49,13 @@ export default function Rail() {
           aria-current={current(href) ? "page" : undefined}
         >
           <Icon size={22} strokeWidth={1.8} />
-          <span className="rail-label">{label}</span>
+          <span className="rail-label">{t(label)}</span>
         </Link>
       ))}
       {admin && (
         <Link href="/admin" className="rail-link" aria-label="Admin" title="Admin control center" aria-current={current("/admin") ? "page" : undefined}>
           <ShieldCheck size={22} strokeWidth={1.8} />
-          <span className="rail-label">Admin</span>
+          <span className="rail-label">{t("Admin")}</span>
         </Link>
       )}
       <div className="rail-bottom">

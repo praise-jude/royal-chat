@@ -44,3 +44,22 @@ export async function spendOnGift(from: string, to: string, gift: { id: string; 
     client.release();
   }
 }
+
+/** Adds coins to someone's wallet (invite rewards, admin grants). */
+export async function grantCoins(userId: string, n: number) {
+  await pool.query("INSERT INTO wallets (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [userId]);
+  await pool.query("UPDATE wallets SET coins = coins + $2 WHERE user_id = $1", [userId, n]);
+}
+
+export const INVITE_REWARD = 25;
+export const INVITE_CAP = 20;
+
+/** When someone signs up through an invite link: both get coins (the inviter up to INVITE_CAP friends). */
+export async function rewardInvite(newUserId: string, refUsername: string) {
+  const inviter = (await pool.query("SELECT id FROM users WHERE username = $1 AND id <> $2", [refUsername.trim().toLowerCase(), newUserId])).rows[0];
+  if (!inviter) return;
+  await pool.query("UPDATE users SET invited_by = $2 WHERE id = $1 AND invited_by IS NULL", [newUserId, inviter.id]);
+  const n = (await pool.query("SELECT count(*)::int AS n FROM users WHERE invited_by = $1", [inviter.id])).rows[0].n;
+  await grantCoins(newUserId, INVITE_REWARD);
+  if (n <= INVITE_CAP) await grantCoins(inviter.id, INVITE_REWARD);
+}

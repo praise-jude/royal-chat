@@ -10,7 +10,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/users/[id]/profi
   if (!me) return fail("Not signed in.", 401);
   const { id } = await ctx.params;
   if (!UUID.test(id)) return fail("Not found.", 404);
-  const u = (await pool.query("SELECT id, username, display_name, about, avatar_v, verified FROM users WHERE id = $1", [id])).rows[0];
+  const u = (await pool.query("SELECT id, username, display_name, about, avatar_v, verified, gender, show_birthday, premium_until, to_char(birthday, 'MM-DD') AS bday, to_char(birthday, 'YYYY-MM-DD') AS bfull FROM users WHERE id = $1", [id])).rows[0];
   if (!u) return fail("Not found.", 404);
   const [photos, music, gifts] = await Promise.all([
     pool.query("SELECT id, caption FROM profile_photos WHERE user_id = $1 ORDER BY created_at DESC LIMIT 12", [id]),
@@ -32,6 +32,10 @@ export async function GET(req: Request, ctx: RouteContext<"/api/users/[id]/profi
     about: u.about ?? "",
     avatarV: u.avatar_v,
     verified: u.verified,
+    premium: !!u.premium_until && new Date(u.premium_until).getTime() > Date.now(),
+    gender: u.gender ?? "",
+    birthday: u.bday && (u.show_birthday || u.id === me.id) ? u.bday : "",
+    birthdayToday: !!u.bday && u.show_birthday && u.bday === new Date().toISOString().slice(5, 10),
     me: u.id === me.id,
     blocked: me.id !== id && (await isBlocked(me.id, id)),
     gallery: photos.rows.map((p) => ({ id: p.id, caption: p.caption ?? "" })),

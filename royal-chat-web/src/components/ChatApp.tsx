@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, ArrowLeft, Ban, Bell, BellOff, Gift as GiftIcon, UserPlus, Check, CheckCheck, CornerUpLeft, FileText, Forward, Info, Lock, Mic, MoreHorizontal, Paperclip, Pencil, Phone, Pin, Search, Send, SquarePen, Star, Timer, Trash2, Users, Video, X } from "lucide-react";
+import { Archive, ArrowLeft, Ban, Bell, BellOff, Clock, Gift as GiftIcon, UserPlus, Check, CheckCheck, CornerUpLeft, FileText, Forward, Info, Lock, Mic, MoreHorizontal, Paperclip, Pencil, Phone, Pin, Search, Send, SquarePen, Star, Timer, Trash2, Users, Video, X } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import ForwardDialog from "@/components/ForwardDialog";
 import FriendsPanel from "@/components/FriendsPanel";
@@ -15,6 +15,7 @@ import { enableEncryption, openFile, openMessages, safetyCode, sealFile, sealTex
 import GroupPanel from "@/components/GroupPanel";
 import { useCall } from "@/components/CallProvider";
 import { useLive } from "@/lib/live";
+import { useT } from "@/lib/i18n";
 import { useWallpaper } from "@/lib/wallpaper";
 import { enablePush, pushState } from "@/lib/push";
 import {
@@ -112,12 +113,18 @@ export default function ChatApp() {
   const [showProfile, setShowProfile] = useState(false);
   const [showStarred, setShowStarred] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
+  const [filter, setFilter] = useState<"all" | "unread" | "people" | "groups">("all");
+  const [schedOpen, setSchedOpen] = useState(false);
+  const [schedAt, setSchedAt] = useState("");
+  const [schedMsg, setSchedMsg] = useState("");
+  const audioCtx = useRef<AudioContext | null>(null);
   const [headMenu, setHeadMenu] = useState(false);
   const [disappear, setDisappear] = useState<number | null>(null);
   const [searching, setSearching] = useState(false);
   const [searchQ, setSearchQ] = useState("");
   const [results, setResults] = useState<{ id: number; mine: boolean; sender: string; body: string; at: string }[]>([]);
   const wallpaper = useWallpaper();
+  const t = useT();
   const [blockedIds, setBlockedIds] = useState<string[]>([]);
   const [keyState, setKeyState] = useState<KeyState | null>(null);
   const [plain, setPlain] = useState<Record<number, Plain>>({});
@@ -207,8 +214,37 @@ export default function ChatApp() {
   }, [activeId, pull]);
 
   // Instant updates: the server pushes an event whenever something changes in a chat I belong to.
+  // First tap anywhere unlocks sound (browser rule), so message beeps can play later.
+  useEffect(() => {
+    const unlock = () => {
+      if (!audioCtx.current) {
+        const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AC) audioCtx.current = new AC();
+      }
+      void audioCtx.current?.resume();
+    };
+    window.addEventListener("pointerdown", unlock, { passive: true });
+    return () => window.removeEventListener("pointerdown", unlock);
+  }, []);
+  const beep = useCallback(() => {
+    const c = audioCtx.current;
+    if (!c || c.state !== "running") return;
+    const o = c.createOscillator();
+    const g = c.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(880, c.currentTime);
+    o.frequency.setValueAtTime(1175, c.currentTime + 0.09);
+    g.gain.setValueAtTime(0.0001, c.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.18, c.currentTime + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.22);
+    o.connect(g).connect(c.destination);
+    o.start();
+    o.stop(c.currentTime + 0.25);
+  }, []);
+
   useLive((e) => {
     if (e.type !== "chat") return;
+    if (me?.settings?.sounds !== false && (e.conversationId !== activeId || document.hidden)) beep();
     loadConvs();
     if (e.conversationId === activeId) void pull();
   });
@@ -275,8 +311,10 @@ export default function ChatApp() {
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     const pool = q ? convs : convs.filter((c) => c.archived === showArchived);
-    return q ? pool.filter((c) => c.other.displayName.toLowerCase().includes(q) || c.other.username.includes(q)) : pool;
-  }, [convs, query, showArchived]);
+    const byTab = pool.filter((c) => (filter === "unread" ? c.unread > 0 : filter === "people" ? c.kind === "direct" : filter === "groups" ? c.kind === "group" : true));
+    return q ? byTab.filter((c) => c.other.displayName.toLowerCase().includes(q) || c.other.username.includes(q)) : byTab;
+  }, [convs, query, showArchived, filter]);
+  const unreadTotal = convs.filter((c) => !c.archived).reduce((n, c) => n + (c.unread > 0 ? 1 : 0), 0);
   const shownResults = active?.encrypted
     ? searchQ.trim().length < 2
       ? []
@@ -489,6 +527,34 @@ export default function ChatApp() {
     setTimeout(() => el.classList.remove("flash"), 1600);
   }
 
+  const presets = () => {
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const local = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const now = new Date();
+    const inHour = new Date(now.getTime() + 3600_000);
+    const tonight = new Date(now);
+    tonight.setHours(20, 0, 0, 0);
+    if (tonight.getTime() < now.getTime() + 60_000) tonight.setDate(tonight.getDate() + 1);
+    const tomorrow = new Date(now);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setHours(9, 0, 0, 0);
+    return { now: local(new Date(now.getTime() + 120_000)), list: [["In 1 hour", local(inHour)], ["Tonight 8pm", local(tonight)], ["Tomorrow 9am", local(tomorrow)]] as const };
+  };
+
+  async function scheduleSend() {
+    if (!activeId || !draft.trim() || !schedAt) return;
+    try {
+      const body = await wire(draft.trim());
+      await api("/scheduled", { body: { conversationId: activeId, body, sendAt: new Date(schedAt).toISOString(), replyTo: replyTo?.id } });
+      setSchedMsg("Scheduled ✓ You can cancel it in Settings → Scheduled.");
+      setDraft("");
+      setReplyTo(null);
+      setTimeout(() => setSchedOpen(false), 1400);
+    } catch (e) {
+      setSchedMsg((e as Error).message);
+    }
+  }
+
   function addFiles(list: FileList | File[] | null | undefined) {
     const files = Array.from(list ?? []).filter((f) => f.size > 0);
     if (!files.length) return;
@@ -685,6 +751,21 @@ export default function ChatApp() {
           </div>
         )}
 
+        {!picking && (
+          <div className="chat-tabs" role="tablist" aria-label="Filter chats">
+            {([
+              ["all", "All"],
+              ["unread", "Unread"],
+              ["people", "People"],
+              ["groups", "Groups"],
+            ] as const).map(([k, label]) => (
+              <button key={k} type="button" role="tab" aria-selected={filter === k} onClick={() => setFilter(k)}>
+                {t(label)}
+                {k === "unread" && unreadTotal > 0 && <b>{unreadTotal}</b>}
+              </button>
+            ))}
+          </div>
+        )}
         {announcement && (
           <button type="button" className="notify-banner" style={{ textAlign: "left", display: "block" }} onClick={() => { localStorage.setItem("royal-ann", String(announcement.id)); setAnnouncement(null); }} aria-label="Dismiss announcement">
             <strong>📣 {announcement.title}</strong>
@@ -872,7 +953,7 @@ export default function ChatApp() {
                 <Timer size={14} /> New messages disappear after {disappearLabel(disappear)}
               </div>
             )}
-            <div className={`thread wp-${wallpaper}`} role="log" aria-live="polite" ref={thread} onClick={() => setMenuFor(null)}>
+            <div className={`thread wp-${wallpaper}`} role="log" aria-live="polite" ref={thread} onClick={() => setMenuFor(null)} style={{ fontSize: me?.settings?.fontSize === "large" ? 18 : me?.settings?.fontSize === "small" ? 13 : undefined }}>
               {messages.length === 0 && <p className="text-muted">No messages yet. Say hello.</p>}
               {messages.map((m) => (
                 <div key={m.id} id={`msg-${m.id}`} className={`msg ${m.mine ? "mine" : ""}`}>
@@ -900,6 +981,7 @@ export default function ChatApp() {
                         <AttachmentView a={m.attachment} />
                       ))}
                     {!m.deleted && (m.enc ? (plain[m.id]?.locked ? <em>🔒 Can’t open this message on this device</em> : (plain[m.id]?.text ?? "")) : m.body)}
+                    {m.auto && !m.deleted && <small className="text-muted" style={{ display: "block" }}>🤖 Auto-reply</small>}
                     <div className="meta" style={{ justifyContent: m.mine ? "flex-end" : "flex-start" }}>
                       {m.starred && <Star size={12} fill="currentColor" aria-label="Starred" />}
                       {m.edited && !m.deleted && <span>edited</span>}
@@ -1023,6 +1105,30 @@ export default function ChatApp() {
               </div>
             )}
             <PendingFiles files={pending} onRemove={(i) => setPending((p) => p.filter((_, j) => j !== i))} />
+            {schedOpen && (
+              <div className="sched-pop" role="dialog" aria-label="Send later">
+                <strong>
+                  <Clock size={15} style={{ verticalAlign: "-2px" }} /> Send later
+                </strong>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {presets().list.map(([l, v]) => (
+                    <button key={l} type="button" className="chip" aria-pressed={schedAt === v} onClick={() => setSchedAt(v)}>
+                      {l}
+                    </button>
+                  ))}
+                </div>
+                <input className="input" type="datetime-local" aria-label="Pick date and time" min={presets().now} value={schedAt} onChange={(e) => setSchedAt(e.target.value)} />
+                {schedMsg && <small role="status">{schedMsg}</small>}
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button type="button" className="btn btn-primary" disabled={!schedAt || !draft.trim()} onClick={scheduleSend}>
+                    Schedule
+                  </button>
+                  <button type="button" className="btn btn-ghost" onClick={() => setSchedOpen(false)}>
+                    Close
+                  </button>
+                </div>
+              </div>
+            )}
             <form className="composer" onSubmit={send}>
               <input
                 ref={fileInput}
@@ -1077,6 +1183,11 @@ export default function ChatApp() {
                       }
                     }}
                   />
+                  {draft.trim() && !pending.length && !editing && (
+                    <button type="button" className="btn btn-ghost btn-icon" aria-label="Schedule this message" title="Send later" aria-pressed={schedOpen} onClick={() => { setSchedMsg(""); setSchedAt(""); setSchedOpen((v) => !v); }}>
+                      <Clock size={20} strokeWidth={1.8} />
+                    </button>
+                  )}
                   {draft.trim() || pending.length ? (
                     <button type="submit" className="btn btn-primary">
                       Send

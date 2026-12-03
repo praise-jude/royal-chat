@@ -1,6 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createSession, fail, json, readJson, sessionCookie } from "@/server/auth";
 import { pool } from "@/server/db";
+import { rewardInvite } from "@/server/gifts";
 import { hashCode, normalizePhone } from "@/server/phone";
 import { checkVerify, verifyMode } from "@/server/sms";
 
@@ -48,6 +49,7 @@ export async function POST(req: Request) {
     }
 
     let user = (await client.query("SELECT id, username, display_name FROM users WHERE phone = $1", [phone])).rows[0];
+    const isNew = !user;
     if (!user) {
       // New number: keep the code valid until they supply a name, so they don't have to request another.
       if (displayName.length < 1 || displayName.length > 60) {
@@ -65,6 +67,7 @@ export async function POST(req: Request) {
     }
     await client.query("DELETE FROM phone_codes WHERE phone = $1", [phone]);
     await client.query("COMMIT");
+    if (isNew && typeof body?.ref === "string" && body.ref) void rewardInvite(user.id, body.ref).catch(() => {});
 
     const token = await createSession(user.id, req.headers.get("user-agent"));
     return json({ token, user: { id: user.id, username: user.username, displayName: user.display_name } }, 200, {

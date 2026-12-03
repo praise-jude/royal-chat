@@ -1,6 +1,7 @@
 import { fail, getUser, json, readJson } from "@/server/auth";
 import { pool } from "@/server/db";
 import { isBlocked, membership, otherMembers, purgeExpired } from "@/server/conv";
+import { maybeAutoReply } from "@/server/autoreply";
 import { moderate } from "@/server/moderation";
 import { notifyMembers } from "@/server/notify";
 import { isOnline, typingUsers } from "@/server/typing";
@@ -28,7 +29,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
     [id, me.id],
   );
   const { rows } = await pool.query(
-    `SELECT m.id, m.sender_id, m.body, m.created_at, m.read_at, m.deleted_at, m.reply_to, m.edited_at, m.forwarded, m.expires_at, m.enc, m.key_version,
+    `SELECT m.id, m.sender_id, m.body, m.created_at, m.read_at, m.deleted_at, m.reply_to, m.edited_at, m.forwarded, m.expires_at, m.enc, m.key_version, m.auto,
             EXISTS (SELECT 1 FROM message_stars st WHERE st.message_id = m.id AND st.user_id = $2) AS starred,
             u.display_name AS sender_name, u.verified AS sender_verified,
             a.id AS att_id, a.name AS att_name, a.mime AS att_mime, a.size AS att_size, a.duration_ms AS att_duration,
@@ -78,6 +79,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
         at: r.created_at,
         read: !!r.read_at,
         enc: !!r.enc,
+        auto: !!r.auto,
         kv: r.key_version,
         edited: !!r.edited_at,
         forwarded: !!r.forwarded,
@@ -144,6 +146,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/conversations/[
     "INSERT INTO messages (conversation_id, sender_id, body, reply_to, attachment_id, expires_at, enc, key_version, forwarded) VALUES ($1, $2, $3, $4, $5, CASE WHEN $6::int IS NULL THEN NULL ELSE now() + make_interval(secs => $6::int) END, $7, $8, $9) RETURNING id, created_at",
     [id, me.id, text, replyTo, attachmentId, mem.disappearSecs, enc, kv, body?.forwarded === true],
   );
+  if (!enc && text && mem.kind === "direct") void maybeAutoReply(id, me.id, text);
   if (!enc && text) void moderate(me.id, "message", text, { conversationId: id, ref: String(rows[0].id) });
   void notifyMembers(id, me, mem.kind === "group" ? (mem.title ?? "Group") : null, enc ? "🔒 New message" : preview);
   return json({ message: { id: Number(rows[0].id), at: rows[0].created_at } }, 201);

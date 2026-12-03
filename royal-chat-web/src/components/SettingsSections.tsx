@@ -1,0 +1,580 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Check, Clock, Copy, Crown, Plus, Share2, Trash2 } from "lucide-react";
+import Avatar from "@/components/Avatar";
+import MemberProfile from "@/components/MemberProfile";
+import VerifiedBadge from "@/components/VerifiedBadge";
+import { LANGS, setLang, useLang } from "@/lib/i18n";
+import { api, shortTime, timeLabel, type Person } from "@/lib/api";
+
+type Settings = { sounds: boolean; previews: boolean; muteAll: boolean; quietOn: boolean; quietFrom: string; quietTo: string; tzOffset: number; fontSize: "small" | "normal" | "large" };
+type Rule = { when: string; reply: string };
+export type FullMe = {
+  id: string;
+  username: string;
+  displayName: string;
+  about: string;
+  birthday: string;
+  gender: string;
+  showBirthday: boolean;
+  language: string;
+  premium: boolean;
+  premiumUntil: string | null;
+  settings: Settings;
+  autoReply: { mode: string; text: string; rules: Rule[] };
+};
+
+function useMe() {
+  const [me, setMe] = useState<FullMe | null>(null);
+  const [msg, setMsg] = useState("");
+  const load = useCallback(async () => setMe((await api<{ user: FullMe }>("/me")).user), []);
+  useEffect(() => {
+    const t = setTimeout(() => void load().catch(() => {}), 0);
+    return () => clearTimeout(t);
+  }, [load]);
+  const save = useCallback(async (patch: Record<string, unknown>, ok = "Saved.") => {
+    setMsg("");
+    try {
+      const r = await api<{ user: FullMe }>("/me", { method: "PATCH", body: patch });
+      setMe(r.user);
+      setMsg(ok);
+      return true;
+    } catch (e) {
+      setMsg((e as Error).message);
+      return false;
+    }
+  }, []);
+  return { me, msg, setMsg, save, load };
+}
+
+function Toggle({ label, sub, on, onChange }: { label: string; sub?: string; on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="setting-row">
+      <div>
+        <strong>{label}</strong>
+        {sub && <small className="text-muted">{sub}</small>}
+      </div>
+      <div className="seg" role="group" aria-label={label}>
+        {["On", "Off"].map((v) => (
+          <button key={v} type="button" aria-pressed={on === (v === "On")} onClick={() => onChange(v === "On")}>
+            {v}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Edit info: name, bio, birthday, gender, username. */
+export function ProfileInfo() {
+  const { me, msg, save } = useMe();
+  const [f, setF] = useState({ displayName: "", about: "", birthday: "", gender: "", username: "" });
+  useEffect(() => {
+    if (!me) return;
+    const t = setTimeout(() => setF({ displayName: me.displayName, about: me.about, birthday: me.birthday, gender: me.gender, username: me.username }), 0);
+    return () => clearTimeout(t);
+  }, [me]);
+  if (!me) return <p className="text-muted">Loading…</p>;
+  const today = new Date().toISOString().slice(0, 10);
+  return (
+    <form
+      style={{ display: "grid", gap: 12, maxWidth: 520 }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save(f, "Your info is saved.");
+      }}
+    >
+      <p className="text-muted" style={{ margin: 0 }}>
+        This is what other members see on your profile. To change your photo, pictures or profile song, tap your picture above the chat list.
+      </p>
+      {msg && <p role="status">{msg}</p>}
+      <label>
+        <span className="text-muted">Name</span>
+        <input className="input" value={f.displayName} maxLength={60} onChange={(e) => setF({ ...f, displayName: e.target.value })} required />
+      </label>
+      <label>
+        <span className="text-muted">Username</span>
+        <input className="input" value={f.username} maxLength={30} autoCapitalize="none" spellCheck={false} onChange={(e) => setF({ ...f, username: e.target.value.toLowerCase().replace(/^@/, "") })} />
+      </label>
+      <label>
+        <span className="text-muted">Bio</span>
+        <textarea className="input" rows={3} maxLength={140} placeholder="Tell people about yourself" value={f.about} onChange={(e) => setF({ ...f, about: e.target.value })} />
+        <small className="text-muted">{f.about.length}/140</small>
+      </label>
+      <label>
+        <span className="text-muted">Birthday</span>
+        <input className="input" type="date" max={today} min="1900-01-01" value={f.birthday} onChange={(e) => setF({ ...f, birthday: e.target.value })} />
+      </label>
+      <div>
+        <span className="text-muted">Gender</span>
+        <div className="seg" role="group" aria-label="Gender" style={{ marginTop: 6 }}>
+          {[
+            ["male", "♂ Male"],
+            ["female", "♀ Female"],
+          ].map(([v, l]) => (
+            <button key={v} type="button" aria-pressed={f.gender === v} onClick={() => setF({ ...f, gender: f.gender === v ? "" : v })}>
+              {l}
+            </button>
+          ))}
+        </div>
+      </div>
+      <Toggle label="Show my birthday" sub="Friends and contacts see 🎂 on the day and the date on your profile (never your age)." on={me.showBirthday} onChange={(v) => void save({ showBirthday: v }, "Saved.")} />
+      <button type="submit" className="btn btn-primary">
+        Save my info
+      </button>
+    </form>
+  );
+}
+
+/** Contacts: people I chat with, my friends and people I follow, A to Z. */
+export function ContactsList() {
+  const router = useRouter();
+  const [list, setList] = useState<(Person & { about: string; online: boolean; friend: boolean; following: boolean })[] | null>(null);
+  const [q, setQ] = useState("");
+  const [profile, setProfile] = useState<string | null>(null);
+  useEffect(() => {
+    api<{ contacts: NonNullable<typeof list> }>("/contacts")
+      .then((r) => setList(r.contacts))
+      .catch(() => setList([]));
+  }, []);
+  const shown = (list ?? []).filter((c) => !q.trim() || c.displayName.toLowerCase().includes(q.toLowerCase()) || c.username.includes(q.toLowerCase()));
+  const rows = shown.map((c, i) => ({ c, head: i === 0 || shown[i - 1].displayName[0]?.toUpperCase() !== c.displayName[0]?.toUpperCase() }));
+  return (
+    <>
+      <p className="text-muted">Everyone you chat with, your friends and people you follow.</p>
+      <input className="input" style={{ maxWidth: 420 }} aria-label="Search contacts" placeholder={`Search ${list?.length ?? ""} contacts`} value={q} onChange={(e) => setQ(e.target.value)} />
+      {list?.length === 0 && <p className="text-muted">No contacts yet. Start a chat or follow someone and they&apos;ll appear here.</p>}
+      <div style={{ maxWidth: 520, marginTop: 8 }}>
+        {rows.map(({ c, head }) => {
+          return (
+            <div key={c.id}>
+              {head && (
+                <h4 className="text-muted" style={{ margin: "14px 0 2px" }}>
+                  {c.displayName[0]?.toUpperCase() ?? "#"}
+                </h4>
+              )}
+              <button type="button" className="row" onClick={() => setProfile(c.id)}>
+                <Avatar name={c.displayName} size={42} online={c.online} userId={c.id} v={c.avatarV} />
+                <span className="row-main">
+                  <span className="row-top">
+                    <span>
+                      {c.displayName}
+                      {c.verified && <VerifiedBadge />}
+                    </span>
+                  </span>
+                  <span className="row-preview text-muted">
+                    @{c.username}
+                    {c.friend ? " · Friend" : ""}
+                    {c.following ? " · Following" : ""}
+                  </span>
+                </span>
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      {profile && (
+        <MemberProfile
+          userId={profile}
+          onClose={() => setProfile(null)}
+          onMessage={(username, text) => {
+            void api<{ id: string }>("/conversations", { body: { username } }).then(({ id }) => {
+              sessionStorage.setItem("royal-draft", JSON.stringify({ id, text: text ?? "" }));
+              router.push("/");
+            });
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/** Notifications: sounds, previews, mute all, quiet hours. */
+export function NotificationSettings() {
+  const { me, msg, save } = useMe();
+  const [perm, setPerm] = useState<string>(typeof Notification === "undefined" ? "unsupported" : Notification.permission);
+  if (!me) return <p className="text-muted">Loading…</p>;
+  const s = me.settings;
+  const set = (p: Partial<Settings>) => void save({ settings: { ...p, tzOffset: -new Date().getTimezoneOffset() } }, "Saved.");
+  return (
+    <>
+      <p className="text-muted">Choose how Royal Chat gets your attention.</p>
+      {msg && <p role="status">{msg}</p>}
+      {perm === "default" && (
+        <button type="button" className="btn btn-secondary" onClick={() => Notification.requestPermission().then(setPerm)}>
+          Allow notifications in this browser
+        </button>
+      )}
+      {perm === "denied" && <p className="text-muted">Notifications are blocked in this browser. Allow them from the lock icon next to the address bar.</p>}
+      <Toggle label="Message sounds" sub="A short beep for new messages while the app is open." on={s.sounds} onChange={(v) => set({ sounds: v })} />
+      <Toggle label="Show message previews" sub="Off: notifications just say “New message”." on={s.previews} onChange={(v) => set({ previews: v })} />
+      <Toggle label="Mute all notifications" sub="Calls still ring unless you also turn this on." on={s.muteAll} onChange={(v) => set({ muteAll: v })} />
+      <Toggle label="Quiet hours" sub={s.quietOn ? `No message notifications from ${s.quietFrom} to ${s.quietTo}.` : "Pause message notifications at night."} on={s.quietOn} onChange={(v) => set({ quietOn: v })} />
+      {s.quietOn && (
+        <div className="setting-row" style={{ gap: 10 }}>
+          <label>
+            <span className="text-muted">From </span>
+            <input className="input" type="time" value={s.quietFrom} onChange={(e) => e.target.value && set({ quietFrom: e.target.value })} />
+          </label>
+          <label>
+            <span className="text-muted">To </span>
+            <input className="input" type="time" value={s.quietTo} onChange={(e) => e.target.value && set({ quietTo: e.target.value })} />
+          </label>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Chat settings: text size and message sounds. */
+export function ChatSettings() {
+  const { me, msg, save } = useMe();
+  if (!me) return null;
+  return (
+    <>
+      {msg && <p role="status">{msg}</p>}
+      <div className="setting-row">
+        <div>
+          <strong>Text size</strong>
+          <small className="text-muted">Size of messages in your chats.</small>
+        </div>
+        <div className="seg" role="group" aria-label="Text size">
+          {(["small", "normal", "large"] as const).map((v) => (
+            <button key={v} type="button" aria-pressed={me.settings.fontSize === v} onClick={() => void save({ settings: { fontSize: v } }, "Saved. Open a chat to see it.")}>
+              {v[0].toUpperCase() + v.slice(1)}
+            </button>
+          ))}
+        </div>
+      </div>
+      <Toggle label="Message sounds" sub="A short beep for new messages while the app is open." on={me.settings.sounds} onChange={(v) => void save({ settings: { sounds: v } })} />
+    </>
+  );
+}
+
+export function LanguageSettings() {
+  const { save, msg } = useMe();
+  const lang = useLang();
+  return (
+    <>
+      <p className="text-muted">Menus, tabs and settings change language. Messages are never translated.</p>
+      {msg && <p role="status">{msg}</p>}
+      <div style={{ display: "grid", gap: 6, maxWidth: 380 }}>
+        {LANGS.map((l) => (
+          <button
+            key={l.code}
+            type="button"
+            className="row"
+            aria-pressed={lang === l.code}
+            style={lang === l.code ? { background: "rgba(111,140,255,.2)" } : undefined}
+            onClick={() => {
+              setLang(l.code);
+              void save({ language: l.code }, "Language changed.");
+            }}
+          >
+            <span className="row-main">
+              <span className="row-top">
+                <span>{l.name}</span>
+                {lang === l.code && <Check size={16} />}
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+      <p className="text-muted" style={{ marginTop: 12, fontSize: 13 }}>
+        Hausa, Yorùbá, Igbo and Pidgin are first versions. Tell us what to fix.
+      </p>
+    </>
+  );
+}
+
+/** Accounts: link more accounts and switch between them. */
+export function AccountsSettings() {
+  const [accts, setAccts] = useState<Person[]>([]);
+  const [f, setF] = useState({ username: "", password: "" });
+  const [msg, setMsg] = useState("");
+  const load = useCallback(() => {
+    api<{ accounts: Person[] }>("/accounts")
+      .then((r) => setAccts(r.accounts))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(load, 0);
+    return () => clearTimeout(t);
+  }, [load]);
+  async function switchTo(id: string) {
+    try {
+      await api("/accounts/switch", { body: { id } });
+      window.location.assign("/");
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  }
+  return (
+    <>
+      <p className="text-muted">Add another account and switch between them without logging in again.</p>
+      {msg && <p role="status">{msg}</p>}
+      {accts.map((a) => (
+        <div key={a.id} className="admin-user">
+          <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
+            <Avatar name={a.displayName} size={40} userId={a.id} v={a.avatarV} />
+            <span>
+              <strong>{a.displayName}</strong>
+              <small className="text-muted" style={{ display: "block" }}>
+                @{a.username}
+              </small>
+            </span>
+          </span>
+          <span style={{ display: "flex", gap: 6 }}>
+            <button type="button" className="btn btn-primary" onClick={() => switchTo(a.id)}>
+              Switch
+            </button>
+            <button type="button" className="btn btn-ghost btn-icon" aria-label={`Remove ${a.displayName}`} onClick={() => window.confirm(`Remove ${a.displayName} from this list?`) && api(`/accounts/${a.id}`, { method: "DELETE" }).then(load)}>
+              <Trash2 size={15} />
+            </button>
+          </span>
+        </div>
+      ))}
+      <h3 style={{ marginTop: 18 }}>Add account</h3>
+      <form
+        style={{ display: "grid", gap: 8, maxWidth: 380 }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          api("/accounts", { body: f })
+            .then(() => {
+              setF({ username: "", password: "" });
+              setMsg("Account added. You can switch to it now.");
+              load();
+            })
+            .catch((er) => setMsg((er as Error).message));
+        }}
+      >
+        <input className="input" aria-label="Username or email" placeholder="Username or email of the other account" autoCapitalize="none" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} required />
+        <input className="input" aria-label="Password" type="password" placeholder="Its password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required />
+        <button type="submit" className="btn btn-primary">
+          <Plus size={16} /> Add account
+        </button>
+      </form>
+      <p className="text-muted" style={{ fontSize: 13 }}>
+        Accounts that only use a phone number need a password first (Privacy &amp; security → Password).
+      </p>
+    </>
+  );
+}
+
+/** Royal Premium. */
+export function PremiumSettings() {
+  const [d, setD] = useState<{ premium: boolean; until: string | null; price: number; perks: string[]; coins: number } | null>(null);
+  const [msg, setMsg] = useState("");
+  const load = useCallback(() => {
+    api<NonNullable<typeof d>>("/premium")
+      .then(setD)
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(load, 0);
+    return () => clearTimeout(t);
+  }, [load]);
+  if (!d) return <p className="text-muted">Loading…</p>;
+  return (
+    <>
+      <div className="biz-card" style={{ maxWidth: 520, borderColor: "rgba(255,211,107,.4)", background: "linear-gradient(150deg, rgba(255,211,107,.18), rgba(255,255,255,.03))" }}>
+        <h3 style={{ margin: 0 }}>
+          <Crown size={20} style={{ color: "#ffd36b", verticalAlign: "-3px" }} /> Royal Premium
+        </h3>
+        {d.premium ? <strong style={{ color: "#ffd36b" }}>Active until {timeLabel(d.until!)}</strong> : <span className="text-muted">Get more out of Royal Chat.</span>}
+        <ul style={{ margin: "6px 0 0", paddingLeft: 18, display: "grid", gap: 4 }}>
+          {d.perks.map((p) => (
+            <li key={p}>{p}</li>
+          ))}
+        </ul>
+      </div>
+      {msg && <p role="status">{msg}</p>}
+      <p style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <span className="gift-coins">🪙 {d.coins} coins</span>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() =>
+            api<{ coins: number }>("/premium", { body: { months: 1 } })
+              .then(() => {
+                setMsg(d.premium ? "Premium extended by 30 days." : "Welcome to Royal Premium! 👑");
+                load();
+              })
+              .catch((e) => setMsg((e as Error).message))
+          }
+        >
+          {d.premium ? "Add 30 days" : "Get Premium"} · {d.price} coins
+        </button>
+      </p>
+      <p className="text-muted" style={{ fontSize: 13 }}>
+        Premium is paid for with coins you earn (daily coins, gifts, invites). Card payments aren&apos;t available yet.
+      </p>
+    </>
+  );
+}
+
+/** Auto-reply (AI chat automation). */
+export function AutoReplySettings() {
+  const { me, msg, save } = useMe();
+  const [a, setA] = useState<FullMe["autoReply"]>({ mode: "off", text: "", rules: [] });
+  useEffect(() => {
+    if (!me) return;
+    const t = setTimeout(() => setA(me.autoReply), 0);
+    return () => clearTimeout(t);
+  }, [me]);
+  if (!me) return <p className="text-muted">Loading…</p>;
+  const modes: [string, string, string][] = [
+    ["off", "Off", "No automatic replies."],
+    ["away", "Away message", "Sends your message once an hour to anyone who writes to you."],
+    ["rules", "Smart rules 👑", "Replies depend on keywords in their message (Premium)."],
+    ["ai", "AI reply 👑", "Claude writes a short, polite reply for you (Premium). Without the AI service connected on the server, your away message is sent instead."],
+  ];
+  return (
+    <form
+      style={{ display: "grid", gap: 10, maxWidth: 560 }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save({ autoReply: a }, "Auto-reply saved.");
+      }}
+    >
+      <p className="text-muted" style={{ margin: 0 }}>
+        Let Royal Chat answer for you when you&apos;re busy. It only replies in one-to-one chats that are not end-to-end encrypted, at most once an hour per chat, and marks the message “🤖 Auto-reply”.
+      </p>
+      {msg && <p role="status">{msg}</p>}
+      <div style={{ display: "grid", gap: 6 }}>
+        {modes.map(([v, l, sub]) => (
+          <button key={v} type="button" className="row" aria-pressed={a.mode === v} style={a.mode === v ? { background: "rgba(111,140,255,.2)" } : undefined} onClick={() => setA({ ...a, mode: v })}>
+            <span className="row-main">
+              <span className="row-top">
+                <span>{l}</span>
+                {a.mode === v && <Check size={16} />}
+              </span>
+              <span className="row-preview text-muted" style={{ whiteSpace: "normal" }}>
+                {sub}
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+      {a.mode !== "off" && (
+        <label>
+          <span className="text-muted">{a.mode === "away" ? "Your away message" : "Fallback message"}</span>
+          <textarea className="input" rows={3} maxLength={500} placeholder="Thanks for your message! I'm away right now and will reply as soon as I can." value={a.text} onChange={(e) => setA({ ...a, text: e.target.value })} />
+        </label>
+      )}
+      {a.mode === "rules" && (
+        <div style={{ display: "grid", gap: 8 }}>
+          <strong>If their message contains…</strong>
+          {a.rules.map((r, i) => (
+            <div key={i} style={{ display: "grid", gap: 4, gridTemplateColumns: "1fr 2fr auto" }}>
+              <input className="input" aria-label="Keyword" placeholder="price" maxLength={40} value={r.when} onChange={(e) => setA({ ...a, rules: a.rules.map((x, j) => (j === i ? { ...x, when: e.target.value } : x)) })} />
+              <input className="input" aria-label="Reply" placeholder="Reply with…" maxLength={500} value={r.reply} onChange={(e) => setA({ ...a, rules: a.rules.map((x, j) => (j === i ? { ...x, reply: e.target.value } : x)) })} />
+              <button type="button" className="btn btn-ghost btn-icon" aria-label="Remove rule" onClick={() => setA({ ...a, rules: a.rules.filter((_, j) => j !== i) })}>
+                <Trash2 size={15} />
+              </button>
+            </div>
+          ))}
+          {a.rules.length < 20 && (
+            <button type="button" className="btn btn-secondary" onClick={() => setA({ ...a, rules: [...a.rules, { when: "", reply: "" }] })}>
+              <Plus size={15} /> Add a rule
+            </button>
+          )}
+        </div>
+      )}
+      <button type="submit" className="btn btn-primary">
+        Save auto-reply
+      </button>
+      {!me.premium && (a.mode === "rules" || a.mode === "ai") && <p className="text-muted">Smart rules and AI replies need Royal Premium (Settings → Royal Premium).</p>}
+    </form>
+  );
+}
+
+/** Invite friends: your link, share buttons, and how many joined. */
+export function InviteSettings() {
+  const [d, setD] = useState<{ link: string; invited: number; earned: number; reward: number; cap: number } | null>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    api<NonNullable<typeof d>>("/invite")
+      .then(setD)
+      .catch(() => {});
+  }, []);
+  if (!d) return <p className="text-muted">Loading…</p>;
+  const text = `Join me on Royal Chat! 👑 ${d.link}`;
+  return (
+    <>
+      <p className="text-muted">
+        Invite friends. When they sign up with your link you each get {d.reward} coins (up to {d.cap} friends).
+      </p>
+      <div className="biz-card" style={{ maxWidth: 520 }}>
+        <small className="text-muted">Your invite link</small>
+        <code style={{ wordBreak: "break-all", userSelect: "all" }}>{d.link}</code>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
+          <button type="button" className="btn btn-primary" onClick={() => navigator.clipboard.writeText(d.link).then(() => setCopied(true))}>
+            <Copy size={15} /> {copied ? "Copied!" : "Copy link"}
+          </button>
+          <a className="btn btn-secondary" target="_blank" rel="noopener" href={`https://wa.me/?text=${encodeURIComponent(text)}`}>
+            WhatsApp
+          </a>
+          <a className="btn btn-secondary" href={`sms:?&body=${encodeURIComponent(text)}`}>
+            SMS
+          </a>
+          <a className="btn btn-secondary" href={`mailto:?subject=${encodeURIComponent("Join me on Royal Chat")}&body=${encodeURIComponent(text)}`}>
+            Email
+          </a>
+          {typeof navigator !== "undefined" && "share" in navigator && (
+            <button type="button" className="btn btn-secondary" onClick={() => navigator.share({ title: "Royal Chat", text, url: d.link }).catch(() => {})}>
+              <Share2 size={15} /> More…
+            </button>
+          )}
+        </div>
+      </div>
+      <p>
+        <b>{d.invited}</b> friend{d.invited === 1 ? "" : "s"} joined · <b>{d.earned}</b> coins earned
+      </p>
+    </>
+  );
+}
+
+/** Scheduled messages: see and cancel what's waiting to be sent. */
+export function ScheduledList() {
+  const [items, setItems] = useState<{ id: number; body: string; at: string; status: string; error: string | null; chat: string }[] | null>(null);
+  const load = useCallback(() => {
+    api<{ scheduled: NonNullable<typeof items> }>("/scheduled")
+      .then((r) => setItems(r.scheduled))
+      .catch(() => setItems([]));
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(load, 0);
+    const iv = setInterval(load, 20000);
+    return () => {
+      clearTimeout(t);
+      clearInterval(iv);
+    };
+  }, [load]);
+  return (
+    <>
+      <p className="text-muted">Write a message in any chat, tap the clock next to send, and pick when it should go out. Messages in encrypted chats are encrypted before they are scheduled.</p>
+      {items?.length === 0 && <p className="text-muted">Nothing scheduled.</p>}
+      <div className="admin-table" style={{ maxWidth: 560 }}>
+        {items?.map((s) => (
+          <div key={s.id} className="admin-user">
+            <div style={{ minWidth: 0 }}>
+              <strong>
+                <Clock size={14} style={{ verticalAlign: "-2px" }} /> To {s.chat}
+              </strong>
+              <small style={{ display: "block", whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{s.body}</small>
+              <small className="text-muted">{s.status === "pending" ? `Sends ${timeLabel(s.at)}` : s.status === "sent" ? `Sent ${shortTime(s.at)}` : `Failed: ${s.error ?? "couldn't send"}`}</small>
+            </div>
+            {s.status === "pending" && (
+              <button type="button" className="btn btn-ghost" onClick={() => api(`/scheduled/${s.id}`, { method: "DELETE" }).then(load)}>
+                Cancel
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}

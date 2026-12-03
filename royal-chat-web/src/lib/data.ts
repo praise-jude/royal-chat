@@ -73,9 +73,17 @@ export const chats: Chat[] = [
 ];
 
 export const settingsNav = [
-  "Privacy & security",
+  "Edit info",
+  "Contacts",
   "Chats & theme",
   "Notifications",
+  "Privacy & security",
+  "Language",
+  "Accounts",
+  "Royal Premium",
+  "Auto-reply",
+  "Invite friends",
+  "Scheduled",
   "Royal Business",
 ] as const;
 

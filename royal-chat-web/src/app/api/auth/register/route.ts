@@ -1,6 +1,7 @@
 import { clientIp, createSession, fail, hashPassword, json, readJson, sessionCookie, tooMany } from "@/server/auth";
 import { randomInt } from "node:crypto";
 import { pool } from "@/server/db";
+import { rewardInvite } from "@/server/gifts";
 
 export async function POST(req: Request) {
   if (tooMany(`reg:${clientIp(req)}`, 10)) return fail("Too many attempts. Try again later.", 429);
@@ -24,6 +25,7 @@ export async function POST(req: Request) {
     const username = email && attempt > 0 ? `${base.slice(0, 25)}${randomInt(100, 9999)}` : base;
     try {
       const { rows } = await pool.query("INSERT INTO users (username, display_name, password_hash, email) VALUES ($1, $2, $3, $4) RETURNING id", [username, displayName, hash, email]);
+      if (typeof body.ref === "string" && body.ref) void rewardInvite(rows[0].id, body.ref).catch(() => {});
       const token = await createSession(rows[0].id, req.headers.get("user-agent"));
       return json({ token, user: { id: rows[0].id, username, displayName } }, 201, { "Set-Cookie": sessionCookie(token) });
     } catch (e) {

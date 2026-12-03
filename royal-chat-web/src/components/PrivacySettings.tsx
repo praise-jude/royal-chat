@@ -3,6 +3,8 @@
 import { useState } from "react";
 import AccountSettings from "@/components/AccountSettings";
 import BusinessSettings from "@/components/BusinessSettings";
+import { AccountsSettings, AutoReplySettings, ChatSettings, ContactsList, InviteSettings, LanguageSettings, NotificationSettings, PremiumSettings, ProfileInfo, ScheduledList } from "@/components/SettingsSections";
+import { useT } from "@/lib/i18n";
 import { settingsNav } from "@/lib/data";
 import { WALLPAPERS, setWallpaper, useWallpaper } from "@/lib/wallpaper";
 
@@ -32,13 +34,11 @@ function Row({ title, sub, children }: { title: string; sub: string; children?: 
   );
 }
 
-const ON_OFF = ["On", "Off"];
 
 export default function PrivacySettings() {
-  const [section, setSection] = useState<Section>("Privacy & security");
+  const [section, setSection] = useState<Section>("Edit info");
+  const t = useT();
   const wallpaper = useWallpaper();
-  const [sounds, setSounds] = useState("On");
-  const [previews, setPreviews] = useState("On");
   const [theme, setTheme] = useState(() =>
     typeof document !== "undefined" && document.documentElement.getAttribute("data-theme") === "dark" ? "Dark" : "Light",
   );
@@ -68,16 +68,24 @@ export default function PrivacySettings() {
             onClick={() => setSection(label)}
           >
             <span className="row-main" style={{ fontWeight: 600 }}>
-              {label}
+              {t(label)}
             </span>
           </button>
         ))}
       </nav>
 
       <section className="settings-main" aria-labelledby="section-title">
-        <h2 id="section-title">{section}</h2>
+        <h2 id="section-title">{t(section)}</h2>
 
+        {section === "Edit info" && <ProfileInfo />}
+        {section === "Contacts" && <ContactsList />}
         {section === "Privacy & security" && <AccountSettings />}
+        {section === "Language" && <LanguageSettings />}
+        {section === "Accounts" && <AccountsSettings />}
+        {section === "Royal Premium" && <PremiumSettings />}
+        {section === "Auto-reply" && <AutoReplySettings />}
+        {section === "Invite friends" && <InviteSettings />}
+        {section === "Scheduled" && <ScheduledList />}
 
         {section === "Chats & theme" && (
           <>
@@ -85,6 +93,7 @@ export default function PrivacySettings() {
             <Row title="Theme" sub={theme}>
               <Seg label="Theme" options={["Light", "Dark"]} value={theme} onChange={changeTheme} />
             </Row>
+            <ChatSettings />
             <Row title="Chat background" sub={WALLPAPERS.find((w) => w.id === wallpaper)?.label ?? ""} />
             <div className={`wp-preview thread wp-${wallpaper}`} aria-label="Preview of your chat background">
               <div className="msg">
@@ -104,17 +113,7 @@ export default function PrivacySettings() {
           </>
         )}
 
-        {section === "Notifications" && (
-          <>
-            <p className="text-muted">Preview toggles until the backend exists.</p>
-            <Row title="Message sounds" sub={sounds}>
-              <Seg label="Message sounds" options={ON_OFF} value={sounds} onChange={setSounds} />
-            </Row>
-            <Row title="Show previews" sub={previews}>
-              <Seg label="Show previews" options={ON_OFF} value={previews} onChange={setPreviews} />
-            </Row>
-          </>
-        )}
+        {section === "Notifications" && <NotificationSettings />}
 
         {section === "Royal Business" && <BusinessSettings />}
       </section>

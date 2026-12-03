@@ -1,6 +1,7 @@
 import { fail, getUser, json, readJson } from "@/server/auth";
 import { pool } from "@/server/db";
 import { membership } from "@/server/conv";
+import { premiumOf } from "@/server/settings";
 
 // My own per-chat settings: pin to top (max 3), mute notifications, archive.
 export async function PATCH(req: Request, ctx: RouteContext<"/api/conversations/[id]/prefs">) {
@@ -13,7 +14,8 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/conversations/
   if (typeof b.pinned === "boolean") {
     if (b.pinned) {
       const n = (await pool.query("SELECT count(*)::int AS n FROM conversation_members WHERE user_id = $1 AND pinned_at IS NOT NULL AND conversation_id <> $2", [me.id, id])).rows[0].n;
-      if (n >= 3) return fail("You can pin up to 3 chats.");
+      const limit = (await premiumOf(me.id)) ? 10 : 3;
+      if (n >= limit) return fail(limit === 3 ? "You can pin up to 3 chats. Royal Premium raises this to 10." : "You can pin up to 10 chats.");
     }
     await pool.query("UPDATE conversation_members SET pinned_at = CASE WHEN $3 THEN now() ELSE NULL END WHERE conversation_id = $1 AND user_id = $2", [id, me.id, b.pinned]);
   }

@@ -2,21 +2,21 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Gift, Mic, MicOff, Radio, Send, Users, Video, VideoOff, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Coins, Gift, Mic, MicOff, Radio, Send, Users, Video, VideoOff, X } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import GiftTray from "@/components/GiftTray";
 import MemberProfile from "@/components/MemberProfile";
 import VerifiedBadge from "@/components/VerifiedBadge";
-import { api } from "@/lib/api";
+import { api, type Wallet } from "@/lib/api";
 
 type LiveItem = { id: string; title: string; host: { id: string; name: string; avatarV: number; verified: boolean }; viewers: number; startedAt: number; mine: boolean };
-type Chat = { n: number; kind: "chat" | "gift" | "join"; user: string; name: string; text: string; emoji?: string; qty?: number };
+type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
 type Sig = { n: number; from: string; data: { type: "offer" | "answer"; sdp: string } | { type: "ice"; candidate: RTCIceCandidateInit } | { type: "bye" } };
 type State = { ended: boolean; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; chat?: Chat[]; iceServers?: Ice };
 
 /** Live rooms: go live from your camera, or watch someone live. Video goes straight from the host to each viewer (up to 8 viewers). */
-function Room({ id, host, onExit }: { id: string; host: boolean; onExit: (msg?: string) => void }) {
+function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExit: (msg?: string) => void; onSwitch: (id: string) => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const pcs = useRef(new Map<string, RTCPeerConnection>());
   const pendingIce = useRef(new Map<string, RTCIceCandidateInit[]>());
@@ -36,6 +36,11 @@ function Room({ id, host, onExit }: { id: string; host: boolean; onExit: (msg?: 
   const [camOff, setCamOff] = useState(false);
   const [connected, setConnected] = useState(host);
   const [profile, setProfile] = useState<string | null>(null);
+  const [following, setFollowing] = useState<boolean | null>(null);
+  const [coins, setCoins] = useState<number | null>(null);
+  const [toast, setToast] = useState("");
+  const [others, setOthers] = useState<LiveItem[]>([]);
+  const touchY = useRef<number | null>(null);
   const chatBox = useRef<HTMLDivElement>(null);
   const ending = useRef(false);
 
@@ -162,6 +167,68 @@ function Room({ id, host, onExit }: { id: string; host: boolean; onExit: (msg?: 
     return () => clearInterval(t);
   }, [id, host, hostHandle, viewerHandle, onExit]);
 
+  // Viewers: do I follow the host already, and how many coins do I have?
+  const hostUserId = info?.host?.id;
+  useEffect(() => {
+    if (host || !hostUserId) return;
+    api<{ iFollow: boolean }>(`/users/${hostUserId}/profile`).then((r) => setFollowing(r.iFollow)).catch(() => {});
+    api<Wallet>("/wallet").then((w) => setCoins(w.coins)).catch(() => {});
+  }, [host, hostUserId]);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(""), 2500);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // Other people who are live right now (so you can hop to them, like a live feed).
+  useEffect(() => {
+    const load = () => api<{ lives: LiveItem[] }>("/lives").then((r) => setOthers(r.lives.filter((l) => l.id !== id))).catch(() => {});
+    const first = setTimeout(load, 0);
+    const iv = setInterval(load, 5000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(iv);
+    };
+  }, [id]);
+  const hop = useCallback(
+    (dir: 1 | -1) => {
+      if (host || !others.length) return;
+      const next = dir === 1 ? others[0] : others[others.length - 1];
+      onSwitch(next.id);
+    },
+    [host, others, onSwitch],
+  );
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.tagName === "INPUT") return;
+      if (e.key === "ArrowDown") hop(1);
+      if (e.key === "ArrowUp") hop(-1);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [hop]);
+
+  async function toggleFollow() {
+    if (!hostUserId) return;
+    try {
+      await api(`/follow/${hostUserId}`, following ? { method: "DELETE" } : { method: "PUT", body: { liveId: id } });
+      setFollowing(!following);
+      setToast(following ? "Unfollowed" : `You're following ${info?.host?.name.split(" ")[0] ?? "them"} 🎉`);
+    } catch (e) {
+      setToast((e as Error).message);
+    }
+  }
+
+  async function quickGift(giftId: string) {
+    if (!hostUserId) return;
+    try {
+      const r = await api<{ coins: number }>("/gifts", { body: { toUserId: hostUserId, gift: giftId, qty: 1, liveId: id } });
+      setCoins(r.coins);
+    } catch (e) {
+      setToast((e as Error).message);
+    }
+  }
+
   useEffect(() => {
     chatBox.current?.scrollTo({ top: chatBox.current.scrollHeight });
   }, [chat.length]);
@@ -188,7 +255,17 @@ function Room({ id, host, onExit }: { id: string; host: boolean; onExit: (msg?: 
   const hostName = info?.host?.name ?? "";
   return (
     <div className="live-room">
-      <div className="live-stage">
+      <div
+        className="live-stage"
+        onTouchStart={(e) => (touchY.current = e.touches[0].clientY)}
+        onTouchEnd={(e) => {
+          if (touchY.current === null) return;
+          const dy = e.changedTouches[0].clientY - touchY.current;
+          touchY.current = null;
+          if (dy < -70) hop(1);
+          else if (dy > 70) hop(-1);
+        }}
+      >
         <video ref={video} playsInline autoPlay muted={host} aria-label={host ? "Your camera" : `${hostName}'s live`} />
         <div className="live-top">
           <span className="live-tag">
@@ -199,7 +276,12 @@ function Room({ id, host, onExit }: { id: string; host: boolean; onExit: (msg?: 
           </span>
           {info?.title && <span className="chip-glass">{info.title}</span>}
           {host && (info?.coins ?? 0) > 0 && <span className="chip-glass">💎 {info?.coins}</span>}
-          <button type="button" className="btn btn-ghost btn-icon" style={{ marginLeft: "auto", background: "rgba(0,0,0,.5)" }} aria-label={host ? "End live" : "Leave live"} onClick={host ? end : () => onExit()}>
+          {!host && info?.host && (
+            <button type="button" className={`btn ${following ? "btn-secondary" : "btn-primary"}`} style={{ marginLeft: "auto" }} aria-pressed={!!following} onClick={toggleFollow}>
+              {following ? "Following ✓" : `+ Follow ${info.host.name.split(" ")[0]}`}
+            </button>
+          )}
+          <button type="button" className="btn btn-ghost btn-icon" style={{ marginLeft: host || !info?.host ? "auto" : 0, background: "rgba(0,0,0,.5)" }} aria-label={host ? "End live" : "Leave live"} onClick={host ? end : () => onExit()}>
             <X size={18} />
           </button>
         </div>
@@ -207,6 +289,22 @@ function Room({ id, host, onExit }: { id: string; host: boolean; onExit: (msg?: 
         {err && (
           <p role="alert" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", margin: 0, padding: 20, textAlign: "center", color: "#ffb3bd" }}>
             {err}
+          </p>
+        )}
+        {!host && others.length > 0 && (
+          <div className="live-hop">
+            <button type="button" aria-label="Previous live" onClick={() => hop(-1)}>
+              <ChevronUp size={22} />
+            </button>
+            <small>Swipe up for the next live</small>
+            <button type="button" aria-label="Next live" onClick={() => hop(1)}>
+              <ChevronDown size={22} />
+            </button>
+          </div>
+        )}
+        {toast && (
+          <p role="status" style={{ position: "absolute", top: 64, left: "50%", transform: "translateX(-50%)", margin: 0, padding: "6px 16px", borderRadius: 999, background: "rgba(0,0,0,.7)" }}>
+            {toast}
           </p>
         )}
         {floats.slice(0, 3).map((f) => (
@@ -231,17 +329,43 @@ function Room({ id, host, onExit }: { id: string; host: boolean; onExit: (msg?: 
             </button>
           )}
         </div>
+        {!host && (
+          <div className="live-quick" aria-label="Quick gifts">
+            <span className="gift-coins">
+              <Coins size={14} /> {coins ?? "…"}
+            </span>
+            {[
+              ["heart", "💖", 5],
+              ["rose", "🌹", 10],
+              ["diamond", "💎", 100],
+              ["crown", "👑", 200],
+            ].map(([gid, emoji, cost]) => (
+              <button key={gid as string} type="button" className="live-quick-btn" aria-label={`Send ${gid} for ${cost} coins`} disabled={(coins ?? 0) < (cost as number)} onClick={() => quickGift(gid as string)}>
+                {emoji}
+                <small>{cost}</small>
+              </button>
+            ))}
+            <button type="button" className="live-quick-btn more" aria-label="More gifts" aria-pressed={gifts} onClick={() => setGifts((g) => !g)}>
+              <Gift size={20} />
+              <small>More</small>
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="live-side">
         <div className="live-chat" ref={chatBox} aria-live="polite">
           {chat.length === 0 && <p className="text-muted">No messages yet. Say hi 👋</p>}
           {chat.map((c) => (
-            <p key={c.n} className={c.kind === "gift" ? "gift-line" : c.kind === "join" ? "join-line" : undefined}>
+            <p key={c.n} className={c.kind === "gift" ? "gift-line" : c.kind === "join" ? "join-line" : c.kind === "follow" ? "gift-line" : undefined}>
               {c.kind === "gift" ? (
                 <>
                   {c.emoji} {c.name} sent {c.qty && c.qty > 1 ? `${c.qty} × ` : "a "}
                   {c.text}
+                </>
+              ) : c.kind === "follow" ? (
+                <>
+                  ➕ <b>{c.name}</b> followed the host
                 </>
               ) : c.kind === "join" ? (
                 <>
@@ -256,6 +380,41 @@ function Room({ id, host, onExit }: { id: string; host: boolean; onExit: (msg?: 
             </p>
           ))}
         </div>
+        {others.length > 0 && (
+          <div className="live-others" aria-label="Other lives">
+            <b>{others.length} other live{others.length > 1 ? "s" : ""} now</b>
+            <div>
+              {others.slice(0, 8).map((l) =>
+                host ? (
+                  <a key={l.id} href={`/live?watch=${l.id}`} target="_blank" rel="noopener" className="live-other">
+                    <Avatar name={l.host.name} size={34} ring="new" userId={l.host.id} v={l.host.avatarV} />
+                    <span>{l.host.name.split(" ")[0]}</span>
+                    <small>👁 {l.viewers}</small>
+                  </a>
+                ) : (
+                  <button key={l.id} type="button" className="live-other" onClick={() => onSwitch(l.id)}>
+                    <Avatar name={l.host.name} size={34} ring="new" userId={l.host.id} v={l.host.avatarV} />
+                    <span>{l.host.name.split(" ")[0]}</span>
+                    <small>👁 {l.viewers}</small>
+                  </button>
+                ),
+              )}
+            </div>
+          </div>
+        )}
+        {host && chat.some((c) => c.kind === "gift") && (
+          <div className="top-gifters" aria-label="Top gifters">
+            <b>Top gifters</b>
+            {Object.entries(chat.filter((c) => c.kind === "gift").reduce<Record<string, number>>((m, c) => ({ ...m, [c.name]: (m[c.name] ?? 0) + (c.qty ?? 1) }), {}))
+              .sort((a, b) => b[1] - a[1])
+              .slice(0, 3)
+              .map(([n, q], i) => (
+                <span key={n}>
+                  {["🥇", "🥈", "🥉"][i]} {n} ×{q}
+                </span>
+              ))}
+          </div>
+        )}
         <form onSubmit={say} style={{ display: "flex", gap: 8 }}>
           <input className="input" aria-label="Say something" placeholder="Say something…" value={text} maxLength={300} onChange={(e) => setText(e.target.value)} />
           <button type="submit" className="btn btn-primary btn-icon" aria-label="Send">
@@ -316,8 +475,10 @@ export default function LiveView() {
   if (room)
     return (
       <Room
+        key={room.id}
         id={room.id}
         host={room.host}
+        onSwitch={(nid) => setRoom({ id: nid, host: false })}
         onExit={(m) => {
           setRoom(null);
           if (m) setNote(m);

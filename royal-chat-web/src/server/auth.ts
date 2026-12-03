@@ -1,6 +1,7 @@
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { pool } from "./db";
+import { ensureScheduler } from "./scheduler";
 
 const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
 
@@ -74,6 +75,7 @@ export async function getUser(req: Request): Promise<AuthUser | null> {
   );
   if (!rows[0]) return null;
   touch(rows[0].id);
+  ensureScheduler();
   return { id: rows[0].id, username: rows[0].username, displayName: rows[0].display_name };
 }
 

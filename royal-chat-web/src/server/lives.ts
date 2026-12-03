@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 // viewer over WebRTC, so a room is limited to a handful of viewers until a media server is added.
 export const MAX_VIEWERS = 8;
 
-export type LiveChat = { n: number; kind: "chat" | "gift" | "join"; user: string; name: string; text: string; emoji?: string; qty?: number; at: number };
+export type LiveChat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number; at: number };
 type Signal = { n: number; from: string; to: string; data: unknown };
 export type Live = {
   id: string;

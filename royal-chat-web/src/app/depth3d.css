@@ -259,3 +259,32 @@
   .rail-link { min-width: 0 !important; flex: 1 1 0; padding-inline: 0; }
   .rail-label { font-size: 9.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
+
+/* live: quick gifts on the video, top gifters */
+.live-quick { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 6px; align-items: center; padding: 6px 8px; border-radius: 999px; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(10px); }
+.live-quick-btn { all: unset; cursor: pointer; display: grid; justify-items: center; min-width: 44px; padding: 4px 6px; border-radius: 14px; font-size: 22px; line-height: 1.1; transition: transform 0.12s; }
+.live-quick-btn:hover:not(:disabled) { transform: translateY(-3px) scale(1.1); background: rgba(255, 255, 255, 0.12); }
+.live-quick-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.live-quick-btn small { font-size: 10px; color: #ffd36b; }
+.live-quick-btn.more[aria-pressed="true"] { background: rgba(111, 140, 255, 0.4); }
+.top-gifters { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 8px 12px; border-radius: 14px; background: rgba(255, 211, 107, 0.1); border: 1px solid rgba(255, 211, 107, 0.25); font-size: 13px; }
+
+/* live: hop between lives */
+.live-hop { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); display: grid; justify-items: center; gap: 6px; }
+.live-hop button { width: 42px; height: 42px; border-radius: 50%; border: 0; display: grid; place-items: center; color: #fff; cursor: pointer; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(8px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3); }
+.live-hop button:hover { background: rgba(111, 140, 255, 0.55); }
+.live-hop small { writing-mode: vertical-rl; font-size: 11px; opacity: 0.8; text-shadow: 0 1px 4px #000; }
+.live-others { display: grid; gap: 6px; padding: 8px 10px; border-radius: 16px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); font-size: 13px; }
+.live-others > div { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+.live-other { all: unset; cursor: pointer; flex: none; display: grid; justify-items: center; gap: 1px; padding: 6px 8px; border-radius: 14px; width: 64px; text-align: center; }
+.live-other:hover { background: rgba(255, 255, 255, 0.1); }
+.live-other span { font-size: 12px; max-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-other small { font-size: 10px; opacity: 0.7; }
+
+/* chat filter tabs, schedule popover */
+.chat-tabs { display: flex; gap: 6px; padding: 0 12px 8px; overflow-x: auto; }
+.chat-tabs button { border: 1px solid rgba(255, 255, 255, 0.14); background: transparent; color: inherit; border-radius: 999px; padding: 5px 14px; cursor: pointer; font: inherit; font-size: 13px; white-space: nowrap; display: inline-flex; gap: 6px; align-items: center; }
+.chat-tabs button[aria-selected="true"] { background: linear-gradient(180deg, #6f8cff, #7c45f0); border-color: transparent; color: #fff; box-shadow: 0 6px 14px rgba(90, 80, 255, 0.45); }
+.chat-tabs b { background: #ff5468; color: #fff; border-radius: 999px; font-size: 11px; padding: 0 6px; }
+.sched-pop { display: grid; gap: 8px; margin: 0 12px; padding: 12px; border-radius: 18px; background: linear-gradient(180deg, #1b1f58, #0b0e34); border: 1px solid rgba(255, 255, 255, 0.16); box-shadow: 0 -12px 34px rgba(0, 0, 0, 0.5); }
+.chip[aria-pressed="true"] { background: linear-gradient(180deg, #6f8cff, #7c45f0); color: #fff; }

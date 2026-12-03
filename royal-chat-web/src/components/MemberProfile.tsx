@@ -82,7 +82,17 @@ export default function MemberProfile({ userId, onClose, onMessage }: { userId: 
               {p.displayName}
               {p.verified && <VerifiedBadge size={18} />}
             </h3>
-            <span className="text-muted">@{p.username}</span>
+            <span className="text-muted">
+              @{p.username}
+              {p.gender === "male" ? " · ♂" : p.gender === "female" ? " · ♀" : ""}
+              {p.premium ? " · 👑 Premium" : ""}
+            </span>
+            {p.birthday && (
+              <span className="text-muted" style={{ fontSize: 13 }}>
+                {p.birthdayToday ? "🎂 Birthday today! " : "🎂 "}
+                {new Date(`2000-${p.birthday}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "long" })}
+              </span>
+            )}
             {p.about && <p style={{ margin: 0 }}>{p.about}</p>}
             <span className="text-muted" style={{ fontSize: 13 }}>
               <b style={{ color: "var(--color-text)" }}>{p.followers}</b> follower{p.followers === 1 ? "" : "s"} · <b style={{ color: "var(--color-text)" }}>{p.following}</b> following
