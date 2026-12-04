@@ -11,6 +11,7 @@ export async function POST(req: Request) {
   // The first box takes a username or an email address. With an email we make the username for them.
   const raw = String(body.username ?? body.email ?? "").trim().toLowerCase();
   const email = raw.includes("@") ? raw : null;
+  if (email) return fail("Sign-up with an email now needs a code we send to it. Update the app, or use the website.", 400);
   if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail("Enter a valid email address.");
   if (email && email.length > 254) return fail("That email address is too long.");
   const base = email ? (email.split("@")[0].replace(/[^a-z0-9._]/g, "").slice(0, 22).padEnd(3, "0") || "user000") : raw;

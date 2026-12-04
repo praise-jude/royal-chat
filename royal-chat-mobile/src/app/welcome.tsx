@@ -7,7 +7,7 @@ import { api, ApiError } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { Button, Grad, Screen, T, inputStyle } from "@/components/ui";
 
-type Step = "welcome" | "register" | "login" | "phone" | "code" | "forgot" | "reset";
+type Step = "welcome" | "register" | "login" | "phone" | "code" | "forgot" | "reset" | "emailcode";
 
 function Field({ label, secureTextEntry, ...rest }: { label: string } & React.ComponentProps<typeof TextInput>) {
   const { colors } = useTheme();
@@ -39,7 +39,7 @@ function Field({ label, secureTextEntry, ...rest }: { label: string } & React.Co
 export default function Welcome() {
   const router = useRouter();
   const { colors } = useTheme();
-  const { signIn, signInWithPhone, resetPassword } = useSession();
+  const { signIn, signInWithPhone, signInWithEmailCode, resetPassword } = useSession();
   const [step, setStep] = useState<Step>("welcome");
   const [displayName, setDisplayName] = useState("");
   const [username, setUsername] = useState("");
@@ -52,6 +52,9 @@ export default function Welcome() {
   const [identifier, setIdentifier] = useState("");
   const [resetCode, setResetCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [emailMode, setEmailMode] = useState<"signup" | "login">("signup");
+  const [emailTo, setEmailTo] = useState("");
+  const [ecode, setEcode] = useState("");
 
   const go = (s: Step) => {
     setStep(s);
@@ -107,10 +110,61 @@ export default function Welcome() {
     }
   }
 
+  // Email: we email a 6-digit code first (sign-up) or instead of a password (sign-in).
+  async function emailLoginCode() {
+    if (!username.includes("@")) return setError("Type your email address in the box above first.");
+    setBusy(true);
+    setError("");
+    try {
+      await api("/auth/email/login/start", { body: { email: username.trim() } });
+      setEmailMode("login");
+      setEmailTo(username.trim());
+      setEcode("");
+      setStep("emailcode");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    setBusy(false);
+  }
+
+  async function verifyEmail() {
+    setBusy(true);
+    setError("");
+    try {
+      await signInWithEmailCode(emailMode, { email: emailTo, code: ecode });
+      router.replace("/chats");
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  async function resendEmail() {
+    setBusy(true);
+    setError("");
+    try {
+      if (emailMode === "signup") await api("/auth/email/start", { body: { email: emailTo, displayName: displayName.trim(), password } });
+      else await api("/auth/email/login/start", { body: { email: emailTo } });
+      setError("A new code is on its way.");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    setBusy(false);
+  }
+
   async function submit() {
     setBusy(true);
     setError("");
     try {
+      if (step === "register" && username.includes("@")) {
+        await api("/auth/email/start", { body: { email: username.trim(), displayName: displayName.trim(), password } });
+        setEmailMode("signup");
+        setEmailTo(username.trim());
+        setEcode("");
+        setStep("emailcode");
+        setBusy(false);
+        return;
+      }
       await signIn(step === "register" ? "register" : "login", {
         username: username.trim().toLowerCase(),
         password,
@@ -140,7 +194,7 @@ export default function Welcome() {
                 Messaging built for the world. Private, fast, and yours.
               </T>
               <Button label="Sign in or sign up with phone number" onPress={() => go("phone")} style={{ alignSelf: "stretch" }} />
-              <Button label="Create an account with a username" kind="secondary" onPress={() => go("register")} style={{ alignSelf: "stretch" }} />
+              <Button label="Create an account with email or username" kind="secondary" onPress={() => go("register")} style={{ alignSelf: "stretch" }} />
               <Button label="I already have an account" kind="secondary" onPress={() => go("login")} style={{ alignSelf: "stretch" }} />
             </View>
           ) : step === "phone" ? (
@@ -198,8 +252,8 @@ export default function Welcome() {
               <T heavy size={26}>
                 Reset your password
               </T>
-              <T muted>Enter your username or phone number. We&apos;ll text a code to the phone number saved on your account.</T>
-              <Field label="Username or phone number" value={identifier} onChangeText={setIdentifier} placeholder="Username or +234 801 234 5678" autoCapitalize="none" autoCorrect={false} autoFocus />
+              <T muted>Enter your email, username or phone number. We&apos;ll send a code to the email or phone saved on your account.</T>
+              <Field label="Email, username or phone number" value={identifier} onChangeText={setIdentifier} placeholder="you@mail.com, username or +234 801 234 5678" autoCapitalize="none" autoCorrect={false} autoFocus />
               {error ? (
                 <T size={14} style={{ color: "#ff6b7a" }}>
                   {error}
@@ -207,6 +261,24 @@ export default function Welcome() {
               ) : null}
               <View style={{ flex: 1 }} />
               <Button label={busy ? "Sending…" : "Send code"} disabled={busy || !identifier.trim()} onPress={sendReset} />
+            </>
+          ) : step === "emailcode" ? (
+            <>
+              <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => go(emailMode === "signup" ? "register" : "login")} hitSlop={8}>
+                <ArrowLeft size={24} color={colors.text} />
+              </Pressable>
+              <T heavy size={26}>
+                Check your email
+              </T>
+              <T muted>We sent a 6-digit code to {emailTo}. It can take a minute, and may be in your spam folder.</T>
+              <Field label="Verification code" value={ecode} onChangeText={(v) => setEcode(v.replace(/\D/g, "").slice(0, 6))} placeholder="······" keyboardType="number-pad" textContentType="oneTimeCode" maxLength={6} autoFocus />
+              {error ? (
+                <T size={14} style={{ color: error.startsWith("A new code") ? colors.text : "#ff6b7a" }}>
+                  {error}
+                </T>
+              ) : null}
+              <Button label={busy ? "Checking…" : emailMode === "signup" ? "Verify and create my account" : "Verify and sign in"} disabled={busy || ecode.length !== 6} onPress={verifyEmail} />
+              <Button label="Send the code again" kind="secondary" disabled={busy} onPress={resendEmail} />
             </>
           ) : step === "reset" ? (
             <>
@@ -216,7 +288,7 @@ export default function Welcome() {
               <T heavy size={26}>
                 Choose a new password
               </T>
-              <T muted>If that account has a phone number, a 6-digit code is on its way. Accounts with no phone number saved can&apos;t be reset.</T>
+              <T muted>If that account exists, a 6-digit code is on its way: to its email, or by text to its phone. Check your spam folder too.</T>
               <Field label="Verification code" value={resetCode} onChangeText={(v) => setResetCode(v.replace(/\D/g, "").slice(0, 6))} placeholder="······" keyboardType="number-pad" textContentType="oneTimeCode" maxLength={6} autoFocus />
               <Field label="New password" value={newPassword} onChangeText={setNewPassword} placeholder="At least 8 characters" secureTextEntry autoCapitalize="none" />
               {error ? (
@@ -261,6 +333,7 @@ export default function Welcome() {
                   {error}
                 </T>
               ) : null}
+              {step === "login" ? <Button label="Email me a sign-in code" kind="secondary" disabled={busy} onPress={emailLoginCode} /> : null}
               {step === "login" ? <Button label="Sign in with a text-message code" kind="secondary" onPress={() => go("phone")} /> : null}
               {step === "login" ? <Button label="Forgot password?" kind="secondary" onPress={() => go("forgot")} /> : null}
               <View style={{ flex: 1 }} />

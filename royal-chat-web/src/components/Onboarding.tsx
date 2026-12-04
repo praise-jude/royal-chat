@@ -7,7 +7,7 @@ import PasswordInput from "@/components/PasswordInput";
 import Scene3D from "@/components/Scene3D";
 import { api } from "@/lib/api";
 
-type Step = "welcome" | "register" | "login" | "phone" | "code" | "forgot" | "reset";
+type Step = "welcome" | "register" | "login" | "phone" | "code" | "forgot" | "reset" | "emailcode";
 
 export default function Onboarding() {
   const router = useRouter();
@@ -23,6 +23,9 @@ export default function Onboarding() {
   const [identifier, setIdentifier] = useState("");
   const [resetCode, setResetCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [emailMode, setEmailMode] = useState<"signup" | "login">("signup");
+  const [emailTo, setEmailTo] = useState("");
+  const [ecode, setEcode] = useState("");
 
   async function sendCode(e: React.FormEvent) {
     e.preventDefault();
@@ -83,6 +86,15 @@ export default function Onboarding() {
     setBusy(true);
     setError("");
     try {
+      if (step === "register" && username.includes("@")) {
+        await api("/auth/email/start", { body: { email: username, displayName, password, ref: new URLSearchParams(window.location.search).get("ref") ?? undefined } });
+        setEmailMode("signup");
+        setEmailTo(username.trim());
+        setEcode("");
+        setStep("emailcode");
+        setBusy(false);
+        return;
+      }
       await api(step === "register" ? "/auth/register" : "/auth/login", {
         body: step === "register" ? { username, displayName, password } : { username, password },
       });
@@ -91,6 +103,49 @@ export default function Onboarding() {
       setError((err as Error).message);
       setBusy(false);
     }
+  }
+
+  // Sign in without a password: email a code to the address typed in the sign-in box.
+  async function emailLoginCode() {
+    if (!username.includes("@")) return setError("Type your email address in the box above first.");
+    setBusy(true);
+    setError("");
+    try {
+      await api("/auth/email/login/start", { body: { email: username } });
+      setEmailMode("login");
+      setEmailTo(username.trim());
+      setEcode("");
+      setStep("emailcode");
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy(false);
+  }
+
+  async function verifyEmail(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await api(emailMode === "signup" ? "/auth/email/verify" : "/auth/email/login/verify", { body: { email: emailTo, code: ecode } });
+      router.replace("/");
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  }
+
+  async function resendEmail() {
+    setBusy(true);
+    setError("");
+    try {
+      if (emailMode === "signup") await api("/auth/email/start", { body: { email: emailTo, displayName, password } });
+      else await api("/auth/email/login/start", { body: { email: emailTo } });
+      setError("A new code is on its way.");
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy(false);
   }
 
   const go = (s: Step) => {
@@ -110,7 +165,7 @@ export default function Onboarding() {
             Sign in or sign up with phone number
           </button>
           <button type="button" className="btn btn-secondary block" onClick={() => go("register")}>
-            Create an account with a username
+            Create an account with email or username
           </button>
           <button type="button" className="btn btn-secondary block" onClick={() => go("login")}>
             I already have an account
@@ -208,8 +263,8 @@ export default function Onboarding() {
             <ArrowLeft size={20} />
           </button>
           <h2>Reset your password</h2>
-          <p className="text-muted">Enter your username or phone number. We&apos;ll text a code to the phone number saved on your account.</p>
-          <input className="input" aria-label="Username or phone number" placeholder="Username or +234 801 234 5678" value={identifier} onChange={(e) => setIdentifier(e.target.value)} autoCapitalize="none" autoFocus required />
+          <p className="text-muted">Enter your email, username or phone number. We&apos;ll send a code to the email or phone saved on your account.</p>
+          <input className="input" aria-label="Email, username or phone number" placeholder="you@mail.com, username or +234 801 234 5678" value={identifier} onChange={(e) => setIdentifier(e.target.value)} autoCapitalize="none" autoFocus required />
           {error && (
             <p role="alert" style={{ margin: 0, color: "var(--danger)", fontSize: 14 }}>
               {error}
@@ -221,13 +276,37 @@ export default function Onboarding() {
         </form>
       )}
 
+      {step === "emailcode" && (
+        <form className="onboard-card" onSubmit={verifyEmail}>
+          <button type="button" className="btn btn-ghost btn-icon" aria-label="Back" onClick={() => go(emailMode === "signup" ? "register" : "login")}>
+            <ArrowLeft size={20} />
+          </button>
+          <h2>Check your email</h2>
+          <p className="text-muted">
+            We sent a 6-digit code to <b>{emailTo}</b>. It can take a minute, and may be in your spam folder.
+          </p>
+          <input className="input otp" aria-label="Verification code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="······" value={ecode} onChange={(e) => setEcode(e.target.value.replace(/\D/g, "").slice(0, 6))} autoFocus />
+          {error && (
+            <p role="alert" style={{ margin: 0, color: error.startsWith("A new code") ? "inherit" : "var(--danger)", fontSize: 14 }}>
+              {error}
+            </p>
+          )}
+          <button type="submit" className="btn btn-primary block" disabled={busy || ecode.length !== 6}>
+            {busy ? "Checking…" : emailMode === "signup" ? "Verify and create my account" : "Verify and sign in"}
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={resendEmail} disabled={busy}>
+            Send the code again
+          </button>
+        </form>
+      )}
+
       {step === "reset" && (
         <form className="onboard-card" onSubmit={finishReset}>
           <button type="button" className="btn btn-ghost btn-icon" aria-label="Back" onClick={() => go("forgot")}>
             <ArrowLeft size={20} />
           </button>
           <h2>Choose a new password</h2>
-          <p className="text-muted">If that account has a phone number, a 6-digit code is on its way. No text? Accounts with no phone number saved can&apos;t be reset.</p>
+          <p className="text-muted">If that account exists, a 6-digit code is on its way: to its email, or by text to its phone. Check your spam folder too.</p>
           <input className="input otp" aria-label="Verification code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="······" value={resetCode} onChange={(e) => setResetCode(e.target.value.replace(/\D/g, "").slice(0, 6))} autoFocus />
           <label className="field">
             New password
@@ -302,6 +381,9 @@ export default function Onboarding() {
           </button>
           {step === "login" && (
             <>
+              <button type="button" className="btn btn-secondary" disabled={busy} onClick={emailLoginCode}>
+                Email me a sign-in code
+              </button>
               <button type="button" className="btn btn-secondary" onClick={() => go("phone")}>
                 Sign in with a text-message code
               </button>

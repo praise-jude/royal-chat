@@ -15,6 +15,8 @@ type Session = {
   refreshMe: () => Promise<void>;
   /** Phone sign-up: POST the verified code; the server returns a session for a new or existing account. */
   signInWithPhone: (fields: { phone: string; code: string; displayName?: string }) => Promise<void>;
+  /** Email sign-up or sign-in: POST the code we emailed; the server returns a session. */
+  signInWithEmailCode: (mode: "signup" | "login", fields: { email: string; code: string }) => Promise<void>;
 };
 const Ctx = createContext<Session | null>(null);
 
@@ -55,6 +57,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setMe(r.user);
   }, []);
 
+  const signInWithEmailCode = useCallback<Session["signInWithEmailCode"]>(async (mode, fields) => {
+    const r = await api<{ token: string; user: Me }>(mode === "signup" ? "/auth/email/verify" : "/auth/email/login/verify", { body: fields });
+    await tokenStore.set(r.token);
+    setToken(r.token);
+    setMe(r.user);
+  }, []);
+
   const adopt = useCallback<Session["adopt"]>(async (t, user) => {
     await tokenStore.set(t);
     setToken(t);
@@ -81,7 +90,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setMe(null);
   }, [token]);
 
-  const value = useMemo(() => ({ ready, me, token, signIn, signOut, refreshMe, adopt, resetPassword, signInWithPhone }), [ready, me, token, signIn, signOut, refreshMe, adopt, resetPassword, signInWithPhone]);
+  const value = useMemo(() => ({ ready, me, token, signIn, signOut, refreshMe, adopt, resetPassword, signInWithPhone, signInWithEmailCode }), [ready, me, token, signIn, signOut, refreshMe, adopt, resetPassword, signInWithPhone, signInWithEmailCode]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
