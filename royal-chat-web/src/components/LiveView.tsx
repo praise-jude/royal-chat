@@ -51,7 +51,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const ending = useRef(false);
   const polling = useRef(false);
   const outStream = useRef<MediaStream | null>(null);
-  const mixer = useRef<{ timer: { terminate: () => void }; ac: AudioContext } | null>(null);
+  const mixer = useRef<{ timer: { terminate: () => void }; ac: AudioContext; dest: MediaStreamAudioDestinationNode } | null>(null);
   const guestMs = useRef<MediaStream | null>(null);
   const guestId = useRef<string | null>(null);
   const camStream = useRef<MediaStream | null>(null);
@@ -59,6 +59,12 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const stageSince = useRef(0);
   const [onStage, setOnStage] = useState(false);
   const guestGain = useRef<GainNode | null>(null);
+  // Background music: one mixer carries my voice and the song to everybody watching.
+  const eng = useRef<{ ac: AudioContext; dest: MediaStreamAudioDestinationNode; gain: GainNode; el: HTMLAudioElement | null; src: MediaElementAudioSourceNode | null } | null>(null);
+  const [musicOpen, setMusicOpen] = useState(false);
+  const [musicTitle, setMusicTitle] = useState("");
+  const [musicVol, setMusicVol] = useState(0.35);
+  const [songs, setSongs] = useState<{ id: string; title: string; artist: string }[]>([]);
   const guestMutedRef = useRef(false);
   const hostMuted = useRef(false);
   const selfMutedRef = useRef(false);
@@ -144,10 +150,10 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
       const worker = new Worker(URL.createObjectURL(new Blob(["setInterval(()=>postMessage(0),1000/30)"], { type: "text/javascript" })));
       worker.onmessage = draw;
       const timer = { terminate: () => worker.terminate() };
-      const ac = new AudioContext();
+      const ac = eng.current?.ac ?? new AudioContext(); // reuse the music mixer when it is running, so the song keeps playing
       void ac.resume().catch(() => {});
-      const dest = ac.createMediaStreamDestination();
-      if (stream.current.getAudioTracks().length) ac.createMediaStreamSource(new MediaStream(stream.current.getAudioTracks())).connect(dest);
+      const dest = eng.current?.dest ?? ac.createMediaStreamDestination();
+      if (!eng.current && stream.current.getAudioTracks().length) ac.createMediaStreamSource(new MediaStream(stream.current.getAudioTracks())).connect(dest);
       if (gs.getAudioTracks().length) {
         const gain = ac.createGain(); // the host can silence the guest here, which everyone watching hears
         gain.gain.value = guestMutedRef.current ? 0 : 1;
@@ -157,7 +163,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
       const vt = canvas.captureStream(30).getVideoTracks()[0];
       vt.contentHint = "motion";
       const composed = new MediaStream([vt, ...dest.stream.getAudioTracks()]);
-      mixer.current = { timer, ac };
+      mixer.current = { timer, ac, dest };
       outStream.current = composed;
       swapTracks(vt, composed.getAudioTracks()[0]);
       if (video.current) {
@@ -178,12 +184,14 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     guestGain.current = null;
     guestMutedRef.current = false;
     setGuestMuted(false);
-    void mixer.current.ac.close().catch(() => {});
+    if (!eng.current) void mixer.current.ac.close().catch(() => {});
     mixer.current = null;
     outStream.current = null;
     const s = stream.current;
     if (s) {
-      swapTracks(s.getVideoTracks()[0], s.getAudioTracks()[0]);
+      const a = eng.current ? eng.current.dest.stream.getAudioTracks()[0] : s.getAudioTracks()[0];
+      if (eng.current) outStream.current = new MediaStream([...s.getVideoTracks(), a]);
+      swapTracks(s.getVideoTracks()[0], a);
       if (video.current) {
         video.current.srcObject = s;
         video.current.muted = true;
@@ -191,6 +199,55 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
       }
     }
   }, [swapTracks]);
+
+  const ensureEngine = useCallback(() => {
+    if (eng.current) return eng.current;
+    const ac = new AudioContext();
+    void ac.resume().catch(() => {});
+    const dest = ac.createMediaStreamDestination();
+    const mic = stream.current?.getAudioTracks().length ? ac.createMediaStreamSource(new MediaStream(stream.current.getAudioTracks())) : null;
+    mic?.connect(dest);
+    const gain = ac.createGain();
+    gain.gain.value = musicVol;
+    gain.connect(dest);
+    const mon = ac.createGain(); // so I can hear the song too (headphones avoid an echo)
+    mon.gain.value = 0.6;
+    gain.connect(mon).connect(ac.destination);
+    eng.current = { ac, dest, gain, el: null, src: null };
+    if (!mixer.current) {
+      const a = dest.stream.getAudioTracks()[0];
+      outStream.current = new MediaStream([...(stream.current?.getVideoTracks() ?? []), a]);
+      swapTracks(undefined, a);
+    }
+    return eng.current;
+  }, [musicVol, swapTracks]);
+  const stopMusic = useCallback(() => {
+    const e = eng.current;
+    if (!e) return;
+    e.el?.pause();
+    e.src?.disconnect();
+    e.el = null;
+    e.src = null;
+    setMusicTitle("");
+  }, []);
+  const startMusic = useCallback(
+    (t: { id: string; title: string }) => {
+      const e = ensureEngine();
+      stopMusic();
+      const el = new Audio();
+      el.crossOrigin = "anonymous";
+      el.src = `/api/music/${t.id}/stream`;
+      el.loop = true;
+      const src = e.ac.createMediaElementSource(el);
+      src.connect(e.gain);
+      void e.ac.resume().catch(() => {});
+      el.play().catch(() => setToast("Couldn't play that song."));
+      e.el = el;
+      e.src = src;
+      setMusicTitle(t.title);
+    },
+    [ensureEngine, stopMusic],
+  );
 
   // Viewer on stage: stop sending my camera.
   const leaveStageLocal = useCallback(() => {
@@ -374,6 +431,9 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     return () => {
       dead = true;
       stopComposite();
+      eng.current?.el?.pause();
+      void eng.current?.ac.close().catch(() => {});
+      eng.current = null;
       camStream.current?.getTracks().forEach((t) => t.stop());
       stream.current?.getTracks().forEach((t) => t.stop());
       peers.forEach((p) => p.close());
@@ -699,11 +759,36 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             <small>{f.who}</small>
           </span>
         ))}
+        {host && musicOpen && (
+          <div role="dialog" aria-label="Background music" style={{ position: "absolute", left: 12, bottom: 64, width: "min(340px, calc(100% - 24px))", maxHeight: "50%", overflowY: "auto", padding: 12, borderRadius: 16, background: "rgba(10,10,40,.95)", display: "grid", gap: 8, zIndex: 5 }}>
+            <strong>🎵 Music for your live</strong>
+            <small className="text-muted">Everyone watching hears the song with your voice. Use headphones so it doesn&apos;t echo.</small>
+            {musicTitle && (
+              <>
+                <small>Now playing: <b>{musicTitle}</b></small>
+                <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  Volume
+                  <input type="range" min={0.05} max={1} step={0.05} value={musicVol} onChange={(e) => { const v = Number(e.target.value); setMusicVol(v); if (eng.current) eng.current.gain.gain.value = v; }} aria-label="Music volume" style={{ flex: 1 }} />
+                </label>
+                <button type="button" className="btn btn-secondary" onClick={stopMusic}>Stop music</button>
+              </>
+            )}
+            {songs.length === 0 && <small className="text-muted">No songs in the library yet. Add some in Radio.</small>}
+            {songs.map((t) => (
+              <button key={t.id} type="button" className="btn btn-ghost" style={{ justifyContent: "flex-start", textAlign: "left" }} onClick={() => startMusic(t)}>
+                ▶ {t.title}{t.artist ? ` · ${t.artist}` : ""}
+              </button>
+            ))}
+          </div>
+        )}
         <div style={{ position: "absolute", left: 12, bottom: 12, display: "flex", gap: 8 }}>
           {host ? (
             <>
               <button type="button" className="btn btn-secondary btn-icon" aria-label={muted ? "Unmute" : "Mute"} onClick={() => { stream.current?.getAudioTracks().forEach((t) => (t.enabled = muted)); setMuted(!muted); }}>
                 {muted ? <MicOff size={18} /> : <Mic size={18} />}
+              </button>
+              <button type="button" className="btn btn-secondary btn-icon" aria-label="Background music" aria-pressed={!!musicTitle} onClick={() => { setMusicOpen((o) => !o); api<{ tracks: { id: string; title: string; artist: string }[] }>("/music").then((r) => setSongs(r.tracks)).catch(() => {}); }} style={musicTitle ? { background: "var(--accent, #6f6cff)" } : undefined}>
+                🎵
               </button>
               <button type="button" className="btn btn-secondary btn-icon" aria-label={camOff ? "Camera on" : "Camera off"} onClick={() => { stream.current?.getVideoTracks().forEach((t) => (t.enabled = camOff)); setCamOff(!camOff); }}>
                 {camOff ? <VideoOff size={18} /> : <Video size={18} />}
