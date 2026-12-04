@@ -1,7 +1,7 @@
 import { useRouter } from "expo-router";
 import { useEffect, useState, type ComponentType } from "react";
 import { ScrollView, Switch, View } from "react-native";
-import { Award, Megaphone, LockKeyhole, Bell, BookUser, ImagePlus, ShieldCheck, Briefcase, CalendarClock, ChevronRight, Crown, Globe, Lock, Moon, Palette, Phone, Reply, Share2, Sparkles, UserPlus, Users, UserCog, Wallet } from "lucide-react-native";
+import { Award, Music2, Megaphone, LockKeyhole, Bell, BookUser, ImagePlus, ShieldCheck, Briefcase, CalendarClock, ChevronRight, Crown, Globe, Lock, Moon, Palette, Phone, Reply, Share2, Sparkles, UserPlus, Users, UserCog, Wallet } from "lucide-react-native";
 import { Avatar, Row, Screen, Header, T } from "@/components/ui";
 import { api, avatarUrl, initials } from "@/lib/api";
 import { useSession } from "@/lib/session";
@@ -37,6 +37,7 @@ export default function SettingsTab() {
     { label: "Scheduled messages", Icon: CalendarClock, onPress: () => router.push("/scheduled") },
     { label: "Calls", Icon: Phone, onPress: () => router.push("/(tabs)/calls") },
     { label: "Communities", Icon: Users, onPress: () => router.push("/(tabs)/communities") },
+    { label: "Royal Radio & music library", Icon: Music2, onPress: () => router.push("/radio") },
     { label: "Royal AI", Icon: Sparkles, onPress: () => router.push("/ai") },
     { label: "Chat background & theme", Icon: Palette, onPress: () => router.push("/profile") },
     { label: "Royal Business", Icon: Briefcase, onPress: () => router.push("/business") },
