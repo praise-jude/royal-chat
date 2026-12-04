@@ -19,6 +19,7 @@ import StarredPanel from "@/components/StarredPanel";
 import { enableEncryption, openFile, openMessages, safetyCode, sealFile, sealText, setupKeys, loadChat, type KeyState, type Plain } from "@/lib/e2e";
 import GroupPanel from "@/components/GroupPanel";
 import { useCall } from "@/components/CallProvider";
+import GroupCall from "@/components/GroupCall";
 import { useLive } from "@/lib/live";
 import { useT } from "@/lib/i18n";
 import { useWallpaper } from "@/lib/wallpaper";
@@ -182,6 +183,8 @@ export default function ChatApp() {
   const [find, setFind] = useState("");
   const [found, setFound] = useState<Me[]>([]);
   const calls = useCall();
+  const [groupCall, setGroupCall] = useState<{ convId: string; title: string; video: boolean } | null>(null);
+  const [gActive, setGActive] = useState<{ count: number; video: boolean } | null>(null);
   const [groupMode, setGroupMode] = useState(false);
   const [groupName, setGroupName] = useState("");
   const [groupSel, setGroupSel] = useState<Me[]>([]);
@@ -945,6 +948,18 @@ export default function ChatApp() {
   }
 
   const isGroup = active?.kind === "group";
+  const activeGroupId = active?.id;
+  useEffect(() => {
+    if (!isGroup || !activeGroupId) return;
+    const check = () => api<{ active: boolean; count?: number; video?: boolean }>(`/group-calls?conversationId=${activeGroupId}`).then((r) => setGActive(r.active ? { count: r.count ?? 1, video: r.video !== false } : null)).catch(() => {});
+    const t0 = setTimeout(check, 0);
+    const iv = setInterval(check, 5000);
+    return () => {
+      clearTimeout(t0);
+      clearInterval(iv);
+      setGActive(null);
+    };
+  }, [isGroup, activeGroupId]);
   const headline = !active ? "" : isGroup ? (peer?.typing ? `${peer.typingNames.join(", ") || "Someone"} typing…` : `${active.memberCount} members`) : peer ? presenceText(peer) : "";
 
   return (
@@ -1271,13 +1286,22 @@ export default function ChatApp() {
                   <Info size={20} strokeWidth={1.8} />
                 </button>
               )}
-              <button type="button" className="btn btn-ghost btn-icon" aria-label="Voice call" disabled={isGroup || !!calls?.inCall} onClick={() => calls?.startCall(active.id, false)}>
+              <button type="button" className="btn btn-ghost btn-icon" aria-label={isGroup ? "Group voice call" : "Voice call"} disabled={isGroup ? !!groupCall : !!calls?.inCall} onClick={() => (isGroup ? setGroupCall({ convId: active.id, title: active.other.displayName, video: false }) : calls?.startCall(active.id, false))}>
                 <Phone size={20} strokeWidth={1.8} />
               </button>
-              <button type="button" className="btn btn-ghost btn-icon" aria-label="Video call" disabled={isGroup || !!calls?.inCall} onClick={() => calls?.startCall(active.id, true)}>
+              <button type="button" className="btn btn-ghost btn-icon" aria-label={isGroup ? "Group video call" : "Video call"} disabled={isGroup ? !!groupCall : !!calls?.inCall} onClick={() => (isGroup ? setGroupCall({ convId: active.id, title: active.other.displayName, video: true }) : calls?.startCall(active.id, true))}>
                 <Video size={20} strokeWidth={1.8} />
               </button>
             </header>
+            {isGroup && gActive && !groupCall && (
+              <div role="status" style={{ display: "flex", gap: 10, alignItems: "center", padding: "8px 14px", background: "rgba(61,220,132,.15)" }}>
+                <span style={{ flex: 1 }}>{gActive.video ? "📹" : "📞"} A group call is happening now ({gActive.count} in the call)</span>
+                <button type="button" className="btn btn-primary" onClick={() => setGroupCall({ convId: active.id, title: active.other.displayName, video: gActive.video })}>
+                  Join
+                </button>
+              </div>
+            )}
+            {groupCall && <GroupCall key={groupCall.convId} convId={groupCall.convId} title={groupCall.title} video={groupCall.video} onClose={() => setGroupCall(null)} />}
 
             {searching && (
               <div className="search-panel">
