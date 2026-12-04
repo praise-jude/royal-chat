@@ -11,6 +11,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
   const l = getLive(id);
   if (!l) return json({ ended: true });
   const host = l.host.id === me.id;
+  if (!host && l.kicked.has(me.id)) return json({ ended: true, kicked: true });
   const now = Date.now();
   if (host) l.hostSeen = now;
   else {
@@ -49,6 +50,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
   const host = l.host.id === me.id;
   if (action === "join") {
     if (host) return json({ ok: true });
+    if (l.kicked.has(me.id)) return fail("The host removed you from this live.", 403);
     if (!l.viewers.has(me.id) && l.viewers.size >= MAX_VIEWERS) return fail(`This live is full (${MAX_VIEWERS} viewers). Try again in a moment.`, 409);
     if (!l.viewers.has(me.id)) addChat(l, { kind: "join", user: me.id, name: me.displayName, text: "joined" });
     l.viewers.set(me.id, { name: me.displayName, seen: Date.now() });
@@ -58,6 +60,20 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     l.viewers.delete(me.id);
     l.raised.delete(me.id);
     if (l.guest?.id === me.id) l.guest = null;
+    return json({ ok: true });
+  }
+  if (action === "kick") {
+    // The host can remove anyone from the live; they can't rejoin this live.
+    if (!host) return fail("Only the host can remove people.", 403);
+    const to = String(b?.userId ?? "");
+    const who = l.viewers.get(to);
+    if (!who) return json({ ok: true });
+    l.viewers.delete(to);
+    l.raised.delete(to);
+    l.invites.delete(to);
+    if (l.guest?.id === to) l.guest = null;
+    l.kicked.add(to);
+    addChat(l, { kind: "join", user: to, name: who.name, text: "was removed by the host" });
     return json({ ok: true });
   }
   if (action === "end") {

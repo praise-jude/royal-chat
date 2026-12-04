@@ -1,8 +1,8 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FlatList, PermissionsAndroid, Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Alert, FlatList, PermissionsAndroid, Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
 import InCallManager from "react-native-incall-manager";
-import { ChevronDown, ChevronUp, Coins, Gift, Hand, Mic, MicOff, Send, Video, VideoOff, X } from "lucide-react-native";
+import { ChevronDown, ChevronUp, Coins, Gift, Hand, Mic, MicOff, Send, Users, Video, VideoOff, X } from "lucide-react-native";
 import { MediaStream, RTCIceCandidate, RTCPeerConnection, RTCSessionDescription, RTCView, mediaDevices } from "react-native-webrtc";
 import GiftSheet from "@/components/GiftSheet";
 import { T, inputStyle } from "@/components/ui";
@@ -12,8 +12,8 @@ import { fixed, useTheme } from "@/lib/theme";
 
 type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
-type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer" | "gv-offer" | "gv-answer"; sdp: string } | { type: "g-ice" | "gv-ice" | "gv-ice-v"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } | { type: "ice"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } };
-type State = { ended: boolean; title?: string; host?: { id: string; name: string }; viewers?: number; coins?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
+type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer" | "gv-offer" | "gv-answer"; sdp: string } | { type: "g-mute"; on: boolean } | { type: "g-ice" | "gv-ice" | "gv-ice-v"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } | { type: "ice"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } };
+type State = { ended: boolean; kicked?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; title?: string; host?: { id: string; name: string }; viewers?: number; coins?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
 type LiveItem = { id: string; host: { id: string; name: string }; viewers: number };
 
 /** A live room: the host streams their camera; viewers watch, chat, follow, send gifts and can hop to the next live. */
@@ -45,6 +45,11 @@ export default function LiveRoom() {
   const [toast, setToast] = useState("");
   const [others, setOthers] = useState<LiveItem[]>([]);
   const [onStage, setOnStage] = useState(false);
+  const [people, setPeople] = useState(false);
+  const [guestMuted, setGuestMuted] = useState(false);
+  const [selfMuted, setSelfMuted] = useState(false);
+  const hostMuted = useRef(false);
+  const selfMutedRef = useRef(false);
   // Phone host + guest: the host relays the guest to each viewer as a second picture, shown as two tiles.
   const guestId = useRef<string | null>(null);
   const guestMs = useRef<MediaStream | null>(null);
@@ -159,6 +164,15 @@ export default function LiveRoom() {
 
   // Stage (viewer): the host answers my camera offer, and we swap network candidates.
   const stageHandle = useCallback(async (s: Sig) => {
+    if (s.data.type === "g-mute") {
+      const on = s.data.on;
+      hostMuted.current = on;
+      selfMutedRef.current = on;
+      setSelfMuted(on);
+      camStream.current?.getAudioTracks().forEach((t) => (t.enabled = !on));
+      setToast(on ? "The host muted you 🔇" : "The host unmuted you 🎤");
+      return;
+    }
     const pc = pcs.current.get("gpc");
     if (!pc) return;
     if (s.data.type === "g-answer") {
@@ -209,6 +223,9 @@ export default function LiveRoom() {
     pcs.current.delete("gpc");
     camStream.current?.getTracks().forEach((t) => t.stop());
     camStream.current = null;
+    hostMuted.current = false;
+    selfMutedRef.current = false;
+    setSelfMuted(false);
     stageSince.current = 0;
     setOnStage(false);
     hostAudio(true);
@@ -317,6 +334,7 @@ export default function LiveRoom() {
       try {
         const st = await api<State>(`/lives/${id}?after=${lastChat.current}`, { token });
         if (st.ended) {
+          if (st.kicked) Alert.alert("Removed from the live", "The host removed you from this live.");
           exit();
           return;
         }
@@ -511,6 +529,57 @@ export default function LiveRoom() {
         </View>
       </View>
 
+      {host && people ? (
+        <View style={{ position: "absolute", left: 12, right: 12, bottom: 90, maxHeight: "45%", padding: 12, borderRadius: 18, backgroundColor: "rgba(10,10,40,0.94)", gap: 8 }}>
+          <T heavy style={{ color: "#fff" }}>Watching ({info?.viewers ?? 0})</T>
+          {info?.guest ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <T style={{ color: "#fff", flex: 1 }} numberOfLines={1}>🎤 On stage: {info.guest.name}</T>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  const on = !guestMuted;
+                  setGuestMuted(on);
+                  guestMs.current?.getAudioTracks().forEach((t) => (t.enabled = !on));
+                  if (info.guest) void sendSig(info.guest.id, { type: "g-mute", on });
+                }}
+                style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.2)" }}
+              >
+                <T heavy size={12} style={{ color: "#fff" }}>{guestMuted ? "Unmute" : "Mute"}</T>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={() => api(`/lives/${id}`, { token, body: { action: "unstage" } }).catch(() => {})} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.2)" }}>
+                <T heavy size={12} style={{ color: "#fff" }}>Remove</T>
+              </Pressable>
+            </View>
+          ) : null}
+          {(info?.viewerList ?? []).length === 0 ? <T size={13} style={{ color: "rgba(255,255,255,0.7)" }}>Nobody yet.</T> : null}
+          {(info?.viewerList ?? []).map((v) => (
+            <View key={v.id} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <T style={{ color: "#fff", flex: 1 }} numberOfLines={1}>
+                {v.raised ? "✋ " : ""}
+                {v.name}
+              </T>
+              {info?.guest?.id !== v.id ? (
+                <Pressable accessibilityRole="button" onPress={() => api(`/lives/${id}`, { token, body: { action: "invite", userId: v.id } }).then(() => setToast(`Invited ${v.name.split(" ")[0]} on stage`)).catch((e) => setToast((e as Error).message))} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: "#6f6cff" }}>
+                  <T heavy size={12} style={{ color: "#fff" }}>Bring on stage</T>
+                </Pressable>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                onPress={() =>
+                  Alert.alert(`Remove ${v.name}?`, "They won't be able to rejoin this live.", [
+                    { text: "Cancel", style: "cancel" },
+                    { text: "Kick out", style: "destructive", onPress: () => void api(`/lives/${id}`, { token, body: { action: "kick", userId: v.id } }).then(() => setToast(`Removed ${v.name.split(" ")[0]}`)).catch((e) => setToast((e as Error).message)) },
+                  ])
+                }
+                style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: "#e5162f" }}
+              >
+                <T heavy size={12} style={{ color: "#fff" }}>Kick out</T>
+              </Pressable>
+            </View>
+          ))}
+        </View>
+      ) : null}
       {!host && info?.invite && !onStage ? (
         <View style={{ position: "absolute", top: 150, left: 24, right: 24, padding: 16, borderRadius: 18, backgroundColor: "rgba(10,10,40,0.92)", gap: 10 }}>
           <T heavy style={{ color: "#fff", textAlign: "center" }}>
@@ -607,6 +676,9 @@ export default function LiveRoom() {
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           {host ? (
             <>
+              <Pressable accessibilityRole="button" accessibilityLabel="Viewers" onPress={() => setPeople((p) => !p)} style={{ padding: 10, borderRadius: 24, backgroundColor: people ? "#6f6cff" : "rgba(0,0,0,0.55)" }}>
+                <Users size={20} color="#fff" />
+              </Pressable>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={muted ? "Unmute" : "Mute"}
@@ -650,6 +722,22 @@ export default function LiveRoom() {
               {onStage ? <X size={20} color="#fff" /> : <Hand size={20} color="#fff" />}
             </Pressable>
           )}
+          {!host && onStage ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={selfMuted ? "Unmute my microphone" : "Mute my microphone"}
+              onPress={() => {
+                if (hostMuted.current) return setToast("The host muted you. Ask them to unmute you.");
+                const on = !selfMuted;
+                selfMutedRef.current = on;
+                setSelfMuted(on);
+                camStream.current?.getAudioTracks().forEach((t) => (t.enabled = !on));
+              }}
+              style={{ padding: 10, borderRadius: 24, backgroundColor: selfMuted ? "#e5162f" : "rgba(0,0,0,0.55)" }}
+            >
+              {selfMuted ? <MicOff size={20} color="#fff" /> : <Mic size={20} color="#fff" />}
+            </Pressable>
+          ) : null}
           {!host ? (
             <Pressable accessibilityRole="button" onPress={() => connectViewer()} style={{ paddingHorizontal: 12, paddingVertical: 10, borderRadius: 24, backgroundColor: "rgba(0,0,0,0.55)" }}>
               <T size={12} style={{ color: "#fff" }}>

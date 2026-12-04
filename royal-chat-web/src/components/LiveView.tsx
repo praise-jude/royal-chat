@@ -13,7 +13,7 @@ type LiveItem = { id: string; title: string; host: { id: string; name: string; a
 type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
 type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer"; sdp: string } | { type: "ice" | "g-ice"; candidate: RTCIceCandidateInit } | { type: "bye" } | { type: "g-mute"; on: boolean } };
-type State = { ended: boolean; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; likes?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
+type State = { ended: boolean; kicked?: boolean; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; likes?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
 
 /** Live rooms: go live from your camera, or watch someone live. Video goes straight from the host to each viewer (up to 8 viewers). */
 function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExit: (msg?: string) => void; onSwitch: (id: string) => void }) {
@@ -60,6 +60,9 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const [onStage, setOnStage] = useState(false);
   const guestGain = useRef<GainNode | null>(null);
   const guestMutedRef = useRef(false);
+  const hostMuted = useRef(false);
+  const selfMutedRef = useRef(false);
+  const [selfMuted, setSelfMuted] = useState(false);
   const [guestMuted, setGuestMuted] = useState(false);
 
   const sendSig = useCallback((to: string | null, data: unknown) => api(`/lives/${id}/signal`, { body: { to, data } }).catch(() => {}), [id]);
@@ -197,6 +200,9 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     camStream.current = null;
     if (stageAudio.current) stageAudio.current.srcObject = null;
     stageSince.current = 0;
+    hostMuted.current = false;
+    selfMutedRef.current = false;
+    setSelfMuted(false);
     setOnStage(false);
     if (video.current) video.current.muted = false;
   }, []);
@@ -306,7 +312,10 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const viewerHandle = useCallback(async (s: Sig) => {
     if (s.data.type === "g-mute") {
       const on = s.data.on;
-      camStream.current?.getAudioTracks().forEach((t) => (t.enabled = !on));
+      hostMuted.current = on;
+      selfMutedRef.current = on;
+      setSelfMuted(on);
+      camStream.current?.getAudioTracks().forEach((t) => (t.enabled = !on && !selfMutedRef.current));
       setToast(on ? "The host muted you 🔇" : "The host unmuted you 🎤");
       return;
     }
@@ -381,7 +390,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
       polling.current = true;
       try {
         const st = await api<State>(`/lives/${id}?after=${lastChat.current}`);
-        if (st.ended) return onExit(host ? "Your live has ended." : "This live has ended.");
+        if (st.ended) return onExit(host ? "Your live has ended." : st.kicked ? "The host removed you from this live." : "This live has ended.");
         setInfo((old) => ({ ...(old ?? {}), ...st, chat: undefined }));
         guestId.current = st.guest?.id ?? null;
         if (host && !st.guest && (mixer.current || pcs.current.has("guest"))) stopComposite();
@@ -657,6 +666,22 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             </button>
           )}
           {!host && onStage && (
+            <button
+              type="button"
+              aria-label={selfMuted ? "Unmute my microphone" : "Mute my microphone"}
+              aria-pressed={selfMuted}
+              onClick={() => {
+                if (hostMuted.current) return setToast("The host muted you. Ask them to unmute you.");
+                const on = !selfMuted;
+                selfMutedRef.current = on;
+                setSelfMuted(on);
+                camStream.current?.getAudioTracks().forEach((t) => (t.enabled = !on));
+              }}
+            >
+              {selfMuted ? "🔇" : "🎤"}
+            </button>
+          )}
+          {!host && onStage && (
             <button type="button" aria-label="Leave the stage" onClick={() => { leaveStageLocal(); void api(`/lives/${id}`, { body: { action: "unstage" } }).catch(() => {}); }}>
               🚪
             </button>
@@ -762,6 +787,9 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
                     Bring on stage
                   </button>
                 )}
+                <button type="button" className="btn btn-ghost" onClick={() => window.confirm(`Remove ${v.name} from your live? They won't be able to rejoin it.`) && api(`/lives/${id}`, { body: { action: "kick", userId: v.id } }).then(() => setToast(`Removed ${v.name.split(" ")[0]}`)).catch((e) => setToast((e as Error).message))}>
+                  Kick out
+                </button>
               </div>
             ))}
           </div>

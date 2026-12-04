@@ -21,6 +21,7 @@ export type Live = {
   guest: { id: string; name: string } | null;
   invites: Map<string, number>;
   raised: Set<string>;
+  kicked: Set<string>;
   likes: number;
   likeSeen: Map<string, number>;
   gifters: Map<string, { name: string; coins: number }>;
@@ -52,7 +53,7 @@ export const getLive = (id: string) => (sweep(), lives.get(id) ?? null);
 
 export function startLive(host: { id: string; name: string }, title: string): Live {
   for (const l of lives.values()) if (l.host.id === host.id) endLive(l.id);
-  const l: Live = { id: randomUUID(), host, title, startedAt: Date.now(), hostSeen: Date.now(), viewers: new Map(), chat: [], signals: [], n: 0, sn: 0, coins: 0, guest: null, invites: new Map(), raised: new Set(), likes: 0, likeSeen: new Map(), gifters: new Map(), ended: false };
+  const l: Live = { id: randomUUID(), host, title, startedAt: Date.now(), hostSeen: Date.now(), viewers: new Map(), chat: [], signals: [], n: 0, sn: 0, coins: 0, guest: null, invites: new Map(), raised: new Set(), kicked: new Set(), likes: 0, likeSeen: new Map(), gifters: new Map(), ended: false };
   lives.set(l.id, l);
   return l;
 }
