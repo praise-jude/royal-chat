@@ -813,7 +813,7 @@ export function BillingSettings() {
     setMsg("");
     try {
       const r = await api<{ url: string }>("/billing/checkout", { body: { product: p.key, email: email || undefined } });
-      location.href = r.url;
+      window.location.assign(r.url);
     } catch (e) {
       setMsg((e as Error).message);
     }
