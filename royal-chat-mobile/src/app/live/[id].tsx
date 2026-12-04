@@ -13,7 +13,7 @@ import { fixed, useTheme } from "@/lib/theme";
 type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
 type Sig = { n: number; from: string; data: { type: "offer" | "answer"; sdp: string } | { type: "ice"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } };
-type State = { ended: boolean; title?: string; host?: { id: string; name: string }; viewers?: number; coins?: number; chat?: Chat[]; iceServers?: Ice };
+type State = { ended: boolean; title?: string; host?: { id: string; name: string }; viewers?: number; coins?: number; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
 type LiveItem = { id: string; host: { id: string; name: string }; viewers: number };
 
 /** A live room: the host streams their camera; viewers watch, chat, follow, send gifts and can hop to the next live. */
@@ -284,6 +284,13 @@ export default function LiveRoom() {
             {host && (info?.coins ?? 0) > 0 ? `  ·  💎 ${info?.coins}` : ""}
           </T>
         </View>
+        {(info?.top?.length ?? 0) > 0 ? (
+          <View style={{ paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: "rgba(0,0,0,0.5)" }}>
+            <T size={12} numberOfLines={1} style={{ color: "#fff" }}>
+              {info!.top!.slice(0, 3).map((g, i) => `${["🥇", "🥈", "🥉"][i]} ${g.name.split(" ")[0]} 💎${g.coins}`).join("  ")}
+            </T>
+          </View>
+        ) : null}
         {!host && hostName ? (
           <T semi size={13} numberOfLines={1} style={{ color: "#fff", flexShrink: 1 }}>
             {hostName}

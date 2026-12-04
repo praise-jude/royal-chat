@@ -1,16 +1,16 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, FlatList, ImageBackground, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Alert, FlatList, Image, ImageBackground, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder } from "expo-audio";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
-import { Archive, ArrowLeft, BarChart3, Ban, PinOff, BellOff, Camera, Clock, Check, CheckCheck, CornerUpLeft, Ellipsis, FileText, Forward, Image as ImageIcon, Info, Lock, Mic, Paperclip, Pencil, Phone, Pin, Search, Send, Star, Timer, Trash2, Video, X } from "lucide-react-native";
+import { Archive, ArrowLeft, BarChart3, Eye, LockKeyhole, Ban, PinOff, BellOff, Camera, Clock, Check, CheckCheck, CornerUpLeft, Ellipsis, FileText, Forward, Image as ImageIcon, Info, Lock, Mic, Paperclip, Pencil, Phone, Pin, Search, Send, Star, Timer, Trash2, Video, X } from "lucide-react-native";
 import { AttachmentView } from "@/components/attachments";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import { useCall } from "@/components/CallProvider";
 import { Avatar, Button, Grad, Header, IconButton, Screen, T, inputStyle } from "@/components/ui";
-import { DISAPPEAR, REACTIONS, api, disappearLabel, presenceText, shortTime, uploadFile, type ChatMessage, type Conversation, type Peer } from "@/lib/api";
+import { API_URL, DISAPPEAR, REACTIONS, api, disappearLabel, presenceText, shortTime, uploadFile, type ChatMessage, type Conversation, type Peer } from "@/lib/api";
 import { enableEncryption, loadChat, openMessages, safetyCode, sealText, type Plain } from "@/lib/e2e";
 import { useKeys } from "@/lib/keys";
 import { useWallpaper } from "@/lib/wallpaper";
@@ -19,6 +19,7 @@ import { fixed, useTheme } from "@/lib/theme";
 
 function Bubble({ m, other, group, token, plain, replyPlain, onLongPress, onVote }: { m: ChatMessage; other: string; group: boolean; token: string | null; plain?: Plain; replyPlain?: Plain; onLongPress: () => void; onVote: (i: number) => void }) {
   const { colors } = useTheme();
+  const [viewing, setViewing] = useState(false);
   const align = { maxWidth: "80%" as const, alignSelf: m.mine ? ("flex-end" as const) : ("flex-start" as const) };
   const body = (
     <>
@@ -43,7 +44,18 @@ function Bubble({ m, other, group, token, plain, replyPlain, onLongPress, onVote
           ↪ Forwarded
         </T>
       ) : null}
-      {m.attachment && !m.deleted ? (
+      {m.viewOnce && !m.deleted ? (
+        m.mine ? (
+          <T style={{ fontStyle: "italic", color: fixed.onAccent }}>📷 View once photo · {m.viewOnce.opened ? "opened" : "not opened yet"}</T>
+        ) : m.attachment ? (
+          <Pressable accessibilityRole="button" onPress={() => setViewing(true)} style={{ paddingVertical: 6 }}>
+            <T semi>👁 Tap to view once</T>
+          </Pressable>
+        ) : (
+          <T style={{ fontStyle: "italic", opacity: 0.8 }}>📷 Photo · opened</T>
+        )
+      ) : null}
+      {m.attachment && !m.deleted && !m.viewOnce ? (
         m.enc ? (
           <T style={{ fontStyle: "italic", opacity: 0.8 }}>🔒 Encrypted attachment. Open it on the website.</T>
         ) : (
@@ -78,7 +90,7 @@ function Bubble({ m, other, group, token, plain, replyPlain, onLongPress, onVote
           </T>
         </View>
       ) : null}
-      {(m.deleted || m.body) && !m.poll ? (
+      {(m.deleted || m.body) && !m.poll && !m.viewOnce ? (
         <T style={[m.mine ? { color: fixed.onAccent } : undefined, m.deleted ? { fontStyle: "italic", opacity: 0.7 } : undefined]}>
           {m.deleted ? "This message was deleted" : m.enc ? (plain?.locked ? "🔒 Can’t open this message on this phone" : (plain?.text ?? "")) : m.body}
         </T>
@@ -96,6 +108,16 @@ function Bubble({ m, other, group, token, plain, replyPlain, onLongPress, onVote
   );
   return (
     <Pressable onLongPress={m.deleted ? undefined : onLongPress} style={[align, { gap: 2 }]}>
+      {m.attachment && m.viewOnce ? (
+        <Modal visible={viewing} transparent animationType="fade" onRequestClose={() => setViewing(false)}>
+          <Pressable onPress={() => setViewing(false)} style={{ flex: 1, backgroundColor: "#000", alignItems: "center", justifyContent: "center" }}>
+            <Image source={{ uri: `${API_URL}/api/attachments/${m.attachment.id}`, headers: token ? { authorization: `Bearer ${token}` } : undefined }} resizeMode="contain" style={{ width: "100%", height: "85%" }} />
+            <T size={12} style={{ color: "#fff", marginTop: 8 }}>
+              This picture disappears after you close it. Tap to close.
+            </T>
+          </Pressable>
+        </Modal>
+      ) : null}
       {m.mine ? (
         <Grad style={{ paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20, borderBottomRightRadius: 6, opacity: m.deleted ? 0.6 : 1 }}>{body}</Grad>
       ) : (
@@ -138,6 +160,10 @@ export default function Conversation_() {
   const [peer, setPeer] = useState<Peer | null>(null);
   const [pinned, setPinned] = useState<{ id: number; body: string } | null>(null);
   const [pollOpen, setPollOpen] = useState(false);
+  const [viewOnceNext, setViewOnceNext] = useState(false);
+  const [needPin, setNeedPin] = useState(false);
+  const [pin, setPin] = useState("");
+  const [pinErr, setPinErr] = useState("");
   const [pollQ, setPollQ] = useState("");
   const [pollOpts, setPollOpts] = useState(["", ""]);
   const [pollMulti, setPollMulti] = useState(false);
@@ -189,6 +215,7 @@ export default function Conversation_() {
       setDisappear(r.disappearSecs);
       void openMessages(id, r.messages).then(setPlain);
     } catch (e) {
+      if ((e as { status?: number }).status === 423) setNeedPin(true);
       if ((e as { status?: number }).status === 404) setError("This conversation doesn't exist.");
     }
   }, [id, token]);
@@ -350,7 +377,9 @@ export default function Conversation_() {
     setError("");
     try {
       const att = await uploadFile(token, id, file, durationMs);
-      await api(`/conversations/${id}/messages`, { token, body: { attachmentId: att.id, replyTo: replyTo?.id } });
+      const vo = viewOnceNext && file.mime.startsWith("image/");
+      await api(`/conversations/${id}/messages`, { token, body: { attachmentId: att.id, replyTo: replyTo?.id, viewOnce: vo || undefined } });
+      if (vo) setViewOnceNext(false);
       setReplyTo(null);
       await pull();
     } catch (e) {
@@ -430,7 +459,20 @@ export default function Conversation_() {
     }
   }
 
-  async function prefs(patch: { pinned?: boolean; muted?: boolean; archived?: boolean }) {
+  async function unlockChats() {
+    setPinErr("");
+    try {
+      await api("/me/chat-lock/unlock", { token, body: { pin } });
+      setPin("");
+      setNeedPin(false);
+      loadConv();
+      pull();
+    } catch (e) {
+      setPinErr((e as Error).message);
+    }
+  }
+
+  async function prefs(patch: { pinned?: boolean; muted?: boolean; archived?: boolean; locked?: boolean }) {
     setMenu(false);
     try {
       await api(`/conversations/${id}/prefs`, { token, method: "PATCH", body: patch });
@@ -849,6 +891,24 @@ export default function Conversation_() {
         </Pressable>
       </Modal>
 
+      <Modal visible={needPin} transparent animationType="fade" onRequestClose={() => router.back()}>
+        <View style={{ flex: 1, backgroundColor: "rgba(8,10,32,0.97)", alignItems: "center", justifyContent: "center", padding: 24, gap: 10 }}>
+          <LockKeyhole size={40} color={colors.text} />
+          <T heavy size={18}>
+            This chat is locked
+          </T>
+          <T muted size={13} style={{ textAlign: "center" }}>
+            Enter your chat PIN to open locked chats for 10 minutes.
+          </T>
+          <TextInput accessibilityLabel="Chat PIN" value={pin} onChangeText={(v) => setPin(v.replace(/\D/g, ""))} secureTextEntry keyboardType="number-pad" maxLength={8} autoFocus style={[inputStyle(colors), { width: 160, textAlign: "center", letterSpacing: 6 }]} />
+          {pinErr ? <T size={13} style={{ color: "#ff6b7a" }}>{pinErr}</T> : null}
+          <Button label="Unlock" disabled={pin.length < 4} onPress={unlockChats} />
+          <Pressable accessibilityRole="button" onPress={() => { setNeedPin(false); router.back(); }} style={{ padding: 10 }}>
+            <T>Back</T>
+          </Pressable>
+        </View>
+      </Modal>
+
       <Modal visible={pollOpen} transparent animationType="fade" onRequestClose={() => setPollOpen(false)}>
         <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }} onPress={() => setPollOpen(false)}>
           <Pressable style={{ padding: 16, gap: 8, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
@@ -897,6 +957,8 @@ export default function Conversation_() {
           <Pressable style={{ padding: 16, gap: 2, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
             {[
               { label: conv?.pinned ? "Unpin chat" : "Pin chat", Icon: Pin, run: () => prefs({ pinned: !conv?.pinned }) },
+              { label: conv?.locked ? "Unlock chat" : "Lock chat (PIN)", Icon: LockKeyhole, run: () => prefs({ locked: !conv?.locked }) },
+              ...(!conv?.encrypted ? [{ label: viewOnceNext ? "Next photo: normal (turn off view once)" : "Send next photo as view once", Icon: Eye, run: () => { setMenu(false); setViewOnceNext(!viewOnceNext); } }] : []),
               { label: conv?.muted ? "Unmute notifications" : "Mute notifications", Icon: BellOff, run: () => prefs({ muted: !conv?.muted }) },
               { label: conv?.archived ? "Unarchive chat" : "Archive chat", Icon: Archive, run: () => prefs({ archived: !conv?.archived }) },
               ...(!group && conv ? [{ label: `${blockedIds.includes(conv.other.id) ? "Unblock" : "Block"} ${conv.other.displayName.split(" ")[0]}`, Icon: Ban, run: toggleBlock }] : []),
