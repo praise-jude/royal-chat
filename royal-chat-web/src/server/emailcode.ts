@@ -2,7 +2,7 @@ import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { pool } from "./db";
 import { sendCodeEmail } from "./mail";
 
-export type Purpose = "signup" | "login" | "reset";
+export type Purpose = "signup" | "login" | "reset" | "addemail";
 const hash = (email: string, purpose: Purpose, code: string) => createHmac("sha256", process.env.OTP_SECRET ?? "").update(`${purpose}:${email}:${code}`).digest("hex");
 
 export const normalizeEmail = (raw: unknown): string | null => {

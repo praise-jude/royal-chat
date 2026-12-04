@@ -4,7 +4,7 @@ const SMALL = 8 * 1024 * 1024;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** True when a failure looks like "no internet / server restarting" rather than a real answer from the server. */
-export const isOffline = (e: unknown) => !(e instanceof ApiError) || [502, 503, 504].includes(e.status);
+export const isOffline = (e: unknown) => !(e instanceof ApiError) || e.status === 0 || [502, 503, 504].includes(e.status);
 
 /**
  * Upload a file. Small files go in one request. Big files (up to 200 MB) go in 4 MB pieces; if the connection drops

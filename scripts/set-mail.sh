@@ -19,6 +19,7 @@ read -r -p "Send emails from, e.g. Royal Chat <noreply@royalmancloud.com>: " FRO
 [[ -n "$KEY" ]] || { echo "The key is empty."; exit 1; }
 [[ "$FROM" == *"@"* ]] || { echo "The From address must contain an @."; exit 1; }
 
+OWNER=$(stat -c "%U:%G" "$ENV")
 cp "$ENV" "$ENV.bak"
 grep -v -E '^(MAIL_PROVIDER|MAIL_API_KEY|MAIL_FROM)=' "$ENV.bak" > "$ENV"
 {
@@ -27,7 +28,7 @@ grep -v -E '^(MAIL_PROVIDER|MAIL_API_KEY|MAIL_FROM)=' "$ENV.bak" > "$ENV"
   echo "MAIL_FROM=$FROM"
 } >> "$ENV"
 chmod 600 "$ENV"
-chown --reference="$ENV.bak" "$ENV"
+chown "$OWNER" "$ENV"
 rm -f "$ENV.bak"
 systemctl restart royal-chat
 sleep 2

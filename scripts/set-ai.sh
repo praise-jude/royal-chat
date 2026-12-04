@@ -18,6 +18,7 @@ esac
 read -r -s -p "API key (hidden): " KEY; echo
 [[ -n "$KEY" ]] || { echo "The key is empty."; exit 1; }
 
+OWNER=$(stat -c "%U:%G" "$ENV")
 cp "$ENV" "$ENV.bak"
 grep -v -E '^(AI_PROVIDER|AI_API_KEY|AI_MODEL|AI_BASE_URL)=' "$ENV.bak" > "$ENV"
 {
@@ -25,7 +26,7 @@ grep -v -E '^(AI_PROVIDER|AI_API_KEY|AI_MODEL|AI_BASE_URL)=' "$ENV.bak" > "$ENV"
   echo "AI_API_KEY=$KEY"
 } >> "$ENV"
 chmod 600 "$ENV"
-chown --reference="$ENV.bak" "$ENV"
+chown "$OWNER" "$ENV"
 rm -f "$ENV.bak"
 systemctl restart royal-chat
 sleep 2

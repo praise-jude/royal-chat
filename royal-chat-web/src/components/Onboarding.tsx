@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import PasswordInput from "@/components/PasswordInput";
@@ -17,6 +17,8 @@ export default function Onboarding() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const [opening, setOpening] = useState(false);
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [needsName, setNeedsName] = useState(false);
@@ -98,6 +100,7 @@ export default function Onboarding() {
       await api(step === "register" ? "/auth/register" : "/auth/login", {
         body: step === "register" ? { username, displayName, password } : { username, password },
       });
+      setOpening(true); // signed in: the app is loading now
       router.replace("/");
     } catch (err) {
       setError((err as Error).message);
@@ -147,6 +150,16 @@ export default function Onboarding() {
     }
     setBusy(false);
   }
+
+  // If a step takes more than a few seconds, tell the person it is still working (slow connection) instead of looking stuck.
+  useEffect(() => {
+    if (!busy) {
+      const t0 = setTimeout(() => setSlow(false), 0);
+      return () => clearTimeout(t0);
+    }
+    const t = setTimeout(() => setSlow(true), 6000);
+    return () => clearTimeout(t);
+  }, [busy]);
 
   const go = (s: Step) => {
     setStep(s);
@@ -377,8 +390,13 @@ export default function Onboarding() {
             </p>
           )}
           <button type="submit" className="btn btn-primary block" disabled={busy}>
-            {busy ? "Please wait…" : step === "register" ? "Create account" : "Log in"}
+            {busy ? (opening ? "Opening Royal Chat…" : step === "register" ? "Creating your account…" : "Signing you in…") : step === "register" ? "Create account" : "Log in"}
           </button>
+          {busy && slow && (
+            <small className="text-muted" role="status" style={{ textAlign: "center" }}>
+              Still working. Your connection looks slow. Please keep this page open.
+            </small>
+          )}
           {step === "login" && (
             <>
               <button type="button" className="btn btn-secondary" disabled={busy} onClick={emailLoginCode}>

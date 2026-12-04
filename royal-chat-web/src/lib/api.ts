@@ -89,12 +89,20 @@ export function api<T>(path: string, init?: { method?: string; body?: unknown })
 }
 
 async function send<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
-  const res = await fetch(`/api${path}`, {
-    method: init?.method ?? (init?.body ? "POST" : "GET"),
-    headers: init?.body ? { "content-type": "application/json" } : undefined,
-    body: init?.body ? JSON.stringify(init.body) : undefined,
-    cache: "no-store",
-  });
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method: init?.method ?? (init?.body ? "POST" : "GET"),
+      headers: init?.body ? { "content-type": "application/json" } : undefined,
+      body: init?.body ? JSON.stringify(init.body) : undefined,
+      cache: "no-store",
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch (e) {
+    // No answer within 30 seconds: stop waiting so the screen doesn't stay stuck on "Please wait…".
+    if ((e as Error).name === "TimeoutError" || (e as Error).name === "AbortError") throw new ApiError("This is taking too long. Check your internet connection and try again.", 0);
+    throw e;
+  }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) answers.clear();
   if (!res.ok) throw new ApiError(data.error ?? (res.status >= 500 ? "The server is busy right now. Try again in a moment." : "Something went wrong."), res.status);

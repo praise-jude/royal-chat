@@ -12,6 +12,7 @@ read -r -p "Twilio phone number that sends texts, e.g. +12025550123: " FROM
 [[ -n "$TOKEN" ]] || { echo "Auth token is empty."; exit 1; }
 [[ "$FROM" =~ ^\+[1-9][0-9]{7,14}$ ]] || { echo "Number must look like +12025550123."; exit 1; }
 
+OWNER=$(stat -c "%U:%G" "$ENV")
 cp "$ENV" "$ENV.bak"
 grep -v -E '^(SMS_PROVIDER|TWILIO_ACCOUNT_SID|TWILIO_AUTH_TOKEN|TWILIO_FROM|TWILIO_MESSAGING_SERVICE_SID)=' "$ENV.bak" > "$ENV"
 {
@@ -21,7 +22,7 @@ grep -v -E '^(SMS_PROVIDER|TWILIO_ACCOUNT_SID|TWILIO_AUTH_TOKEN|TWILIO_FROM|TWIL
   echo "TWILIO_FROM=$FROM"
 } >> "$ENV"
 chmod 600 "$ENV"
-chown --reference="$ENV.bak" "$ENV"
+chown "$OWNER" "$ENV"
 rm -f "$ENV.bak"
 systemctl restart royal-chat
 sleep 2

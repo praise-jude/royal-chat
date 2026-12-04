@@ -5,7 +5,7 @@ import { maskPhone } from "@/server/phone";
 import { DEFAULTS, cleanSettings, isPremium, premiumOf } from "@/server/settings";
 
 async function profile(id: string) {
-  const r = (await pool.query("SELECT id, username, display_name, about, avatar_v, verified, is_admin, phone, read_receipts, show_last_seen, findable, to_char(birthday, 'YYYY-MM-DD') AS birthday, gender, show_birthday, language, premium_until, settings, auto_reply, password_hash IS NOT NULL AS has_password FROM users WHERE id = $1", [id])).rows[0];
+  const r = (await pool.query("SELECT id, username, display_name, about, avatar_v, verified, is_admin, phone, read_receipts, show_last_seen, findable, to_char(birthday, 'YYYY-MM-DD') AS birthday, gender, show_birthday, language, premium_until, settings, auto_reply, password_hash IS NOT NULL AS has_password, email, email_verified FROM users WHERE id = $1", [id])).rows[0];
   return {
     id: r.id,
     username: r.username,
@@ -16,6 +16,8 @@ async function profile(id: string) {
     isAdmin: r.is_admin as boolean,
     phoneHint: r.phone ? maskPhone(r.phone) : null,
     hasPassword: r.has_password as boolean,
+    emailHint: r.email ? String(r.email).replace(/^(.{2}).*(@.*)$/, "$1•••$2") : null,
+    emailVerified: !!r.email_verified,
     readReceipts: r.read_receipts as boolean,
     showLastSeen: r.show_last_seen as boolean,
     findable: r.findable as boolean,

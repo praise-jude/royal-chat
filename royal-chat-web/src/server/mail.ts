@@ -49,10 +49,11 @@ const WHY: Record<string, string> = {
   signup: "finish creating your Royal Chat account",
   login: "sign in to Royal Chat",
   reset: "reset your Royal Chat password",
+  addemail: "add this email address to your Royal Chat account",
 };
 
 /** The verification email: the code in large type, how long it lasts, and a warning not to share it. */
-export async function sendCodeEmail(to: string, purpose: "signup" | "login" | "reset", code: string): Promise<void> {
+export async function sendCodeEmail(to: string, purpose: "signup" | "login" | "reset" | "addemail", code: string): Promise<void> {
   const why = WHY[purpose];
   const text = `Your Royal Chat code is ${code}\n\nUse it to ${why}. It expires in 10 minutes.\nNever share this code with anyone. Royal Chat will never ask you for it.\n\nIf you didn't ask for this, you can ignore this email.`;
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:auto;padding:24px;color:#14183c">

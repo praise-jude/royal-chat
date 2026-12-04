@@ -877,3 +877,78 @@ export function BillingSettings() {
     </>
   );
 }
+
+/** Attach an email address to the account (proved with a code we email), so it can be used to sign in and to reset the password. */
+export function EmailSettings() {
+  const [now, setNow] = useState<{ emailHint: string | null; emailVerified: boolean } | null>(null);
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [step, setStep] = useState<"idle" | "code">("idle");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => {
+    api<{ user: { emailHint: string | null; emailVerified: boolean } }>("/me")
+      .then((r) => setNow(r.user))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(load, 0);
+    return () => clearTimeout(t);
+  }, [load]);
+
+  async function send() {
+    setBusy(true);
+    setMsg("");
+    try {
+      await api("/me/email/start", { body: { email } });
+      setStep("code");
+      setMsg("We sent a 6-digit code to that address. Check your spam folder too.");
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+    setBusy(false);
+  }
+  async function verify() {
+    setBusy(true);
+    setMsg("");
+    try {
+      await api("/me/email/verify", { body: { email, code } });
+      setStep("idle");
+      setEmail("");
+      setCode("");
+      setMsg("Email verified and saved. You can now sign in with it.");
+      load();
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+    setBusy(false);
+  }
+
+  return (
+    <div className="biz-card" style={{ maxWidth: 520, marginTop: 16 }}>
+      <strong>Email address</strong>
+      <small className="text-muted">
+        {now?.emailHint ? `On your account: ${now.emailHint}${now.emailVerified ? " (verified)" : " (not verified)"}` : "No email on this account yet."} An email lets you sign in with it and reset your password.
+      </small>
+      {msg && <p role="status">{msg}</p>}
+      {step === "idle" ? (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <input className="input" style={{ flex: 1, minWidth: 200 }} type="email" inputMode="email" autoComplete="email" aria-label="New email address" placeholder="you@mail.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <button type="button" className="btn btn-primary" disabled={busy || !email.includes("@")} onClick={send}>
+            {now?.emailHint ? "Change email" : "Add email"}
+          </button>
+        </div>
+      ) : (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <input className="input otp" style={{ maxWidth: 180 }} aria-label="Verification code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="······" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} autoFocus />
+          <button type="button" className="btn btn-primary" disabled={busy || code.length !== 6} onClick={verify}>
+            Verify
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => { setStep("idle"); setMsg(""); }}>
+            Use a different email
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
