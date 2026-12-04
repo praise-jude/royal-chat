@@ -35,7 +35,7 @@ export async function GET(req: Request) {
       stoppedMonth: t.stopped_month,
       openReports: reports.rowCount ?? 0,
     },
-    health: { signaling: "ok", turn: !!(process.env.TURN_USER && process.env.TURN_PASS && process.env.TURN_URLS), provider: "Self-hosted WebRTC (peer-to-peer with TURN relay). No per-minute provider fees." },
+    health: { signaling: "ok", turn: !!(process.env.TWILIO_ACCOUNT_SID || (process.env.TURN_USER && process.env.TURN_PASS && process.env.TURN_URLS)), provider: "Self-hosted WebRTC (peer-to-peer) with a relay server for hard networks. No per-minute video provider fees." },
     reports: reports.rows.map((r) => ({ id: Number(r.id), reason: r.reason, details: r.details, at: r.created_at, hostId: r.host_id, hostName: r.host_name, reporter: r.reporter })),
   });
 }
