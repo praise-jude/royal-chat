@@ -121,7 +121,7 @@ export default function MusicRadio() {
     try {
       const res = await fetch("/api/music", {
         method: "POST",
-        headers: { "content-type": up.file.type || "audio/mpeg", "x-title": encodeURIComponent(up.title), "x-artist": encodeURIComponent(up.artist), "x-duration-ms": String(up.ms), "x-rights": up.rights ? "1" : "0" },
+        headers: { "content-type": up.file.type || "audio/mpeg", "x-title": encodeURIComponent(up.title), "x-file": encodeURIComponent(up.file.name), "x-artist": encodeURIComponent(up.artist), "x-duration-ms": String(up.ms), "x-rights": up.rights ? "1" : "0" },
         body: up.file,
       });
       const d = await res.json().catch(() => ({}));

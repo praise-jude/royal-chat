@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { fail, getUser, json, tooMany } from "@/server/auth";
 import { pool } from "@/server/db";
+import { audioType } from "@/server/audiotype";
 import { gateError } from "@/server/gates";
 import { assess } from "@/server/moderation";
 import { storage } from "@/server/billing";
@@ -35,8 +36,6 @@ export async function POST(req: Request) {
   if (ge) return fail(ge, 403);
   if (tooMany(`music:${me.id}`, 10)) return fail("Too many uploads. Try again in a few minutes.", 429);
   if (req.headers.get("x-rights") !== "1") return fail("Please confirm you own this music or have permission to share it.", 400);
-  const type = (req.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-  if (!TYPES.has(type)) return fail("Use an MP3, M4A, AAC, OGG or WAV file.", 415);
   const dec = (h: string) => {
     try {
       return decodeURIComponent(req.headers.get(h) ?? "").trim();
@@ -44,6 +43,8 @@ export async function POST(req: Request) {
       return "";
     }
   };
+  const type = audioType(req.headers.get("content-type"), dec("x-file") || dec("x-title"));
+  if (!type || !TYPES.has(type)) return fail("Use an MP3, M4A, AAC, OGG or WAV file.", 415);
   const title = dec("x-title").replace(/\.[a-z0-9]{2,4}$/i, "").slice(0, 100);
   const artist = dec("x-artist").slice(0, 100);
   const dur = Math.round(Number(req.headers.get("x-duration-ms")));
