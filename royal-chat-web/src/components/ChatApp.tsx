@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, ArrowLeft, Ban, Bell, BellOff, Clock, Gift as GiftIcon, UserPlus, Check, CheckCheck, CornerUpLeft, FileText, Forward, Info, Lock, Mic, MoreHorizontal, Paperclip, Pencil, Phone, Pin, Search, Send, SquarePen, Star, Timer, Trash2, Users, Video, X } from "lucide-react";
+import { Archive, ArrowLeft, Ban, Bell, BellOff, Clock, Gift as GiftIcon, UserPlus, Check, CheckCheck, CornerUpLeft, FileText, Forward, Info, Lock, Mic, MoreHorizontal, Paperclip, Pencil, Phone, Pin, PinOff, BarChart3, Plus, Search, Send, SquarePen, Star, Timer, Trash2, Users, Video, X } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import ForwardDialog from "@/components/ForwardDialog";
 import FriendsPanel from "@/components/FriendsPanel";
@@ -112,6 +112,11 @@ export default function ChatApp() {
   const [me, setMe] = useState<Me | null>(null);
   const [showProfile, setShowProfile] = useState(false);
   const [showStarred, setShowStarred] = useState(false);
+  const [pinned, setPinned] = useState<{ id: number; body: string } | null>(null);
+  const [pollOpen, setPollOpen] = useState(false);
+  const [pollQ, setPollQ] = useState("");
+  const [pollOpts, setPollOpts] = useState(["", ""]);
+  const [pollMulti, setPollMulti] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [followingIds, setFollowingIds] = useState<string[]>([]);
   const [filter, setFilter] = useState<"all" | "unread" | "people" | "groups">("all");
@@ -195,8 +200,9 @@ export default function ChatApp() {
   const pull = useCallback(async () => {
     if (!activeId) return;
     try {
-      const r = await api<{ messages: ChatMessage[]; peer: Peer; disappearSecs: number | null }>(`/conversations/${activeId}/messages`);
+      const r = await api<{ messages: ChatMessage[]; peer: Peer; disappearSecs: number | null; pinned?: { id: number; body: string } | null }>(`/conversations/${activeId}/messages`);
       setMessages(r.messages);
+      setPinned(r.pinned ?? null);
       setDisappear(r.disappearSecs);
       const id = activeId;
       void openMessages(id, r.messages).then((p) => activeRef.current === id && setPlain(p));
@@ -427,6 +433,36 @@ export default function ChatApp() {
     await api(`/conversations/${activeId}/messages/${m.id}`, { method: "DELETE" }).catch((e) => setError((e as Error).message));
     pull();
     loadConvs();
+  }
+
+  async function votePoll(m: ChatMessage, option: number) {
+    await api(`/conversations/${activeId}/messages/${m.id}/vote`, { body: { option } }).catch((e) => setError((e as Error).message));
+    pull();
+  }
+
+  async function pinMessage(m: ChatMessage | null) {
+    setMenuFor(null);
+    try {
+      if (m) await api(`/conversations/${activeId}/pin`, { method: "PUT", body: { messageId: m.id } });
+      else await api(`/conversations/${activeId}/pin`, { method: "DELETE" });
+      pull();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function sendPoll() {
+    try {
+      await api(`/conversations/${activeId}/polls`, { body: { question: pollQ, options: pollOpts, multi: pollMulti } });
+      setPollOpen(false);
+      setPollQ("");
+      setPollOpts(["", ""]);
+      setPollMulti(false);
+      pull();
+      loadConvs();
+    } catch (e) {
+      setError((e as Error).message);
+    }
   }
 
   async function star(m: ChatMessage) {
@@ -969,6 +1005,16 @@ export default function ChatApp() {
                 ))}
               </div>
             )}
+            {pinned && (
+              <div className="pinned-banner">
+                <button type="button" onClick={() => jumpTo(pinned.id)} aria-label="Go to pinned message">
+                  <Pin size={14} /> <span>{pinned.body}</span>
+                </button>
+                <button type="button" className="btn btn-ghost btn-icon" aria-label="Unpin message" onClick={() => pinMessage(null)}>
+                  <PinOff size={14} />
+                </button>
+              </div>
+            )}
             {disappear && (
               <div className="disappear-banner text-muted">
                 <Timer size={14} /> New messages disappear after {disappearLabel(disappear)}
@@ -1001,7 +1047,29 @@ export default function ChatApp() {
                       ) : (
                         <AttachmentView a={m.attachment} />
                       ))}
-                    {!m.deleted && (m.enc ? (plain[m.id]?.locked ? <em>🔒 Can’t open this message on this device</em> : (plain[m.id]?.text ?? "")) : m.body)}
+                    {m.poll && !m.deleted && (
+                      <div className="poll" role="group" aria-label={`Poll: ${m.poll.question}`}>
+                        <strong>📊 {m.poll.question}</strong>
+                        <small className="text-muted">{m.poll.multi ? "Select one or more" : "Select one"}</small>
+                        {m.poll.options.map((o, i) => {
+                          const pct = m.poll!.voters ? Math.round((o.votes / m.poll!.voters) * 100) : 0;
+                          return (
+                            <button key={i} type="button" className={`poll-opt ${o.mine ? "mine" : ""}`} aria-pressed={o.mine} onClick={() => votePoll(m, i)}>
+                              <i style={{ width: `${pct}%` }} />
+                              <span>
+                                {o.mine ? "✓ " : ""}
+                                {o.text}
+                              </span>
+                              <b>{o.votes}</b>
+                            </button>
+                          );
+                        })}
+                        <small className="text-muted">
+                          {m.poll.voters} {m.poll.voters === 1 ? "vote" : "votes"}
+                        </small>
+                      </div>
+                    )}
+                    {!m.deleted && !m.poll && (m.enc ? (plain[m.id]?.locked ? <em>🔒 Can’t open this message on this device</em> : (plain[m.id]?.text ?? "")) : m.body)}
                     {m.auto && !m.deleted && <small className="text-muted" style={{ display: "block" }}>🤖 Auto-reply</small>}
                     <div className="meta" style={{ justifyContent: m.mine ? "flex-end" : "flex-start" }}>
                       {m.starred && <Star size={12} fill="currentColor" aria-label="Starred" />}
@@ -1052,6 +1120,11 @@ export default function ChatApp() {
                           >
                             <CornerUpLeft size={14} /> Reply
                           </button>
+                          {!m.enc && (
+                            <button type="button" role="menuitem" onClick={() => pinMessage(pinned?.id === m.id ? null : m)}>
+                              {pinned?.id === m.id ? <PinOff size={14} /> : <Pin size={14} />} {pinned?.id === m.id ? "Unpin" : "Pin to top"}
+                            </button>
+                          )}
                           <button type="button" role="menuitem" onClick={() => star(m)}>
                             <Star size={14} /> {m.starred ? "Unstar" : "Star"}
                           </button>
@@ -1178,6 +1251,11 @@ export default function ChatApp() {
                   <button type="button" className="btn btn-ghost btn-icon" aria-label="Attach a photo or file" disabled={busy} onClick={() => fileInput.current?.click()}>
                     <Paperclip size={20} strokeWidth={1.8} />
                   </button>
+                  {!active.encrypted && (
+                    <button type="button" className="btn btn-ghost btn-icon" aria-label="Create a poll" onClick={() => setPollOpen(true)}>
+                      <BarChart3 size={20} strokeWidth={1.8} />
+                    </button>
+                  )}
                   {draft.startsWith("/") && !draft.includes(" ") && quick.some((r) => r.shortcut.startsWith(draft.slice(1).toLowerCase())) && (
                     <div className="quick-pop" role="listbox" aria-label="Quick replies">
                       {quick
@@ -1243,6 +1321,34 @@ export default function ChatApp() {
         )}
       </section>
       {showProfile && <ProfilePanel keyState={keyState} onKeyState={setKeyState} onClose={() => setShowProfile(false)} onSaved={(u) => { setMe(u); loadConvs(); }} />}
+      {pollOpen && (
+        <div className="modal-back" role="dialog" aria-modal="true" aria-label="Create a poll" onClick={() => setPollOpen(false)}>
+          <div className="modal poll-modal" onClick={(e) => e.stopPropagation()}>
+            <h2>Create a poll</h2>
+            <input className="input" placeholder="Ask a question" aria-label="Poll question" maxLength={200} value={pollQ} onChange={(e) => setPollQ(e.target.value)} autoFocus />
+            {pollOpts.map((o, i) => (
+              <input key={i} className="input" placeholder={`Option ${i + 1}`} aria-label={`Option ${i + 1}`} maxLength={100} value={o} onChange={(e) => setPollOpts(pollOpts.map((x, j) => (j === i ? e.target.value : x)))} />
+            ))}
+            {pollOpts.length < 10 && (
+              <button type="button" className="btn btn-ghost" onClick={() => setPollOpts([...pollOpts, ""])}>
+                <Plus size={14} /> Add option
+              </button>
+            )}
+            <label className="check-row">
+              <input type="checkbox" checked={pollMulti} onChange={(e) => setPollMulti(e.target.checked)} /> Allow several answers
+            </label>
+            <div className="modal-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => setPollOpen(false)}>
+                Cancel
+              </button>
+              <button type="button" className="btn btn-primary" disabled={!pollQ.trim() || pollOpts.filter((x) => x.trim()).length < 2} onClick={sendPoll}>
+                Send poll
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showStarred && (
         <StarredPanel
           onClose={() => setShowStarred(false)}

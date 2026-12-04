@@ -8,6 +8,16 @@ import { isOnline, typingUsers } from "@/server/typing";
 
 type Reaction = { emoji: string; user: string };
 
+function pollView(r: { poll_q: string; poll_opts: string[]; poll_multi: boolean; poll_votes: { i: number; u: string }[] }, me: string) {
+  const voters = new Set(r.poll_votes.map((v) => v.u)).size;
+  return {
+    question: r.poll_q,
+    multi: !!r.poll_multi,
+    voters,
+    options: r.poll_opts.map((text, i) => ({ text, votes: r.poll_votes.filter((v) => v.i === i).length, mine: r.poll_votes.some((v) => v.i === i && v.u === me) })),
+  };
+}
+
 // Always returns the latest 200 messages (so reactions, deletes and read ticks stay current) plus presence / typing.
 export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[id]/messages">) {
   const me = await getUser(req);
@@ -33,16 +43,21 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
             EXISTS (SELECT 1 FROM message_stars st WHERE st.message_id = m.id AND st.user_id = $2) AS starred,
             u.display_name AS sender_name, u.verified AS sender_verified,
             a.id AS att_id, a.name AS att_name, a.mime AS att_mime, a.size AS att_size, a.duration_ms AS att_duration,
+            pl.question AS poll_q, pl.options AS poll_opts, pl.multi AS poll_multi,
+            COALESCE((SELECT json_agg(json_build_object('i', v.option_idx, 'u', v.user_id)) FROM poll_votes v WHERE v.message_id = m.id), '[]'::json) AS poll_votes,
             r.body AS reply_body, r.sender_id AS reply_sender, r.deleted_at AS reply_deleted, r.enc AS reply_enc,
             COALESCE((SELECT json_agg(json_build_object('emoji', x.emoji, 'user', x.user_id))
                       FROM message_reactions x WHERE x.message_id = m.id), '[]'::json) AS reactions
      FROM (SELECT * FROM messages WHERE conversation_id = $1 ORDER BY id DESC LIMIT 200) m
      JOIN users u ON u.id = m.sender_id
      LEFT JOIN attachments a ON a.id = m.attachment_id
+     LEFT JOIN polls pl ON pl.message_id = m.id
      LEFT JOIN messages r ON r.id = m.reply_to
      ORDER BY m.id`,
     [id, me.id],
   );
+  const pinId = (await pool.query("SELECT pinned_message_id FROM conversations WHERE id = $1", [id])).rows[0]?.pinned_message_id;
+  const pinned = pinId ? ((await pool.query("SELECT id, body FROM messages WHERE id = $1 AND deleted_at IS NULL AND NOT enc", [pinId])).rows[0] ?? null) : null;
   const others = await otherMembers(id, me.id);
   const typers = typingUsers(id, others.map((o) => o.id));
   const peer =
@@ -60,6 +75,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
     encrypted: mem.encrypted,
     keyVersion: mem.keyVersion,
     peer,
+    pinned: pinned ? { id: Number(pinned.id), body: String(pinned.body).slice(0, 140) } : null,
     messages: rows.map((r) => {
       const deleted = !!r.deleted_at;
       const counts = new Map<string, { emoji: string; count: number; mine: boolean }>();
@@ -84,6 +100,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
         edited: !!r.edited_at,
         forwarded: !!r.forwarded,
         starred: !!r.starred,
+        poll: r.poll_q && !deleted ? pollView(r, me.id) : null,
         expiresAt: r.expires_at,
         attachment:
           !deleted && r.att_id ? { id: r.att_id, name: r.att_name, mime: r.att_mime, size: r.att_size, durationMs: r.att_duration } : null,
