@@ -17,6 +17,7 @@ export type FullMe = {
   showBirthday: boolean;
   language: string;
   premium: boolean;
+  isAdmin?: boolean;
   premiumUntil: string | null;
   settings: { sounds: boolean; previews: boolean; muteAll: boolean; quietOn: boolean; quietFrom: string; quietTo: string; tzOffset: number; fontSize: "small" | "normal" | "large" };
   autoReply: { mode: string; text: string; rules: { when: string; reply: string }[] };

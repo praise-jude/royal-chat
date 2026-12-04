@@ -1,9 +1,9 @@
 import { useRouter } from "expo-router";
-import type { ComponentType } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 import { ScrollView, Switch, View } from "react-native";
-import { Bell, BookUser, Briefcase, CalendarClock, ChevronRight, Crown, Globe, Lock, Moon, Palette, Phone, Reply, Share2, Sparkles, UserPlus, Users, UserCog, Wallet } from "lucide-react-native";
+import { Award, Bell, BookUser, ImagePlus, ShieldCheck, Briefcase, CalendarClock, ChevronRight, Crown, Globe, Lock, Moon, Palette, Phone, Reply, Share2, Sparkles, UserPlus, Users, UserCog, Wallet } from "lucide-react-native";
 import { Avatar, Row, Screen, Header, T } from "@/components/ui";
-import { avatarUrl, initials } from "@/lib/api";
+import { api, avatarUrl, initials } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { fixed, useTheme } from "@/lib/theme";
 
@@ -13,10 +13,18 @@ export default function SettingsTab() {
   const router = useRouter();
   const { colors, mode, setMode } = useTheme();
   const { me, token, signOut } = useSession();
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => {
+    api<{ user: { isAdmin?: boolean } }>("/me", { token })
+      .then((r) => setIsAdmin(!!r.user.isAdmin))
+      .catch(() => {});
+  }, [token]);
 
   const items: { label: string; Icon: IconType; onPress?: () => void; soon?: boolean }[] = [
     { label: "Edit info & encryption key", Icon: UserCog, onPress: () => router.push("/profile") },
     { label: "Friends & followers", Icon: UserPlus, onPress: () => router.push("/friends") },
+    { label: "Followers & features (unlocks)", Icon: Award, onPress: () => router.push("/features") },
+    { label: "My pictures & song", Icon: ImagePlus, onPress: () => router.push("/my-media") },
     { label: "Contacts", Icon: BookUser, onPress: () => router.push("/contacts") },
     { label: "Notifications", Icon: Bell, onPress: () => router.push("/notifications") },
     { label: "Language", Icon: Globe, onPress: () => router.push("/language") },
@@ -29,7 +37,8 @@ export default function SettingsTab() {
     { label: "Communities", Icon: Users, onPress: () => router.push("/(tabs)/communities") },
     { label: "Royal AI", Icon: Sparkles, onPress: () => router.push("/ai") },
     { label: "Chat background & theme", Icon: Palette, onPress: () => router.push("/profile") },
-    { label: "Royal Business (manage on the website)", Icon: Briefcase, soon: true },
+    { label: "Royal Business", Icon: Briefcase, onPress: () => router.push("/business") },
+    ...(isAdmin ? [{ label: "Admin control center", Icon: ShieldCheck, onPress: () => router.push("/admin") }] : []),
     { label: "Royal Pay", Icon: Wallet, soon: true },
   ];
 

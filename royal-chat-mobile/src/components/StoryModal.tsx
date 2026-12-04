@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Image, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Image, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { Eye, Heart, Trash2, X } from "lucide-react-native";
 import { Avatar, T } from "@/components/ui";
@@ -15,6 +15,8 @@ export default function StoryModal({ group, onClose, onChanged }: { group: Statu
   const [items, setItems] = useState(group?.statuses ?? []);
   const [viewers, setViewers] = useState<Viewer[] | null>(null);
   const [paused, setPaused] = useState(false);
+  const [reply, setReply] = useState("");
+  const [sent, setSent] = useState("");
   const cur = items[Math.min(i, items.length - 1)];
 
   useEffect(() => {
@@ -39,6 +41,19 @@ export default function StoryModal({ group, onClose, onChanged }: { group: Statu
 
   if (!group || !cur) return null;
   const colors = BG_COLORS[cur.photo ? "photo" : (cur.bg ?? "night")] ?? BG_COLORS.night;
+
+  async function sendReply() {
+    const text = reply.trim();
+    if (!text || !cur) return;
+    try {
+      await api(`/updates/${cur.id}/reply`, { token, body: { text } });
+      setReply("");
+      setSent("Sent ✓");
+    } catch (e) {
+      setSent((e as Error).message);
+    }
+    setTimeout(() => setSent(""), 2500);
+  }
 
   async function like() {
     const r = await api<{ liked: boolean; likes: number }>(`/updates/${cur.id}/like`, { token, method: cur.liked ? "DELETE" : "PUT" }).catch(() => null);
@@ -107,12 +122,26 @@ export default function StoryModal({ group, onClose, onChanged }: { group: Statu
               </Pressable>
             </>
           ) : (
+            <>
+              <TextInput
+                accessibilityLabel="Reply to this status"
+                value={reply}
+                onChangeText={setReply}
+                onFocus={() => setPaused(true)}
+                onBlur={() => setPaused(false)}
+                onSubmitEditing={sendReply}
+                maxLength={1000}
+                placeholder={sent || "Reply privately…"}
+                placeholderTextColor="rgba(255,255,255,0.7)"
+                style={{ flex: 1, minWidth: 0, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 999, color: "#fff", backgroundColor: "rgba(0,0,0,0.5)" }}
+              />
             <Pressable accessibilityRole="button" accessibilityState={{ selected: cur.liked }} onPress={like} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 18, paddingVertical: 12, borderRadius: 999, backgroundColor: cur.liked ? "#ff5a7a" : "rgba(0,0,0,0.5)" }}>
               <Heart size={20} color="#fff" fill={cur.liked ? "#fff" : "none"} />
               <T heavy style={{ color: "#fff" }}>
                 {cur.liked ? "Liked" : "Like"} {cur.likes > 0 ? `· ${cur.likes}` : ""}
               </T>
             </Pressable>
+            </>
           )}
         </View>
         {viewers ? (

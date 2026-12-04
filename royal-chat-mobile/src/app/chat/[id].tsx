@@ -5,11 +5,11 @@ import { LinearGradient } from "expo-linear-gradient";
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder } from "expo-audio";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
-import { Archive, ArrowLeft, Ban, BellOff, Camera, Clock, Check, CheckCheck, CornerUpLeft, Ellipsis, FileText, Forward, Image as ImageIcon, Info, Lock, Mic, Paperclip, Pencil, Phone, Pin, Search, Send, Star, Timer, Trash2, Video, X } from "lucide-react-native";
+import { Archive, ArrowLeft, BarChart3, Ban, PinOff, BellOff, Camera, Clock, Check, CheckCheck, CornerUpLeft, Ellipsis, FileText, Forward, Image as ImageIcon, Info, Lock, Mic, Paperclip, Pencil, Phone, Pin, Search, Send, Star, Timer, Trash2, Video, X } from "lucide-react-native";
 import { AttachmentView } from "@/components/attachments";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import { useCall } from "@/components/CallProvider";
-import { Avatar, Grad, Header, IconButton, Screen, T, inputStyle } from "@/components/ui";
+import { Avatar, Button, Grad, Header, IconButton, Screen, T, inputStyle } from "@/components/ui";
 import { DISAPPEAR, REACTIONS, api, disappearLabel, presenceText, shortTime, uploadFile, type ChatMessage, type Conversation, type Peer } from "@/lib/api";
 import { enableEncryption, loadChat, openMessages, safetyCode, sealText, type Plain } from "@/lib/e2e";
 import { useKeys } from "@/lib/keys";
@@ -17,7 +17,7 @@ import { useWallpaper } from "@/lib/wallpaper";
 import { useSession } from "@/lib/session";
 import { fixed, useTheme } from "@/lib/theme";
 
-function Bubble({ m, other, group, token, plain, replyPlain, onLongPress }: { m: ChatMessage; other: string; group: boolean; token: string | null; plain?: Plain; replyPlain?: Plain; onLongPress: () => void }) {
+function Bubble({ m, other, group, token, plain, replyPlain, onLongPress, onVote }: { m: ChatMessage; other: string; group: boolean; token: string | null; plain?: Plain; replyPlain?: Plain; onLongPress: () => void; onVote: (i: number) => void }) {
   const { colors } = useTheme();
   const align = { maxWidth: "80%" as const, alignSelf: m.mine ? ("flex-end" as const) : ("flex-start" as const) };
   const body = (
@@ -50,7 +50,35 @@ function Bubble({ m, other, group, token, plain, replyPlain, onLongPress }: { m:
           <AttachmentView a={m.attachment} token={token} mine={m.mine} />
         )
       ) : null}
-      {m.deleted || m.body ? (
+      {m.poll && !m.deleted ? (
+        <View style={{ gap: 6, minWidth: 220 }}>
+          <T semi style={m.mine ? { color: fixed.onAccent } : undefined}>
+            📊 {m.poll.question}
+          </T>
+          <T size={11} style={{ opacity: 0.7 }}>
+            {m.poll.multi ? "Select one or more" : "Select one"}
+          </T>
+          {m.poll.options.map((o, i) => {
+            const pct = m.poll!.voters ? Math.round((o.votes / m.poll!.voters) * 100) : 0;
+            return (
+              <Pressable key={i} accessibilityRole="button" accessibilityState={{ selected: o.mine }} onPress={() => onVote(i)} style={{ overflow: "hidden", flexDirection: "row", justifyContent: "space-between", paddingVertical: 9, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: o.mine ? "#8fa2ff" : "rgba(160,176,255,0.35)" }}>
+                <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${pct}%`, backgroundColor: "rgba(111,134,255,0.35)" }} />
+                <T size={14} style={m.mine ? { color: fixed.onAccent } : undefined}>
+                  {o.mine ? "✓ " : ""}
+                  {o.text}
+                </T>
+                <T semi size={13} style={m.mine ? { color: fixed.onAccent } : undefined}>
+                  {o.votes}
+                </T>
+              </Pressable>
+            );
+          })}
+          <T size={11} style={{ opacity: 0.7 }}>
+            {m.poll.voters} {m.poll.voters === 1 ? "vote" : "votes"}
+          </T>
+        </View>
+      ) : null}
+      {(m.deleted || m.body) && !m.poll ? (
         <T style={[m.mine ? { color: fixed.onAccent } : undefined, m.deleted ? { fontStyle: "italic", opacity: 0.7 } : undefined]}>
           {m.deleted ? "This message was deleted" : m.enc ? (plain?.locked ? "🔒 Can’t open this message on this phone" : (plain?.text ?? "")) : m.body}
         </T>
@@ -108,6 +136,12 @@ export default function Conversation_() {
   const recStart = useRef(0);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [peer, setPeer] = useState<Peer | null>(null);
+  const [pinned, setPinned] = useState<{ id: number; body: string } | null>(null);
+  const [pollOpen, setPollOpen] = useState(false);
+  const [pollQ, setPollQ] = useState("");
+  const [pollOpts, setPollOpts] = useState(["", ""]);
+  const [pollMulti, setPollMulti] = useState(false);
+  const [pollErr, setPollErr] = useState("");
   const [draft, setDraft] = useState(draftParam ?? "");
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [sheet, setSheet] = useState<ChatMessage | null>(null);
@@ -148,8 +182,9 @@ export default function Conversation_() {
 
   const pull = useCallback(async () => {
     try {
-      const r = await api<{ messages: ChatMessage[]; peer: Peer; disappearSecs: number | null }>(`/conversations/${id}/messages`, { token });
+      const r = await api<{ messages: ChatMessage[]; peer: Peer; disappearSecs: number | null; pinned?: { id: number; body: string } | null }>(`/conversations/${id}/messages`, { token });
       setMessages(r.messages);
+      setPinned(r.pinned ?? null);
       setPeer(r.peer);
       setDisappear(r.disappearSecs);
       void openMessages(id, r.messages).then(setPlain);
@@ -322,6 +357,36 @@ export default function Conversation_() {
       setError((e as Error).message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function vote(m: ChatMessage, option: number) {
+    await api(`/conversations/${id}/messages/${m.id}/vote`, { token, body: { option } }).catch((e) => setError((e as Error).message));
+    pull();
+  }
+
+  async function pinMessage(m: ChatMessage | null) {
+    setSheet(null);
+    try {
+      if (m) await api(`/conversations/${id}/pin`, { token, method: "PUT", body: { messageId: m.id } });
+      else await api(`/conversations/${id}/pin`, { token, method: "DELETE" });
+      pull();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function sendPoll() {
+    setPollErr("");
+    try {
+      await api(`/conversations/${id}/polls`, { token, body: { question: pollQ, options: pollOpts, multi: pollMulti } });
+      setPollOpen(false);
+      setPollQ("");
+      setPollOpts(["", ""]);
+      setPollMulti(false);
+      pull();
+    } catch (e) {
+      setPollErr((e as Error).message);
     }
   }
 
@@ -561,6 +626,19 @@ export default function Conversation_() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <LinearGradient colors={[...wallpaper.colors]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
         {wallpaper.doodle ? <ImageBackground source={require("../../../assets/doodle.png")} resizeMode="repeat" style={StyleSheet.absoluteFill} imageStyle={{ opacity: 0.9 }} /> : null}
+        {pinned ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: "rgba(111,134,255,0.16)" }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Go to pinned message" onPress={() => jumpTo(pinned.id)} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Pin size={14} color={colors.text} />
+              <T size={13} numberOfLines={1} style={{ flex: 1 }}>
+                {pinned.body}
+              </T>
+            </Pressable>
+            <IconButton label="Unpin message" onPress={() => pinMessage(null)}>
+              <PinOff size={16} color={colors.text} />
+            </IconButton>
+          </View>
+        ) : null}
         {searching ? (
           <View style={{ paddingHorizontal: 12, gap: 6, maxHeight: 240 }}>
             <TextInput accessibilityLabel="Search in this chat" autoFocus value={searchQ} onChangeText={setSearchQ} placeholder="Search in this chat" placeholderTextColor={colors.muted} selectionColor={fixed.accent} style={inputStyle(colors)} />
@@ -604,7 +682,7 @@ export default function Conversation_() {
               </View>
             ) : undefined
           }
-          renderItem={({ item }) => <Bubble m={item} other={name} group={group} token={token} plain={plain[item.id]} replyPlain={plain[-item.id]} onLongPress={() => setSheet(item)} />}
+          renderItem={({ item }) => <Bubble m={item} other={name} group={group} token={token} plain={plain[item.id]} replyPlain={plain[-item.id]} onLongPress={() => setSheet(item)} onVote={(o) => vote(item, o)} />}
         />
         {error ? (
           <T size={13} style={{ color: "#ff6b7a", paddingHorizontal: 16 }}>
@@ -739,6 +817,12 @@ export default function Conversation_() {
               <CornerUpLeft size={20} color={colors.text} />
               <T semi>Reply</T>
             </Pressable>
+            {sheet && !sheet.enc ? (
+              <Pressable accessibilityRole="button" onPress={() => pinMessage(pinned?.id === sheet.id ? null : sheet)} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14 }}>
+                <Pin size={20} color={colors.text} />
+                <T semi>{pinned?.id === sheet.id ? "Unpin" : "Pin to top"}</T>
+              </Pressable>
+            ) : null}
             <Pressable accessibilityRole="button" onPress={() => sheet && star(sheet)} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14 }}>
               <Star size={20} color={colors.text} />
               <T semi>{sheet?.starred ? "Unstar" : "Star"}</T>
@@ -761,6 +845,30 @@ export default function Conversation_() {
                 </T>
               </Pressable>
             ) : null}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal visible={pollOpen} transparent animationType="fade" onRequestClose={() => setPollOpen(false)}>
+        <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }} onPress={() => setPollOpen(false)}>
+          <Pressable style={{ padding: 16, gap: 8, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
+            <T heavy size={17}>
+              Create a poll
+            </T>
+            <TextInput accessibilityLabel="Poll question" value={pollQ} onChangeText={setPollQ} maxLength={200} placeholder="Ask a question" placeholderTextColor={colors.muted} selectionColor={fixed.accent} style={inputStyle(colors)} />
+            {pollOpts.map((o, i) => (
+              <TextInput key={i} accessibilityLabel={`Option ${i + 1}`} value={o} onChangeText={(v) => setPollOpts(pollOpts.map((x, j) => (j === i ? v : x)))} maxLength={100} placeholder={`Option ${i + 1}`} placeholderTextColor={colors.muted} selectionColor={fixed.accent} style={inputStyle(colors)} />
+            ))}
+            {pollOpts.length < 10 ? (
+              <Pressable accessibilityRole="button" onPress={() => setPollOpts([...pollOpts, ""])} style={{ padding: 8 }}>
+                <T semi>+ Add option</T>
+              </Pressable>
+            ) : null}
+            <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: pollMulti }} onPress={() => setPollMulti(!pollMulti)} style={{ flexDirection: "row", gap: 8, padding: 6 }}>
+              <T>{pollMulti ? "☑" : "☐"} Allow several answers</T>
+            </Pressable>
+            {pollErr ? <T size={13} style={{ color: "#ff6b7a" }}>{pollErr}</T> : null}
+            <Button label="Send poll" disabled={!pollQ.trim() || pollOpts.filter((x) => x.trim()).length < 2} onPress={sendPoll} />
           </Pressable>
         </Pressable>
       </Modal>
@@ -792,6 +900,7 @@ export default function Conversation_() {
               { label: conv?.muted ? "Unmute notifications" : "Mute notifications", Icon: BellOff, run: () => prefs({ muted: !conv?.muted }) },
               { label: conv?.archived ? "Unarchive chat" : "Archive chat", Icon: Archive, run: () => prefs({ archived: !conv?.archived }) },
               ...(!group && conv ? [{ label: `${blockedIds.includes(conv.other.id) ? "Unblock" : "Block"} ${conv.other.displayName.split(" ")[0]}`, Icon: Ban, run: toggleBlock }] : []),
+              ...(!conv?.encrypted ? [{ label: "Create a poll", Icon: BarChart3, run: () => { setMenu(false); setPollErr(""); setPollOpen(true); } }] : []),
               ...(!conv?.encrypted && keys.state === "ready" ? [{ label: "Turn on end-to-end encryption", Icon: Lock, run: turnOnEncryption }] : []),
               ...(conv?.encrypted && !group ? [{ label: "Verify security code", Icon: Lock, run: verifyCode }] : []),
             ].map(({ label, Icon, run }) => (

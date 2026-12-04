@@ -23,6 +23,7 @@ export type Conversation = {
 };
 export type Attachment = { id: string; name: string; mime: string; size: number; durationMs: number | null };
 export type Reaction = { emoji: string; count: number; mine: boolean };
+export type Poll = { question: string; multi: boolean; voters: number; options: { text: string; votes: number; mine: boolean }[] };
 export type ChatMessage = {
   id: number;
   mine: boolean;
@@ -38,6 +39,7 @@ export type ChatMessage = {
   edited: boolean;
   forwarded: boolean;
   starred: boolean;
+  poll?: Poll | null;
   expiresAt: string | null;
   replyTo: { id: number; mine: boolean; body: string; enc: boolean; deleted: boolean } | null;
   reactions: Reaction[];
@@ -209,3 +211,15 @@ export function timeLabel(iso: string) {
   return `${d.toLocaleDateString([], { weekday: "short" })}, ${t}`;
 }
 export const photoUrl = (path: string) => `${API_URL}/api${path}`;
+
+export const CURRENCIES = ["NGN", "USD", "GBP", "EUR", "GHS", "KES", "ZAR"];
+export type QuickReply = { id: string; shortcut: string; text: string };
+
+/** Upload a local file (picked from the gallery or files) as the raw request body. */
+export async function putFile(path: string, method: "POST" | "PUT", uri: string, mime: string, token: string | null, headers: Record<string, string> = {}) {
+  const blob = await (await fetch(uri)).blob();
+  const res = await fetch(`${API_URL}/api${path}`, { method, headers: { "content-type": mime, authorization: `Bearer ${token}`, ...headers }, body: blob });
+  const d = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) throw new ApiError(d.error ?? "Upload failed.", res.status);
+  return d;
+}
