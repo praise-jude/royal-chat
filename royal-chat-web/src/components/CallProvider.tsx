@@ -48,6 +48,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const refreshRef = useRef<() => void>(() => {});
   const queue = useRef<Promise<void>>(Promise.resolve());
   const [mediaUp, setMediaUp] = useState(false);
+  const [remoteCam, setRemoteCam] = useState(false);
   const audioCtx = useRef<AudioContext | null>(null);
   const [ringHint, setRingHint] = useState(false);
   const restartTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -148,6 +149,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     }
     setSoundBlocked(false);
     setMediaUp(false);
+    setRemoteCam(false);
     if (restartTimer.current) clearTimeout(restartTimer.current);
     setupId.current = null;
     lastSig.current = 0;
@@ -177,8 +179,17 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       local.current.getTracks().forEach((t) => conn.addTrack(t, local.current!));
       conn.onicecandidate = (e) => e.candidate && sendSignal(c.id, { type: "ice", candidate: e.candidate.toJSON() });
       conn.ontrack = (e) => {
-        remote.current = e.streams[0];
-        if (remoteEl.current) remoteEl.current.srcObject = e.streams[0];
+        // Collect every incoming track (sound and picture) in one stream, whatever stream the other device put them in.
+        const ms = remote.current ?? new MediaStream();
+        if (!ms.getTracks().includes(e.track)) ms.addTrack(e.track);
+        remote.current = ms;
+        if (remoteEl.current) remoteEl.current.srcObject = ms;
+        if (e.track.kind === "video") {
+          setRemoteCam(!e.track.muted);
+          e.track.onunmute = () => setRemoteCam(true);
+          e.track.onmute = () => setRemoteCam(false);
+          e.track.onended = () => setRemoteCam(false);
+        }
         playRemote();
         setMediaUp(true);
       };
@@ -637,6 +648,15 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       {live && call && (
         <div ref={overlayEl} className={`call-overlay ${call.video ? "meet" : ""} ${swap ? "swap" : ""}`} role="dialog" aria-label="Call">
           <video ref={remoteEl} className="call-remote" autoPlay playsInline muted onClick={() => swap && setSwap(false)} />
+          {call.video && call.state === "active" && !remoteCam && (
+            <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", pointerEvents: "none", color: "#fff", textAlign: "center", padding: 24 }}>
+              <div>
+                <div style={{ fontSize: 56 }}>📷</div>
+                <strong>{call.peerName}&apos;s camera isn&apos;t sending video</strong>
+                <p style={{ opacity: 0.75, margin: "6px 0 0" }}>They may have the camera off, be using an older app, or the app is in the background. You can still talk.</p>
+              </div>
+            </div>
+          )}
           {ringHint && ringing && call.incoming && <p className="call-err" style={{ position: "absolute", top: "20%" }}>🔔 Tap anywhere to hear the ring</p>}
           {soundBlocked && (
             <button type="button" className="btn btn-primary" style={{ position: "absolute", top: "26%", zIndex: 2 }} onClick={playRemote}>
