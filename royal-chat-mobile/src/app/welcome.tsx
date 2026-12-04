@@ -139,7 +139,7 @@ export default function Welcome() {
               <T muted style={{ textAlign: "center", marginBottom: 12 }}>
                 Messaging built for the world. Private, fast, and yours.
               </T>
-              <Button label="Sign up with phone number" onPress={() => go("phone")} style={{ alignSelf: "stretch" }} />
+              <Button label="Sign in or sign up with phone number" onPress={() => go("phone")} style={{ alignSelf: "stretch" }} />
               <Button label="Create an account with a username" kind="secondary" onPress={() => go("register")} style={{ alignSelf: "stretch" }} />
               <Button label="I already have an account" kind="secondary" onPress={() => go("login")} style={{ alignSelf: "stretch" }} />
             </View>
@@ -239,10 +239,10 @@ export default function Welcome() {
                 <Field label="Display name" value={displayName} onChangeText={setDisplayName} placeholder="Amara Chen" maxLength={60} />
               )}
               <Field
-                label="Username or email"
+                label={step === "register" ? "Username or email" : "Username, email or phone number"}
                 value={username}
                 onChangeText={(v) => setUsername(v.toLowerCase())}
-                placeholder="amara.chen or you@mail.com"
+                placeholder={step === "register" ? "amara.chen or you@mail.com" : "amara.chen, email or 0803 000 0000"}
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -261,6 +261,7 @@ export default function Welcome() {
                   {error}
                 </T>
               ) : null}
+              {step === "login" ? <Button label="Sign in with a text-message code" kind="secondary" onPress={() => go("phone")} /> : null}
               {step === "login" ? <Button label="Forgot password?" kind="secondary" onPress={() => go("forgot")} /> : null}
               <View style={{ flex: 1 }} />
               <Button

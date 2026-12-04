@@ -107,7 +107,7 @@ export default function Onboarding() {
           <h1>Royal Chat</h1>
           <p className="text-muted">Messaging built for the world. Private, fast, and yours.</p>
           <button type="button" className="btn btn-primary block" onClick={() => go("phone")}>
-            Sign up with phone number
+            Sign in or sign up with phone number
           </button>
           <button type="button" className="btn btn-secondary block" onClick={() => go("register")}>
             Create an account with a username
@@ -124,7 +124,7 @@ export default function Onboarding() {
             <ArrowLeft size={20} />
           </button>
           <h2>Enter your number</h2>
-          <p className="text-muted">We&apos;ll text you a verification code. Include your country code, or start with 0 for a Nigerian number.</p>
+          <p className="text-muted">Already have an account with this number? You&apos;ll be signed in. New number? We&apos;ll create your account. We&apos;ll text you a verification code. Include your country code, or start with 0 for a Nigerian number.</p>
           <input
             className="input"
             type="tel"
@@ -257,14 +257,14 @@ export default function Onboarding() {
             </label>
           )}
           <label className="field">
-            {step === "register" ? "Username or email" : "Username or email"}
+            {step === "register" ? "Username or email" : "Username, email or phone number"}
             <input
               className="input"
               type="text"
               inputMode="email"
               value={username}
               onChange={(e) => setUsername(e.target.value.toLowerCase())}
-              placeholder="amara.chen or you@mail.com"
+              placeholder={step === "register" ? "amara.chen or you@mail.com" : "amara.chen, you@mail.com or 0803 000 0000"}
               autoComplete="username"
               autoCapitalize="none"
               autoCorrect="off"
@@ -293,9 +293,14 @@ export default function Onboarding() {
             {busy ? "Please wait…" : step === "register" ? "Create account" : "Log in"}
           </button>
           {step === "login" && (
-            <button type="button" className="btn btn-ghost" onClick={() => go("forgot")}>
-              Forgot password?
-            </button>
+            <>
+              <button type="button" className="btn btn-secondary" onClick={() => go("phone")}>
+                Sign in with a text-message code
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => go("forgot")}>
+                Forgot password?
+              </button>
+            </>
           )}
         </form>
       )}
