@@ -12,9 +12,12 @@ export async function POST(req: Request) {
   if (!me) return fail("Not signed in.", 401);
   const body = await readJson(req);
   let token: string;
-  let kind: "expo" | "web";
+  let kind: "expo" | "web" | "fcm";
   if (body?.kind === "expo" && typeof body.token === "string" && /^Expo(nent)?PushToken\[[^\]]{8,100}\]$/.test(body.token)) {
     kind = "expo";
+    token = body.token;
+  } else if (body?.kind === "fcm" && typeof body.token === "string" && /^[A-Za-z0-9_:\-]{50,400}$/.test(body.token)) {
+    kind = "fcm";
     token = body.token;
   } else if (body?.kind === "web" && body.subscription && typeof (body.subscription as { endpoint?: unknown }).endpoint === "string") {
     const s = body.subscription as { endpoint: string; keys?: { p256dh?: string; auth?: string } };

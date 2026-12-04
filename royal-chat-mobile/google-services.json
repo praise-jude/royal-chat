@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "424013419861",
+    "project_id": "royal-chat-4b53e",
+    "storage_bucket": "royal-chat-4b53e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:424013419861:android:c1a3bc177178f62a6bcbdc",
+        "android_client_info": {
+          "package_name": "com.royalmancloud.chat"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDxpJymkr3epf0iB9Rhti8mN-xNxC-eqGk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

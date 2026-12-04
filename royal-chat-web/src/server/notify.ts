@@ -4,6 +4,7 @@ import { memberIds } from "./conv";
 import { publish } from "./events";
 import { isOnline } from "./typing";
 import { quietNow } from "./settings";
+import { fcmEnabled, sendFcm } from "./fcm";
 
 const vapid = process.env.VAPID_PUBLIC && process.env.VAPID_PRIVATE;
 if (vapid) webpush.setVapidDetails(process.env.VAPID_SUBJECT ?? "mailto:admin@royalmancloud.com", process.env.VAPID_PUBLIC!, process.env.VAPID_PRIVATE!);
@@ -24,6 +25,17 @@ export async function notifyUsers(userIds: string[], title: string, text: string
         headers: { "content-type": "application/json" },
         body: JSON.stringify(expo.map((t) => ({ to: t.token, title, body: text, sound: "default", channelId: "messages", data: { conversationId: convId } }))),
       });
+    if (fcmEnabled()) {
+      const dead: string[] = [];
+      await Promise.all(
+        targets
+          .filter((t) => t.kind === "fcm")
+          .map(async (t) => {
+            if ((await sendFcm(t.token, title, text, { conversationId: convId, call: call ? "1" : "0" }, { call })) === "dead") dead.push(t.token);
+          }),
+      );
+      if (dead.length) await pool.query("DELETE FROM push_tokens WHERE token = ANY($1)", [dead]);
+    }
     if (vapid)
       await Promise.all(targets.filter((t) => t.kind === "web").map((t) => webpush.sendNotification(JSON.parse(t.token), JSON.stringify({ title, body: text, conversationId: convId }), { TTL: 60 }).catch(() => {})));
   } catch {}
@@ -58,6 +70,15 @@ export async function notifyMembers(convId: string, sender: { id: string; displa
       });
     }
 
+    if (fcmEnabled()) {
+      await Promise.all(
+        targets
+          .filter((t) => t.kind === "fcm")
+          .map(async (t) => {
+            if ((await sendFcm(t.token, title, textFor(t.settings), { conversationId: convId })) === "dead") dead.push(t.token);
+          }),
+      );
+    }
     if (vapid) {
       await Promise.all(
         targets

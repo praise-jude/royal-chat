@@ -22,6 +22,14 @@ export async function registerForPush(token: string): Promise<void> {
     let { status } = await Notifications.getPermissionsAsync();
     if (status !== "granted") status = (await Notifications.requestPermissionsAsync()).status;
     if (status !== "granted") return;
+    if (Platform.OS === "android") {
+      // Our own server sends to Google's free Firebase Cloud Messaging with this device token.
+      const dev = await Notifications.getDevicePushTokenAsync();
+      if (typeof dev.data === "string") {
+        await api("/push", { token, body: { kind: "fcm", token: dev.data } });
+        return;
+      }
+    }
     const projectId = (Constants.expoConfig?.extra as { eas?: { projectId?: string } } | undefined)?.eas?.projectId;
     const { data } = await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined);
     await api("/push", { token, body: { kind: "expo", token: data } });

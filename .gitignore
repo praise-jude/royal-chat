@@ -5,3 +5,7 @@ dist/
 .expo/
 .env*
 *.tsbuildinfo
+
+# Firebase service-account keys are secrets: never commit
+*firebase-adminsdk*.json
+*service-account*.json
