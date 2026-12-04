@@ -18,7 +18,7 @@ type Stats = {
 };
 type AUser = { id: string; username: string; displayName: string; email: string | null; phone: string | null; verified: boolean; suspended: boolean; isAdmin: boolean; createdAt: string; lastSeen: string | null; coins: number; messages: number; followers: number; openReports: number };
 type Report = { id: number; reason: string; details: string | null; status: string; at: string; target: { id: string; username: string; name: string; suspended: boolean }; reporter: { username: string; name: string }; totalAgainst: number };
-type Flag = { id: number; source: string; excerpt: string; terms: string[]; status: string; at: string; user: { id: string; username: string; name: string; suspended: boolean }; thisWeek: number };
+type Flag = { id: number; source: string; excerpt: string; terms: string[]; status: string; category?: string; severity?: number; score?: number; note?: string | null; at: string; user: { id: string; username: string; name: string; suspended: boolean }; thisWeek: number };
 type ALive = { id: string; title: string; host: { id: string; name: string }; viewers: number; startedAt: number; coins: number };
 
 const TABS = ["Overview", "Members", "Flagged", "Lives", "Features", "Pricing", "Revenue", "Reports", "Announce", "Activity log"] as const;
@@ -49,6 +49,8 @@ export default function AdminView() {
   const [log, setLog] = useState<{ id: number; action: string; detail: string | null; at: string; admin: string | null; target: string | null }[]>([]);
   const [flags, setFlags] = useState<Flag[]>([]);
   const [fstatus, setFstatus] = useState("open");
+  const [minSev, setMinSev] = useState(1);
+  const [gi, setGi] = useState<{ daily: { day: string; scanned: number; flagged: number }[]; categories: { category: string; n: number }[]; openBySeverity: Record<string, number>; learnedQuiet: { term: string; confirmed: number; dismissed: number }[]; settings: { autoSuspend: boolean; threshold: number } } | null>(null);
   const [words, setWords] = useState<string[]>([]);
   const [newWord, setNewWord] = useState("");
   const [feats, setFeats] = useState<{ key: string; label: string; desc: string; min: number; enabled: boolean }[]>([]);
@@ -83,10 +85,11 @@ export default function AdminView() {
   }, [guard, rstatus]);
 
   const loadFlags = useCallback(async () => {
-    const [f, w] = await Promise.all([guard(() => api<{ flags: Flag[] }>(`/admin/flags?status=${fstatus}`)), guard(() => api<{ words: string[] }>("/admin/words"))]);
+    const [f, w] = await Promise.all([guard(() => api<{ flags: Flag[] }>(`/admin/flags?status=${fstatus}&min=${minSev}`)), guard(() => api<{ words: string[] }>("/admin/words"))]);
+    void guard(() => api<NonNullable<typeof gi>>("/admin/guard")).then((g) => g && setGi(g));
     if (f) setFlags(f.flags);
     if (w) setWords(w.words);
-  }, [guard, fstatus]);
+  }, [guard, fstatus, minSev]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -106,7 +109,7 @@ export default function AdminView() {
       clearTimeout(t);
       if (iv) clearInterval(iv);
     };
-  }, [tab, loadStats, loadUsers, loadLives, loadReports, loadFlags, guard]);
+  }, [tab, loadStats, loadUsers, loadLives, loadReports, loadFlags, guard, minSev]);
 
   async function act(fn: () => Promise<unknown>, ok: string, reload: () => Promise<void>) {
     setMsg("");
@@ -238,6 +241,30 @@ export default function AdminView() {
           <p className="text-muted" style={{ margin: 0 }}>
             Messages in chats that are <b>not</b> end-to-end encrypted, statuses, live chat, profiles, community posts and business listings are checked automatically for foul language, insults and threats. Matches wait here for you to review. Encrypted chats can&apos;t be read, so they are never checked. Members can also report people themselves.
           </p>
+          {gi && (
+            <div className="biz-card" style={{ maxWidth: 760 }}>
+              <strong>🛡️ Royal Guard (automatic screening)</strong>
+              <small className="text-muted">
+                Today: screened {gi.daily.find((d) => d.day.slice(0, 10) === new Date().toISOString().slice(0, 10))?.scanned ?? 0} messages and posts, flagged {gi.daily.find((d) => d.day.slice(0, 10) === new Date().toISOString().slice(0, 10))?.flagged ?? 0}. Waiting for you: {gi.openBySeverity["3"] ?? 0} serious · {gi.openBySeverity["2"] ?? 0} medium · {gi.openBySeverity["1"] ?? 0} mild. Last 7 days by type: {gi.categories.map((c) => `${c.category} ${c.n}`).join(", ") || "nothing"}.
+              </small>
+              <small className="text-muted">It learns from you: tap “Not abuse” on a mild word enough times and it stops flagging it{gi.learnedQuiet.length ? ` (learned so far: ${gi.learnedQuiet.map((l) => l.term).join(", ")})` : ""}. Threats, hate and self-harm talk are never switched off.</small>
+              <label className="check-row">
+                <input type="checkbox" checked={gi.settings.autoSuspend} onChange={(e) => act(() => api("/admin/guard", { method: "PUT", body: { autoSuspend: e.target.checked, threshold: gi.settings.threshold } }), e.target.checked ? "Auto-suspend is on." : "Auto-suspend is off.", loadFlags)} />
+                <span>
+                  Automatically suspend a member after{" "}
+                  <input className="input" type="number" min={1} max={20} style={{ width: 64, display: "inline-block" }} aria-label="Serious flags before suspension" value={gi.settings.threshold} onChange={(e) => setGi({ ...gi, settings: { ...gi.settings, threshold: Math.max(1, Math.min(20, Number(e.target.value) || 3)) } })} onBlur={() => act(() => api("/admin/guard", { method: "PUT", body: gi.settings }), "Saved.", loadFlags)} />{" "}
+                  serious flags in 24 hours (you can restore them from Members)
+                </span>
+              </label>
+            </div>
+          )}
+          <div className="seg" role="group" aria-label="Minimum severity">
+            {[[1, "All"], [2, "Medium+"], [3, "Serious only"]].map(([v, l]) => (
+              <button key={String(v)} type="button" aria-pressed={minSev === v} onClick={() => setMinSev(v as number)}>
+                {l}
+              </button>
+            ))}
+          </div>
           <div className="seg" role="group" aria-label="Flag status">
             {["open", "reviewed", "dismissed", "all"].map((s) => (
               <button key={s} type="button" aria-pressed={fstatus === s} onClick={() => setFstatus(s)}>
@@ -251,11 +278,12 @@ export default function AdminView() {
               <div key={f.id} className="admin-user">
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <strong>
-                    {f.user.name} <span className="text-muted">@{f.user.username}</span> {f.user.suspended && <span className="role-tag" style={{ background: "#ff3b4e" }}>Suspended</span>}
+                    {f.user.name} <span className="text-muted">@{f.user.username}</span> {f.user.suspended && <span className="role-tag" style={{ background: "#ff3b4e" }}>Suspended</span>}{" "}
+                    <span className="role-tag" style={{ background: f.severity === 3 ? "#ff3b4e" : f.severity === 2 ? "#e08a1e" : "#5b6bb3" }}>{f.severity === 3 ? "Serious" : f.severity === 2 ? "Medium" : "Mild"} · {f.category ?? "profanity"}</span>
                   </strong>
                   <small style={{ display: "block", whiteSpace: "pre-wrap", wordBreak: "break-word", margin: "4px 0" }}>“{f.excerpt}”</small>
                   <small className="text-muted" style={{ display: "block" }}>
-                    {f.source} · matched: <b style={{ color: "#ff9aa5" }}>{f.terms.join(", ")}</b> · {shortTime(f.at)} · {f.thisWeek} flag{f.thisWeek === 1 ? "" : "s"} this week
+                    {f.source} · matched: <b style={{ color: "#ff9aa5" }}>{f.terms.join(", ")}</b>{f.note ? ` (${f.note})` : ""} · score {f.score ?? 0} · {shortTime(f.at)} · {f.thisWeek} flag{f.thisWeek === 1 ? "" : "s"} this week
                   </small>
                 </div>
                 <div className="admin-actions">
