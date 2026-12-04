@@ -115,6 +115,9 @@ export default function Onboarding() {
           <button type="button" className="btn btn-secondary block" onClick={() => go("login")}>
             I already have an account
           </button>
+          <a className="btn btn-ghost block" href="/download" style={{ textAlign: "center" }}>
+            Get the Android app
+          </a>
         </div>
       )}
 
