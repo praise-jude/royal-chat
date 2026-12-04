@@ -63,7 +63,32 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+// Speed: every request costs about a third of a second on the way to the server, so identical reads that happen at the
+// same moment share one request, and the last answer is remembered so a screen can paint instantly (then refresh).
+const answers = new Map<string, unknown>();
+const flights = new Map<string, Promise<unknown>>();
+/** The last answer for a GET path, or undefined. Use it for a screen's first paint; the screen still refreshes. */
+export const peek = <T,>(path: string): T | undefined => answers.get(path) as T | undefined;
+
+export function api<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+  const get = !init?.body && (!init?.method || init.method === "GET");
+  if (!get) {
+    if (path.startsWith("/auth") || path.startsWith("/accounts")) answers.clear(); // another person may be signing in
+    return send<T>(path, init);
+  }
+  const running = flights.get(path);
+  if (running) return running as Promise<T>;
+  const p = send<T>(path, init)
+    .then((v) => {
+      answers.set(path, v);
+      return v;
+    })
+    .finally(() => flights.delete(path));
+  flights.set(path, p);
+  return p;
+}
+
+async function send<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
   const res = await fetch(`/api${path}`, {
     method: init?.method ?? (init?.body ? "POST" : "GET"),
     headers: init?.body ? { "content-type": "application/json" } : undefined,
@@ -71,6 +96,7 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
     cache: "no-store",
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401) answers.clear();
   if (!res.ok) throw new ApiError(data.error ?? (res.status >= 500 ? "The server is busy right now. Try again in a moment." : "Something went wrong."), res.status);
   return data as T;
 }

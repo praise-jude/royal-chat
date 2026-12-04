@@ -33,6 +33,13 @@ export default function Rail() {
       })
       .catch(() => {});
   }, []);
+  // Warm-up: fetch what the main screens need right after sign-in, so tapping a tab shows its content instantly.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      for (const path of ["/conversations", "/updates", "/wallet", "/lives", "/communities", "/friends"]) void api(path).catch(() => {});
+    }, 400);
+    return () => clearTimeout(t);
+  }, []);
   const current = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
   return (

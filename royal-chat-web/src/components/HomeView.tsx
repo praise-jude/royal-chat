@@ -7,7 +7,7 @@ import Avatar from "@/components/Avatar";
 import MemberProfile from "@/components/MemberProfile";
 import StoryViewer from "@/components/StoryViewer";
 import VerifiedBadge from "@/components/VerifiedBadge";
-import { ago, api, money, type Person, type StatusGroup, type Wallet } from "@/lib/api";
+import { ago, api, money, peek, type Person, type StatusGroup, type Wallet } from "@/lib/api";
 
 type FeedItem = { id: string; name: string; description: string; price: number | null; currency: string; photo: boolean; available: boolean; business: { name: string; category: string }; owner: Person; following: boolean };
 type LiveItem = { id: string; title: string; host: { id: string; name: string; avatarV: number; verified: boolean }; viewers: number };
@@ -15,10 +15,10 @@ type LiveItem = { id: string; title: string; host: { id: string; name: string; a
 /** Member dashboard: your stories board, who is live, and a catalogue feed from businesses. */
 export default function HomeView() {
   const router = useRouter();
-  const [me, setMe] = useState<{ displayName: string } | null>(null);
-  const [wallet, setWallet] = useState<Wallet | null>(null);
-  const [groups, setGroups] = useState<StatusGroup[]>([]);
-  const [lives, setLives] = useState<LiveItem[]>([]);
+  const [me, setMe] = useState<{ displayName: string } | null>(() => peek<{ user: { displayName: string } }>("/me")?.user ?? null);
+  const [wallet, setWallet] = useState<Wallet | null>(() => peek<Wallet>("/wallet") ?? null);
+  const [groups, setGroups] = useState<StatusGroup[]>(() => peek<{ groups: StatusGroup[] }>("/updates")?.groups ?? []);
+  const [lives, setLives] = useState<LiveItem[]>(() => peek<{ lives: LiveItem[] }>("/lives")?.lives ?? []);
   const [items, setItems] = useState<FeedItem[]>([]);
   const [cats, setCats] = useState<string[]>([]);
   const [q, setQ] = useState("");

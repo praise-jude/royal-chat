@@ -29,6 +29,7 @@ import {
   api,
   disappearLabel,
   fileSize,
+  peek,
   presenceText,
   shortTime,
   type Attachment,
@@ -166,8 +167,8 @@ function AttachmentView({ a }: { a: Attachment }) {
 }
 
 export default function ChatApp() {
-  const [convs, setConvs] = useState<Conversation[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const [convs, setConvs] = useState<Conversation[]>(() => peek<{ conversations: Conversation[] }>("/conversations")?.conversations ?? []);
+  const [loaded, setLoaded] = useState(() => !!peek("/conversations"));
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [peer, setPeer] = useState<Peer | null>(null);

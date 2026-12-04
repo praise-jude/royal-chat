@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ImagePlus, Megaphone, Plus } from "lucide-react";
-import { STATUS_BGS, ago, api, shortTime, type Community, type StatusGroup } from "@/lib/api";
+import { STATUS_BGS, ago, api, peek, shortTime, type Community, type StatusGroup } from "@/lib/api";
 import Avatar from "./Avatar";
 import Story from "./StoryViewer";
 
 export default function UpdatesView() {
-  const [groups, setGroups] = useState<StatusGroup[]>([]);
-  const [channels, setChannels] = useState<Community[]>([]);
+  const [groups, setGroups] = useState<StatusGroup[]>(() => peek<{ groups: StatusGroup[] }>("/updates")?.groups ?? []);
+  const [channels, setChannels] = useState<Community[]>(() => peek<{ communities: Community[] }>("/communities")?.communities.filter((x) => x.joined && x.last) ?? []);
   const [viewing, setViewing] = useState<StatusGroup | null>(null);
   const [composing, setComposing] = useState(false);
   const [draft, setDraft] = useState("");
