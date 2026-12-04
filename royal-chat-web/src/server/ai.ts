@@ -5,7 +5,7 @@
 // The key lives only on the server. Only what a member types into Royal AI is sent; their chats are never sent.
 
 const PRESETS: Record<string, { base: string; model: string }> = {
-  groq: { base: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile" },
+  groq: { base: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-120b" },
   gemini: { base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.0-flash" },
   openrouter: { base: "https://openrouter.ai/api/v1", model: "meta-llama/llama-3.3-70b-instruct:free" },
 };
@@ -23,7 +23,8 @@ const SYSTEM = `You are Royal AI, the assistant inside the Royal Chat app.
 Be helpful, warm and concise. Reply in the language the person writes in (English, Nigerian Pidgin, Hausa, Yoruba, Igbo, French, Spanish and others).
 You cannot see the person's chats, contacts, files or location, and you never pretend to. If asked to summarise their messages, explain that you can only work with text they type to you here.
 Good uses: writing and rewriting messages, translating, explaining things, homework help, business ideas, everyday questions.
-Do not help with harassment, abuse, scams, hacking, self-harm or anything illegal. Keep answers short unless asked for detail.`;
+Do not help with harassment, abuse, scams, hacking, self-harm or anything illegal. Keep answers short unless asked for detail.
+Write in plain text: no Markdown symbols such as ** or # or backticks. For lists, use simple lines starting with a dash.`;
 
 export type AiMsg = { role: "user" | "assistant"; content: string };
 
@@ -34,7 +35,8 @@ export async function aiChat(messages: AiMsg[]): Promise<string> {
   const res = await fetch(`${c.base}/chat/completions`, {
     method: "POST",
     headers: { authorization: `Bearer ${c.key}`, "content-type": "application/json" },
-    body: JSON.stringify({ model: c.model, messages: [{ role: "system", content: SYSTEM }, ...messages], max_tokens: 700, temperature: 0.6 }),
+    // gpt-oss models "think" first: ask for light thinking so the answer is quick and fits in the token budget.
+    body: JSON.stringify({ model: c.model, messages: [{ role: "system", content: SYSTEM }, ...messages], max_tokens: 1200, temperature: 0.6, ...(c.model.includes("gpt-oss") ? { reasoning_effort: "low" } : {}) }),
     signal: AbortSignal.timeout(40_000),
   });
   if (!res.ok) throw new Error(`AI service ${res.status}`);
