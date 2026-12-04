@@ -56,7 +56,10 @@
         {
           "android": {
             "extraProguardRules": "-dontwarn org.webrtc.**\n-keep class org.webrtc.** { *; }",
-            "buildArchs": ["armeabi-v7a", "arm64-v8a"]
+            "buildArchs": [
+              "armeabi-v7a",
+              "arm64-v8a"
+            ]
           }
         }
       ],
@@ -78,6 +81,12 @@
         "projectId": "dcbb2fee-e03a-490c-965c-a1d3ff36ba53"
       }
     },
-    "owner": "judeewah"
+    "owner": "judeewah",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/dcbb2fee-e03a-490c-965c-a1d3ff36ba53"
+    }
   }
 }
