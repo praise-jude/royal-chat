@@ -1,4 +1,5 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, FlatList, PermissionsAndroid, Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
 import InCallManager from "react-native-incall-manager";
@@ -21,6 +22,7 @@ export default function LiveRoom() {
   const { id, host: hostParam } = useLocalSearchParams<{ id: string; host?: string }>();
   const host = hostParam === "1";
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const { token } = useSession();
   const pcs = useRef(new Map<string, RTCPeerConnection>());
@@ -628,7 +630,7 @@ export default function LiveRoom() {
         </View>
       ) : null}
 
-      <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, paddingBottom: 16, paddingHorizontal: 12, gap: 8 }}>
+      <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, paddingBottom: Math.max(insets.bottom, 40) + 14, paddingHorizontal: 12, gap: 8 }}>
         <FlatList
           data={chat.slice(-5)}
           keyExtractor={(c) => String(c.n)}
