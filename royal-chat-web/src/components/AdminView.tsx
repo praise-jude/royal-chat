@@ -274,18 +274,31 @@ export default function AdminView() {
           </div>
           <h3>Extra words to watch for</h3>
           <form
-            style={{ display: "flex", gap: 8, maxWidth: 420 }}
+            style={{ display: "grid", gap: 8, maxWidth: 720 }}
             onSubmit={(e) => {
               e.preventDefault();
-              void act(() => api("/admin/words", { body: { word: newWord } }).then(() => setNewWord("")), "Word added.", loadFlags);
+              void act(() => api<{ added: number; total: number }>("/admin/words", { body: { text: newWord } }).then((r) => { setNewWord(""); setMsg(`${r.added} new word${r.added === 1 ? "" : "s"} added${r.total > r.added ? ` (${r.total - r.added} were already on the list)` : ""}.`); }), "", loadFlags);
             }}
           >
-            <input className="input" aria-label="New word" placeholder="Add a word or phrase" maxLength={30} value={newWord} onChange={(e) => setNewWord(e.target.value.toLowerCase())} />
-            <button type="submit" className="btn btn-primary" disabled={newWord.trim().length < 2}>
-              Add
-            </button>
+            <textarea
+              className="input"
+              aria-label="Words to add"
+              placeholder={"Type or paste as many words as you like, separated by spaces, commas or new lines. Put two words in quotes to keep a phrase together, for example \"shut up\"."}
+              rows={7}
+              maxLength={50000}
+              value={newWord}
+              onChange={(e) => setNewWord(e.target.value)}
+              style={{ resize: "vertical", minHeight: 140, lineHeight: 1.5 }}
+            />
+            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+              <button type="submit" className="btn btn-primary" disabled={newWord.trim().length < 2}>
+                Add words
+              </button>
+              <small className="text-muted">Up to 500 words at a time. Each word or phrase can be up to 40 characters.</small>
+            </div>
           </form>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          <small className="text-muted">{words.length} extra word{words.length === 1 ? "" : "s"} on the list. Tap one to remove it.</small>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, maxHeight: 320, overflowY: "auto", paddingRight: 4 }}>
             {words.map((w) => (
               <button key={w} type="button" className="chip" aria-label={`Remove ${w}`} onClick={() => act(() => api(`/admin/words?word=${encodeURIComponent(w)}`, { method: "DELETE" }), "Word removed.", loadFlags)}>
                 {w} ✕

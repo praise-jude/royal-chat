@@ -12,12 +12,17 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const admin = await getAdmin(req);
   if (!admin) return fail("Admins only.", 403);
-  const word = String((await readJson(req))?.word ?? "").trim().toLowerCase();
-  if (!/^[a-z0-9 ]{2,30}$/.test(word)) return fail("Use 2-30 letters or numbers.");
-  await pool.query("INSERT INTO banned_words (word, added_by) VALUES ($1, $2) ON CONFLICT DO NOTHING", [word, admin.id]);
+  const b = await readJson(req);
+  // Paste a whole list: words are separated by spaces, commas or new lines. Put "two words" in quotes to keep a phrase together.
+  const raw = String(b?.text ?? b?.word ?? "").toLowerCase().slice(0, 50_000);
+  const parts: string[] = [];
+  for (const m of raw.matchAll(/"([^"]{2,40})"|([^\s,;"]+)/g)) parts.push((m[1] ?? m[2]).replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim());
+  const words = [...new Set(parts.filter((w) => w.length >= 2 && w.length <= 40))].slice(0, 500);
+  if (!words.length) return fail("Type or paste at least one word (letters and numbers).");
+  const r = await pool.query("INSERT INTO banned_words (word, added_by) SELECT unnest($1::text[]), $2 ON CONFLICT DO NOTHING", [words, admin.id]);
   refreshWords();
-  await audit(admin.id, "word-add", null, word);
-  return json({ ok: true }, 201);
+  await audit(admin.id, "word-add", null, `${r.rowCount} words`);
+  return json({ ok: true, added: r.rowCount, total: words.length }, 201);
 }
 
 export async function DELETE(req: Request) {
