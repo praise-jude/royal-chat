@@ -3,7 +3,7 @@
 Last updated: 2026-12-04. Only items marked **Done** are implemented, connected to the real backend and tested.
 
 ## 1. Audit of the existing application (summary)
-- **Web**: Next.js 16 (App Router, standalone build) in `royal-chat-web`, served by systemd unit `royal-chat` on 127.0.0.1:3300 behind a Cloudflare Tunnel at https://chat.royalmancloud.com. Deploy = `git push` → GitHub Actions → restricted deploy script.
+- **Web**: Next.js 16 (App Router, standalone build) in `royal-chat-web`, served by systemd unit `royal-chat` on 127.0.0.1:3300 behind a Cloudflare Tunnel at https://royalchat.royalmancloud.com (chat.royalmancloud.com also still works). Deploy = `git push` → GitHub Actions → restricted deploy script.
 - **Phone**: Expo SDK 58 / React Native (Android APK via EAS) in `royal-chat-mobile`. No iOS build yet (needs an Apple developer account).
 - **Database**: PostgreSQL 16, database `royalchat`, role `royalchat_app`. Migrations are numbered SQL files in `db/` (002–022), applied manually and additive.
 - **Auth**: password sign-up/sign-in (username, email or phone), cookie session + Bearer token for the phone, phone codes via Twilio Verify (trial account: verified numbers only), password reset, rate limiting (in memory).

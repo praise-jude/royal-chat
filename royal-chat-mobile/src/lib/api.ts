@@ -3,7 +3,7 @@ import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 
 // Override with EXPO_PUBLIC_API_URL (e.g. a local dev server) when testing.
-export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "https://chat.royalmancloud.com";
+export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "https://royalchat.royalmancloud.com";
 
 export type Me = { id: string; username: string; displayName: string; about?: string | null; avatarV?: number; phoneHint?: string | null; verified?: boolean; readReceipts?: boolean; showLastSeen?: boolean; findable?: boolean };
 export type Conversation = {

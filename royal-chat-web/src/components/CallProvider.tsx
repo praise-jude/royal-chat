@@ -1,7 +1,9 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Mic, MicOff, Phone, PhoneOff, Video, VideoOff } from "lucide-react";
+import { Phone, PhoneOff, Video, X } from "lucide-react";
+import { CallPanel, CallToolbar, QualityBars, type CallPrefs, type Devices, type Quality } from "@/components/CallToolbar";
+import { FxPipeline, NO_FX, fxActive, presetBackgrounds, type Fx } from "@/lib/videoFx";
 import { api } from "@/lib/api";
 import { useLive } from "@/lib/live";
 
@@ -17,6 +19,11 @@ type CallView = {
 };
 type Poll = { call: CallView | null; iceServers?: RTCIceServer[] };
 type Signal = { n: number; data: { type: "offer" | "answer"; sdp: string } | { type: "ice"; candidate: RTCIceCandidateInit } };
+
+const SIZE: Record<Quality, { w: number; h: number; f: number }> = { auto: { w: 960, h: 540, f: 30 }, hd: { w: 1280, h: 720, f: 30 }, saver: { w: 480, h: 270, f: 15 } };
+const BITRATE: Record<Quality, number> = { auto: 1_500_000, hd: 2_500_000, saver: 300_000 };
+const PIPE_W: Record<Quality, number> = { auto: 800, hd: 1000, saver: 480 };
+const DEFAULT_PREFS: CallPrefs = { fx: NO_FX, presetId: null, quality: "auto", mirror: true };
 
 const Ctx = createContext<{ startCall: (conversationId: string, video: boolean) => Promise<void>; inCall: boolean } | null>(null);
 export const useCall = () => useContext(Ctx);
@@ -47,6 +54,56 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const remote = useRef<MediaStream | null>(null);
   const remoteAudio = useRef<HTMLAudioElement>(null);
   const [soundBlocked, setSoundBlocked] = useState(false);
+  const [prefs, setPrefs] = useState<CallPrefs>(DEFAULT_PREFS);
+  const prefsRef = useRef<CallPrefs>(DEFAULT_PREFS);
+  const [panel, setPanel] = useState<"effects" | "settings" | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [swap, setSwap] = useState(false);
+  const [netQ, setNetQ] = useState<"good" | "fair" | "poor" | null>(null);
+  const [devices, setDevices] = useState<Devices>({ cams: [], mics: [], camId: "", micId: "" });
+  const [canShare, setCanShare] = useState(false);
+  const camTrack = useRef<MediaStreamTrack | null>(null);
+  const fxPipe = useRef<FxPipeline | null>(null);
+  const shareTrack = useRef<MediaStreamTrack | null>(null);
+  const facing = useRef<"user" | "environment">("user");
+  const overlayEl = useRef<HTMLDivElement>(null);
+  const ctrl = useRef<{ afterSetup: () => void }>({ afterSetup: () => {} });
+  const mutedRef = useRef(false);
+  const camOffRef = useRef(false);
+  const stats = useRef({ lost: 0, recv: 0 });
+  const netBitrate = useRef(BITRATE.auto);
+  useEffect(() => {
+    mutedRef.current = muted;
+    camOffRef.current = camOff;
+  }, [muted, camOff]);
+
+  // Remember how you like your video (quality, background, effects) between calls.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setCanShare(typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia);
+      try {
+        const s = JSON.parse(localStorage.getItem("rc-call-prefs") ?? "null") as { bg?: Fx["bg"]; presetId?: string | null; touchUp?: boolean; light?: boolean; quality?: Quality; mirror?: boolean } | null;
+        if (!s) return;
+        const image = s.bg === "image" && s.presetId ? (presetBackgrounds().find((b) => b.id === s.presetId)?.url ?? null) : null;
+        const p: CallPrefs = { fx: { bg: s.bg === "image" && !image ? "none" : (s.bg ?? "none"), image, touchUp: !!s.touchUp, light: !!s.light }, presetId: image ? (s.presetId ?? null) : null, quality: s.quality ?? "auto", mirror: s.mirror !== false };
+        prefsRef.current = p;
+        setPrefs(p);
+      } catch {
+        /* ignore bad saved settings */
+      }
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
+  const savePrefs = useCallback((p: CallPrefs) => {
+    prefsRef.current = p;
+    setPrefs(p);
+    try {
+      localStorage.setItem("rc-call-prefs", JSON.stringify({ bg: p.fx.bg, presetId: p.presetId, touchUp: p.fx.touchUp, light: p.fx.light, quality: p.quality, mirror: p.mirror }));
+    } catch {
+      /* private mode */
+    }
+  }, []);
 
   // Sound comes out of its own <audio> player, which stays mounted for the whole session. The browser only lets it
   // play after a tap, so we "prime" it with a silent clip when you tap Call or Answer, then hand it the real stream.
@@ -71,6 +128,15 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const teardown = useCallback(() => {
+    fxPipe.current?.stop();
+    fxPipe.current = null;
+    shareTrack.current?.stop();
+    shareTrack.current = null;
+    camTrack.current = null;
+    setSharing(false);
+    setPanel(null);
+    setSwap(false);
+    setNetQ(null);
     pc.current?.close();
     pc.current = null;
     local.current?.getTracks().forEach((t) => t.stop());
@@ -97,7 +163,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     async (c: { id: string; video: boolean }, caller: boolean) => {
       setupId.current = c.id;
       try {
-        local.current = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: c.video ? { facingMode: "user" } : false });
+        local.current = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: c.video ? { facingMode: "user", width: { ideal: SIZE[prefsRef.current.quality].w }, height: { ideal: SIZE[prefsRef.current.quality].h }, frameRate: { ideal: SIZE[prefsRef.current.quality].f, max: SIZE[prefsRef.current.quality].f } } : false });
+        camTrack.current = local.current.getVideoTracks()[0] ?? null;
       } catch {
         setError(c.video ? "Allow camera and microphone access to make video calls." : "Allow microphone access to make calls.");
         await api(`/calls/${c.id}`, { body: { action: caller ? "end" : "decline" } }).catch(() => {});
@@ -115,6 +182,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         playRemote();
         setMediaUp(true);
       };
+      ctrl.current.afterSetup();
       // If the link drops (switching from Wi-Fi to mobile data, a weak signal), the caller quietly sets it up again.
       const retry = () => {
         if (!caller || conn.signalingState !== "stable") return;
@@ -344,6 +412,207 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     teardown();
     await refresh();
   }
+  // ---- Meet-style controls ----
+  const videoSender = () => pc.current?.getTransceivers().find((t) => t.receiver.track.kind === "video")?.sender ?? null;
+  const audioSender = () => pc.current?.getTransceivers().find((t) => t.receiver.track.kind === "audio")?.sender ?? null;
+  const currentOut = () => shareTrack.current ?? fxPipe.current?.track ?? camTrack.current;
+
+  function tuneSender(bitrate: number) {
+    const s = videoSender();
+    if (!s || !s.track) return;
+    const p = s.getParameters() as RTCRtpSendParameters & { degradationPreference?: string };
+    if (!p.encodings?.length) p.encodings = [{}];
+    p.encodings[0].maxBitrate = bitrate;
+    p.encodings[0].maxFramerate = prefsRef.current.quality === "saver" ? 15 : 30;
+    p.degradationPreference = "maintain-framerate";
+    s.setParameters(p).catch(() => {});
+  }
+
+  async function pushVideo() {
+    const out = currentOut();
+    const snd = videoSender();
+    if (snd && out) await snd.replaceTrack(out).catch(() => {});
+    if (localEl.current && local.current) localEl.current.srcObject = new MediaStream([...(out ? [out] : []), ...local.current.getAudioTracks()]);
+    const q = prefsRef.current.quality;
+    tuneSender(shareTrack.current ? 1_500_000 : q === "auto" ? netBitrate.current : BITRATE[q]);
+  }
+
+  function syncFx() {
+    const f = prefsRef.current.fx;
+    if (fxActive(f) && camTrack.current && !fxPipe.current) {
+      fxPipe.current = new FxPipeline(camTrack.current, () => prefsRef.current.fx);
+      fxPipe.current.setQualityWidth(PIPE_W[prefsRef.current.quality]);
+    }
+    if (!fxActive(f) && fxPipe.current) {
+      fxPipe.current.stop();
+      fxPipe.current = null;
+    }
+    void pushVideo();
+  }
+
+  async function listDevices() {
+    try {
+      const all = await navigator.mediaDevices.enumerateDevices();
+      setDevices({
+        cams: all.filter((d) => d.kind === "videoinput").map((d) => ({ id: d.deviceId, label: d.label })),
+        mics: all.filter((d) => d.kind === "audioinput").map((d) => ({ id: d.deviceId, label: d.label })),
+        camId: camTrack.current?.getSettings().deviceId ?? "",
+        micId: local.current?.getAudioTracks()[0]?.getSettings().deviceId ?? "",
+      });
+    } catch {
+      /* not available */
+    }
+  }
+
+  useEffect(() => {
+    ctrl.current.afterSetup = () => {
+      syncFx();
+      void listDevices();
+      const track = camTrack.current;
+      if (track) void track.applyConstraints({ width: { ideal: SIZE[prefsRef.current.quality].w }, height: { ideal: SIZE[prefsRef.current.quality].h } }).catch(() => {});
+    };
+  });
+
+  function changeFx(patch: Partial<Fx>, presetId?: string | null) {
+    const p = prefsRef.current;
+    savePrefs({ ...p, fx: { ...p.fx, ...patch }, presetId: presetId === undefined ? p.presetId : presetId });
+    syncFx();
+  }
+
+  async function changeQuality(q: Quality) {
+    savePrefs({ ...prefsRef.current, quality: q });
+    const t = camTrack.current;
+    if (t) await t.applyConstraints({ width: { ideal: SIZE[q].w }, height: { ideal: SIZE[q].h }, frameRate: { ideal: SIZE[q].f, max: SIZE[q].f } }).catch(() => {});
+    fxPipe.current?.setQualityWidth(PIPE_W[q]);
+    tuneSender(q === "auto" ? netBitrate.current : BITRATE[q]);
+  }
+
+  async function replaceCamera(constraints: MediaTrackConstraints) {
+    try {
+      const q = SIZE[prefsRef.current.quality];
+      const s = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: q.w }, height: { ideal: q.h }, frameRate: { ideal: q.f, max: q.f }, ...constraints } });
+      const nt = s.getVideoTracks()[0];
+      const old = camTrack.current;
+      if (local.current) {
+        if (old) local.current.removeTrack(old);
+        local.current.addTrack(nt);
+      }
+      old?.stop();
+      camTrack.current = nt;
+      nt.enabled = !camOffRef.current;
+      fxPipe.current?.stop();
+      fxPipe.current = null;
+      syncFx();
+      void listDevices();
+    } catch {
+      setError("Couldn't switch the camera.");
+    }
+  }
+  const flipCamera = () => {
+    facing.current = facing.current === "user" ? "environment" : "user";
+    void replaceCamera({ facingMode: facing.current });
+  };
+  const pickCamera = (id: string) => void replaceCamera({ deviceId: { exact: id } });
+  async function pickMic(id: string) {
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: id }, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      const nt = s.getAudioTracks()[0];
+      const old = local.current?.getAudioTracks()[0];
+      if (local.current) {
+        if (old) local.current.removeTrack(old);
+        local.current.addTrack(nt);
+      }
+      old?.stop();
+      nt.enabled = !mutedRef.current;
+      await audioSender()?.replaceTrack(nt).catch(() => {});
+      void listDevices();
+    } catch {
+      setError("Couldn't switch the microphone.");
+    }
+  }
+
+  function stopShare() {
+    shareTrack.current?.stop();
+    shareTrack.current = null;
+    setSharing(false);
+    void pushVideo();
+  }
+  async function toggleShare() {
+    if (shareTrack.current) return stopShare();
+    try {
+      const ds = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 15 }, audio: false });
+      const t = ds.getVideoTracks()[0];
+      t.contentHint = "detail";
+      t.onended = () => stopShare();
+      shareTrack.current = t;
+      setSharing(true);
+      await pushVideo();
+    } catch {
+      /* the person closed the picker */
+    }
+  }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void overlayEl.current?.requestFullscreen?.().catch(() => {});
+  }
+  useEffect(() => {
+    const h = () => setFullscreen(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", h);
+    return () => document.removeEventListener("fullscreenchange", h);
+  }, []);
+
+  function customBackground(file: File) {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const c = document.createElement("canvas");
+      const sc = Math.min(1, 960 / img.width);
+      c.width = Math.round(img.width * sc);
+      c.height = Math.round(img.height * sc);
+      c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      changeFx({ bg: "image", image: c.toDataURL("image/jpeg", 0.85) }, null);
+    };
+    img.src = url;
+  }
+
+  // Connection quality: look at round-trip time and lost packets every few seconds. In Auto mode the picture adapts.
+  useEffect(() => {
+    if (!mediaUp) return;
+    const t = setInterval(async () => {
+      const conn = pc.current;
+      if (!conn) return;
+      try {
+        const rep = await conn.getStats();
+        let rtt = 0;
+        let lost = 0;
+        let recv = 0;
+        rep.forEach((r) => {
+          if (r.type === "candidate-pair" && r.state === "succeeded" && r.nominated && typeof r.currentRoundTripTime === "number") rtt = r.currentRoundTripTime;
+          if (r.type === "inbound-rtp") {
+            lost += r.packetsLost ?? 0;
+            recv += r.packetsReceived ?? 0;
+          }
+        });
+        const dl = lost - stats.current.lost;
+        const dr = recv - stats.current.recv;
+        stats.current = { lost, recv };
+        const loss = dr + dl > 20 ? dl / (dr + dl) : 0;
+        const level = rtt > 0.45 || loss > 0.08 ? "poor" : rtt > 0.22 || loss > 0.03 ? "fair" : "good";
+        setNetQ(level);
+        if (prefsRef.current.quality === "auto") {
+          netBitrate.current = level === "poor" ? 350_000 : level === "fair" ? 800_000 : 1_500_000;
+          if (!shareTrack.current) tuneSender(netBitrate.current);
+        }
+      } catch {
+        /* stats not ready */
+      }
+    }, 3000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mediaUp]);
+
   function toggleMute() {
     local.current?.getAudioTracks().forEach((t) => (t.enabled = muted));
     setMuted(!muted);
@@ -366,8 +635,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         </div>
       )}
       {live && call && (
-        <div className="call-overlay" role="dialog" aria-label="Call">
-          <video ref={remoteEl} className="call-remote" autoPlay playsInline muted />
+        <div ref={overlayEl} className={`call-overlay ${call.video ? "meet" : ""} ${swap ? "swap" : ""}`} role="dialog" aria-label="Call">
+          <video ref={remoteEl} className="call-remote" autoPlay playsInline muted onClick={() => swap && setSwap(false)} />
           {ringHint && ringing && call.incoming && <p className="call-err" style={{ position: "absolute", top: "20%" }}>🔔 Tap anywhere to hear the ring</p>}
           {soundBlocked && (
             <button type="button" className="btn btn-primary" style={{ position: "absolute", top: "26%", zIndex: 2 }} onClick={playRemote}>
@@ -377,9 +646,18 @@ export default function CallProvider({ children }: { children: ReactNode }) {
           <div className="call-info">
             <strong>{call.peerName}</strong>
             <span>{label}</span>
+            {call.state === "active" && mediaUp && <QualityBars level={netQ} />}
             {error && <span className="call-err">{error}</span>}
           </div>
-          {call.video && <video ref={localEl} className="call-local" autoPlay playsInline muted />}
+          {sharing && (
+            <div className="meet-share-banner">
+              You are sharing your screen
+              <button type="button" className="btn btn-secondary" style={{ minHeight: 28, padding: "0 10px" }} onClick={stopShare}>
+                Stop share
+              </button>
+            </div>
+          )}
+          {call.video && <video ref={localEl} className={`call-local ${prefs.mirror && !sharing ? "" : "nomirror"}`} autoPlay playsInline muted onClick={() => !swap && mediaUp && setSwap(true)} title="Tap to swap views" />}
           {!call.video && <video ref={localEl} hidden muted />}
           <div className="call-actions">
             {ringing && call.incoming ? (
@@ -391,22 +669,16 @@ export default function CallProvider({ children }: { children: ReactNode }) {
                   {call.video ? <Video size={24} /> : <Phone size={24} />}
                 </button>
               </>
-            ) : (
-              <>
-                <button type="button" className="call-btn" aria-label={muted ? "Unmute" : "Mute"} onClick={toggleMute}>
-                  {muted ? <MicOff size={22} /> : <Mic size={22} />}
-                </button>
-                {call.video && (
-                  <button type="button" className="call-btn" aria-label={camOff ? "Turn camera on" : "Turn camera off"} onClick={toggleCam}>
-                    {camOff ? <VideoOff size={22} /> : <Video size={22} />}
-                  </button>
-                )}
-                <button type="button" className="call-btn bad" aria-label="End call" onClick={() => hangUp("end")}>
-                  <PhoneOff size={24} />
-                </button>
-              </>
-            )}
+            ) : null}
           </div>
+          {!(ringing && call.incoming) && (
+            <>
+              {panel && (
+                <CallPanel kind={panel} prefs={prefs} devices={devices} video={call.video} onFx={changeFx} onQuality={changeQuality} onMirror={(m) => savePrefs({ ...prefsRef.current, mirror: m })} onCamera={pickCamera} onMic={pickMic} onClose={() => setPanel(null)} onCustomBg={customBackground} />
+              )}
+              <CallToolbar video={call.video} muted={muted} camOff={camOff} sharing={sharing} panel={panel} fullscreen={fullscreen} canFlip={devices.cams.length > 1} canShare={canShare} onMute={toggleMute} onCam={toggleCam} onShare={toggleShare} onFlip={flipCamera} onPanel={setPanel} onFullscreen={toggleFullscreen} onEnd={() => hangUp("end")} />
+            </>
+          )}
         </div>
       )}
     </Ctx.Provider>

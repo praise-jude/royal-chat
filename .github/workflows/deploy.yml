@@ -1,4 +1,4 @@
-# Builds royal-chat-web and deploys it to the server (https://chat.royalmancloud.com) on every push to main.
+# Builds royal-chat-web and deploys it to the server (https://royalchat.royalmancloud.com) on every push to main.
 # One-time setup: see scripts/CI-DEPLOY.md (a restricted SSH key + three repository secrets).
 name: Deploy web
 on:

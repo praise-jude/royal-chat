@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   const reference = `rc_${randomUUID().replace(/-/g, "")}`;
   await pool.query("INSERT INTO orders (user_id, product_key, amount_ngn, reference, email) VALUES ($1, $2, $3, $4, $5)", [me.id, p.key, p.price_ngn, reference, email]);
   try {
-    const base = process.env.APP_URL ?? "https://chat.royalmancloud.com";
+    const base = process.env.APP_URL ?? "https://royalchat.royalmancloud.com";
     const url = await initTransaction({ reference, email, amountKobo: p.price_ngn * 100, callbackUrl: `${base}/settings?paid=${reference}`, metadata: { product: p.key, user: me.id } });
     return json({ url, reference });
   } catch {
