@@ -148,6 +148,11 @@ export default function Onboarding() {
           <button type="submit" className="btn btn-primary block" disabled={busy || phone.replace(/\D/g, "").length < 8}>
             {busy ? "Sending…" : "Send code"}
           </button>
+          {error && (
+            <button type="button" className="btn btn-secondary block" onClick={() => go("register")}>
+              Sign up with email or username instead
+            </button>
+          )}
         </form>
       )}
 

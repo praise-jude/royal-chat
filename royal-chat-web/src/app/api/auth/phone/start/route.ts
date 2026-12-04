@@ -16,8 +16,15 @@ export async function POST(req: Request) {
     if (tooMany(`otp-phone:${phone}`, 5)) return fail("Too many codes requested. Try again in a few minutes.", 429);
     try {
       await startVerify(phone);
-    } catch {
-      return fail("Couldn't send the text message. Check the number and try again.", 502);
+    } catch (e) {
+      // Not 502: Cloudflare replaces a 502 from us with its own blank error page.
+      const refused = /Twilio Verify 4\d\d/.test((e as Error).message);
+      return fail(
+        refused
+          ? "We couldn't send a code to this number. If the number is right, our text-message service is still in test mode and can only reach approved numbers. Please sign up with your email or username for now."
+          : "Couldn't send the text message right now. Try again in a minute, or sign up with your email or username.",
+        503,
+      );
     }
     return json({ sent: true });
   }
@@ -45,7 +52,7 @@ export async function POST(req: Request) {
     await sendSms(phone, `Your Royal Chat code is ${code}. It expires in 10 minutes. Never share it.`);
   } catch {
     await pool.query("DELETE FROM phone_codes WHERE phone = $1", [phone]);
-    return fail("Couldn't send the text message. Check the number and try again.", 502);
+    return fail("Couldn't send the text message right now. Try again in a minute, or sign up with your email or username.", 503);
   }
   return json({ sent: true });
 }
