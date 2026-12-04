@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, ArrowLeft, Ban, Bell, BellOff, Clock, Gift as GiftIcon, UserPlus, Check, CheckCheck, CornerUpLeft, FileText, Forward, Info, Lock, Mic, MoreHorizontal, Paperclip, Pencil, Phone, Pin, PinOff, BarChart3, Plus, Eye, LockKeyhole, FolderPlus, BellRing, Languages, ScanSearch, Search, Send, SquarePen, Star, Timer, Trash2, Users, Video, X } from "lucide-react";
+import { Archive, ArrowLeft, Ban, Bell, BellOff, Clock, Gift as GiftIcon, UserPlus, Check, CheckCheck, CornerUpLeft, FileText, Forward, Info, Lock, Mic, MoreHorizontal, Paperclip, Pencil, Phone, Pin, PinOff, BarChart3, Plus, Eye, LockKeyhole, FolderPlus, UserCheck, BellRing, Languages, ScanSearch, Search, Send, SquarePen, Star, Timer, Trash2, Users, Video, X } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import ForwardDialog from "@/components/ForwardDialog";
 import FriendsPanel from "@/components/FriendsPanel";
@@ -1196,11 +1196,12 @@ export default function ChatApp() {
               </div>
               </button>
               {!isGroup && (
-                <button type="button" className={`btn ${followingIds.includes(active.other.id) ? "btn-secondary" : "btn-primary"}`} style={{ padding: "6px 12px", fontSize: 13 }} aria-pressed={followingIds.includes(active.other.id)} onClick={toggleFollowChat}>
-                  {followingIds.includes(active.other.id) ? "Following ✓" : "+ Follow"}
+                <button type="button" className={`btn follow-btn ${followingIds.includes(active.other.id) ? "btn-secondary" : "btn-primary"}`} style={{ padding: "6px 12px", fontSize: 13 }} aria-pressed={followingIds.includes(active.other.id)} aria-label={followingIds.includes(active.other.id) ? "Following. Tap to unfollow" : "Follow"} onClick={toggleFollowChat}>
+                  {followingIds.includes(active.other.id) ? <UserCheck size={16} /> : <UserPlus size={16} />}
+                  <span className="follow-text">{followingIds.includes(active.other.id) ? "Following" : "Follow"}</span>
                 </button>
               )}
-              <button type="button" className="btn btn-ghost btn-icon" aria-label="Search in chat" onClick={() => setSearching((v) => !v)}>
+              <button type="button" className="btn btn-ghost btn-icon hide-narrow" aria-label="Search in chat" onClick={() => setSearching((v) => !v)}>
                 <Search size={20} strokeWidth={1.8} />
               </button>
               <div style={{ position: "relative" }}>
@@ -1209,6 +1210,9 @@ export default function ChatApp() {
                 </button>
                 {headMenu && (
                   <div className="menu head-menu" role="menu">
+                    <button type="button" role="menuitem" className="menu-narrow-only" onClick={() => { setHeadMenu(false); setSearching(true); }}>
+                      <Search size={14} /> Search in chat
+                    </button>
                     <button type="button" role="menuitem" onClick={() => setPrefs({ pinned: !active.pinned })}>
                       <Pin size={14} /> {active.pinned ? "Unpin chat" : "Pin chat"}
                     </button>
