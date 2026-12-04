@@ -12,8 +12,8 @@ import { api, type Wallet } from "@/lib/api";
 type LiveItem = { id: string; title: string; host: { id: string; name: string; avatarV: number; verified: boolean }; viewers: number; startedAt: number; mine: boolean };
 type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
-type Sig = { n: number; from: string; data: { type: "offer" | "answer"; sdp: string } | { type: "ice"; candidate: RTCIceCandidateInit } | { type: "bye" } };
-type State = { ended: boolean; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; likes?: number; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
+type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer"; sdp: string } | { type: "ice" | "g-ice"; candidate: RTCIceCandidateInit } | { type: "bye" } };
+type State = { ended: boolean; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; likes?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
 
 /** Live rooms: go live from your camera, or watch someone live. Video goes straight from the host to each viewer (up to 8 viewers). */
 function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExit: (msg?: string) => void; onSwitch: (id: string) => void }) {
@@ -50,23 +50,202 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const chatBox = useRef<HTMLDivElement>(null);
   const ending = useRef(false);
   const polling = useRef(false);
+  const outStream = useRef<MediaStream | null>(null);
+  const mixer = useRef<{ timer: ReturnType<typeof setInterval>; ac: AudioContext } | null>(null);
+  const guestMs = useRef<MediaStream | null>(null);
+  const guestId = useRef<string | null>(null);
+  const camStream = useRef<MediaStream | null>(null);
+  const stageAudio = useRef<HTMLAudioElement | null>(null);
+  const stageSince = useRef(0);
+  const [onStage, setOnStage] = useState(false);
 
   const sendSig = useCallback((to: string | null, data: unknown) => api(`/lives/${id}/signal`, { body: { to, data } }).catch(() => {}), [id]);
+
+  // Smooth video: cap each viewer's bitrate by how many are watching (the host uploads one copy per viewer), keep the frame rate steady.
+  const tune = useCallback((pc: RTCPeerConnection, viewers: number) => {
+    const bitrate = Math.max(350_000, Math.min(1_200_000, Math.floor(2_400_000 / Math.max(1, viewers))));
+    pc.getSenders().forEach((snd) => {
+      if (snd.track?.kind !== "video") return;
+      const p = snd.getParameters() as RTCRtpSendParameters & { degradationPreference?: string };
+      if (!p.encodings?.length) p.encodings = [{}];
+      p.encodings[0].maxBitrate = bitrate;
+      p.encodings[0].maxFramerate = 30;
+      p.degradationPreference = "maintain-framerate";
+      snd.setParameters(p).catch(() => {});
+    });
+  }, []);
+
+  // Swap what every viewer receives (the host's camera, or the split screen with a guest).
+  const swapTracks = useCallback((v?: MediaStreamTrack, a?: MediaStreamTrack) => {
+    pcs.current.forEach((pc, key) => {
+      if (key === "guest") return;
+      pc.getSenders().forEach((snd) => {
+        if (snd.track?.kind === "video" && v) void snd.replaceTrack(v);
+        if (snd.track?.kind === "audio" && a) void snd.replaceTrack(a);
+      });
+    });
+  }, []);
+
+  // Host: draw my camera and the guest side by side on a canvas, mix both voices, and send that to everybody.
+  const startComposite = useCallback(
+    async (gs: MediaStream) => {
+      if (mixer.current || !stream.current) return;
+      const mk = async (ms: MediaStream) => {
+        const v = document.createElement("video");
+        v.srcObject = ms;
+        v.muted = true;
+        v.playsInline = true;
+        await v.play().catch(() => {});
+        return v;
+      };
+      const hv = await mk(new MediaStream(stream.current.getVideoTracks()));
+      const gv = await mk(new MediaStream(gs.getVideoTracks()));
+      const W = 960;
+      const H = 540;
+      const canvas = document.createElement("canvas");
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext("2d")!;
+      const cover = (v: HTMLVideoElement, x: number) => {
+        const vw = v.videoWidth || 640;
+        const vh = v.videoHeight || 480;
+        const pw = W / 2;
+        const sc = Math.max(pw / vw, H / vh);
+        const sw = pw / sc;
+        const sh = H / sc;
+        ctx.drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, x, 0, pw, H);
+      };
+      const timer = setInterval(() => {
+        ctx.fillStyle = "#02021a";
+        ctx.fillRect(0, 0, W, H);
+        cover(hv, 0);
+        cover(gv, W / 2);
+        ctx.fillStyle = "rgba(255,255,255,.3)";
+        ctx.fillRect(W / 2 - 1, 0, 2, H);
+      }, 1000 / 24);
+      const ac = new AudioContext();
+      void ac.resume().catch(() => {});
+      const dest = ac.createMediaStreamDestination();
+      if (stream.current.getAudioTracks().length) ac.createMediaStreamSource(new MediaStream(stream.current.getAudioTracks())).connect(dest);
+      if (gs.getAudioTracks().length) ac.createMediaStreamSource(new MediaStream(gs.getAudioTracks())).connect(dest);
+      const vt = canvas.captureStream(24).getVideoTracks()[0];
+      vt.contentHint = "motion";
+      const composed = new MediaStream([vt, ...dest.stream.getAudioTracks()]);
+      mixer.current = { timer, ac };
+      outStream.current = composed;
+      swapTracks(vt, composed.getAudioTracks()[0]);
+      if (video.current) {
+        video.current.srcObject = new MediaStream([vt]);
+        video.current.muted = true;
+        void video.current.play().catch(() => {});
+      }
+    },
+    [swapTracks],
+  );
+
+  const stopComposite = useCallback(() => {
+    pcs.current.get("guest")?.close();
+    pcs.current.delete("guest");
+    guestMs.current = null;
+    if (!mixer.current) return;
+    clearInterval(mixer.current.timer);
+    void mixer.current.ac.close().catch(() => {});
+    mixer.current = null;
+    outStream.current = null;
+    const s = stream.current;
+    if (s) {
+      swapTracks(s.getVideoTracks()[0], s.getAudioTracks()[0]);
+      if (video.current) {
+        video.current.srcObject = s;
+        video.current.muted = true;
+        void video.current.play().catch(() => {});
+      }
+    }
+  }, [swapTracks]);
+
+  // Viewer on stage: stop sending my camera.
+  const leaveStageLocal = useCallback(() => {
+    pcs.current.get("gpc")?.close();
+    pcs.current.delete("gpc");
+    camStream.current?.getTracks().forEach((t) => t.stop());
+    camStream.current = null;
+    if (stageAudio.current) stageAudio.current.srcObject = null;
+    stageSince.current = 0;
+    setOnStage(false);
+    if (video.current) video.current.muted = false;
+  }, []);
+
+  // Viewer: accepted the host's invitation, so send my camera and voice to the host (who puts us side by side).
+  const goOnStage = useCallback(async () => {
+    try {
+      await api(`/lives/${id}`, { body: { action: "accept" } });
+      const cam = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } }, audio: { echoCancellation: true, noiseSuppression: true } });
+      camStream.current = cam;
+      const pc = new RTCPeerConnection({ iceServers: ice.current });
+      pcs.current.set("gpc", pc);
+      cam.getTracks().forEach((t) => pc.addTrack(t, cam));
+      pc.ontrack = (e) => {
+        if (e.track.kind !== "audio") return;
+        stageAudio.current ??= new Audio();
+        stageAudio.current.srcObject = e.streams[0] ?? new MediaStream([e.track]);
+        void stageAudio.current.play().catch(() => {});
+      };
+      pc.onicecandidate = (e) => e.candidate && sendSig(null, { type: "g-ice", candidate: e.candidate.toJSON() });
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await sendSig(null, { type: "g-offer", sdp: offer.sdp });
+      stageSince.current = Date.now();
+      setOnStage(true);
+      if (video.current) video.current.muted = true; // the video I receive contains my own voice: don't echo it
+    } catch (e) {
+      setToast(/Permission|NotAllowed|denied/i.test((e as Error).message) ? "Allow camera and microphone to join the stage." : (e as Error).message);
+      leaveStageLocal();
+      void api(`/lives/${id}`, { body: { action: "unstage" } }).catch(() => {});
+    }
+  }, [id, sendSig, leaveStageLocal]);
 
   // host: answer a viewer's offer with our camera
   const hostHandle = useCallback(
     async (s: Sig) => {
       const v = s.from;
+      // A viewer who was invited on stage sends their camera to me.
+      if (s.data.type === "g-offer" && v === guestId.current) {
+        pcs.current.get("guest")?.close();
+        const pc = new RTCPeerConnection({ iceServers: ice.current });
+        pcs.current.set("guest", pc);
+        stream.current?.getAudioTracks().forEach((t) => pc.addTrack(t, stream.current!)); // the guest hears me directly
+        pc.ontrack = (e) => {
+          const ms = e.streams[0] ?? new MediaStream([e.track]);
+          guestMs.current = ms;
+          if (ms.getVideoTracks().length && ms.getAudioTracks().length) void startComposite(ms);
+          else setTimeout(() => guestMs.current && void startComposite(guestMs.current), 1500);
+        };
+        pc.onicecandidate = (e) => e.candidate && sendSig(v, { type: "g-ice", candidate: e.candidate.toJSON() });
+        await pc.setRemoteDescription({ type: "offer", sdp: s.data.sdp });
+        for (const c of pendingIce.current.get("guest")?.splice(0) ?? []) await pc.addIceCandidate(c).catch(() => {});
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await sendSig(v, { type: "g-answer", sdp: answer.sdp });
+        return;
+      }
+      if (s.data.type === "g-ice") {
+        const pc = pcs.current.get("guest");
+        if (pc?.remoteDescription) await pc.addIceCandidate(s.data.candidate).catch(() => {});
+        else pendingIce.current.set("guest", [...(pendingIce.current.get("guest") ?? []), s.data.candidate]);
+        return;
+      }
       if (s.data.type === "offer") {
         pcs.current.get(v)?.close();
         const pc = new RTCPeerConnection({ iceServers: ice.current });
         pcs.current.set(v, pc);
-        stream.current?.getTracks().forEach((t) => pc.addTrack(t, stream.current!));
+        const out = outStream.current ?? stream.current;
+        out?.getTracks().forEach((t) => pc.addTrack(t, out));
         pc.onicecandidate = (e) => e.candidate && sendSig(v, { type: "ice", candidate: e.candidate.toJSON() });
         await pc.setRemoteDescription({ type: "offer", sdp: s.data.sdp });
         for (const c of pendingIce.current.get(v)?.splice(0) ?? []) await pc.addIceCandidate(c).catch(() => {});
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
+        tune(pc, Math.max(1, pcs.current.size));
         await sendSig(v, { type: "answer", sdp: answer.sdp });
       } else if (s.data.type === "ice") {
         const pc = pcs.current.get(v);
@@ -74,7 +253,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
         else pendingIce.current.set(v, [...(pendingIce.current.get(v) ?? []), s.data.candidate]);
       }
     },
-    [sendSig],
+    [sendSig, startComposite, tune],
   );
 
   // viewer: connect to the host's camera
@@ -99,6 +278,17 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   }, [sendSig]);
 
   const viewerHandle = useCallback(async (s: Sig) => {
+    const gpc = pcs.current.get("gpc");
+    if (gpc && s.data.type === "g-answer") {
+      if (gpc.signalingState === "have-local-offer") await gpc.setRemoteDescription({ type: "answer", sdp: s.data.sdp });
+      for (const c of pendingIce.current.get("gpc")?.splice(0) ?? []) await gpc.addIceCandidate(c).catch(() => {});
+      return;
+    }
+    if (gpc && s.data.type === "g-ice") {
+      if (gpc.remoteDescription) await gpc.addIceCandidate(s.data.candidate).catch(() => {});
+      else pendingIce.current.set("gpc", [...(pendingIce.current.get("gpc") ?? []), s.data.candidate]);
+      return;
+    }
     const pc = pcs.current.get("host");
     if (!pc) return;
     if (s.data.type === "answer") {
@@ -119,7 +309,8 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
         const me = await api<{ user: { id: string } }>("/me");
         meId.current = me.user.id;
         if (host) {
-          const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: true });
+          const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30, max: 30 } }, audio: { echoCancellation: true, noiseSuppression: true } });
+          s.getVideoTracks().forEach((t) => (t.contentHint = "motion"));
           if (dead) return s.getTracks().forEach((t) => t.stop());
           stream.current = s;
           if (video.current) {
@@ -141,12 +332,14 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     })();
     return () => {
       dead = true;
+      stopComposite();
+      camStream.current?.getTracks().forEach((t) => t.stop());
       stream.current?.getTracks().forEach((t) => t.stop());
       peers.forEach((p) => p.close());
       peers.clear();
       if (!host && !ending.current) void api(`/lives/${id}`, { body: { action: "leave" } }).catch(() => {});
     };
-  }, [id, host, connectViewer]);
+  }, [id, host, connectViewer, stopComposite]);
 
   // poll room state + hand-shake messages
   useEffect(() => {
@@ -158,6 +351,9 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
         const st = await api<State>(`/lives/${id}?after=${lastChat.current}`);
         if (st.ended) return onExit(host ? "Your live has ended." : "This live has ended.");
         setInfo((old) => ({ ...(old ?? {}), ...st, chat: undefined }));
+        guestId.current = st.guest?.id ?? null;
+        if (host && !st.guest && (mixer.current || pcs.current.has("guest"))) stopComposite();
+        if (!host && stageSince.current && Date.now() - stageSince.current > 4000 && st.guest?.id !== meId.current) leaveStageLocal();
         if (st.chat?.length) {
           lastChat.current = st.chat[st.chat.length - 1].n;
           setChat((c) => {
@@ -183,7 +379,13 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
       }
     }, 1000);
     return () => clearInterval(t);
-  }, [id, host, hostHandle, viewerHandle, onExit]);
+  }, [id, host, hostHandle, viewerHandle, onExit, stopComposite, leaveStageLocal]);
+
+  const viewerCount = info?.viewers;
+  useEffect(() => {
+    if (!host || viewerCount === undefined) return;
+    pcs.current.forEach((pc, key) => key !== "guest" && tune(pc, Math.max(1, viewerCount)));
+  }, [host, viewerCount, tune]);
 
   // Viewers: do I follow the host already, and how many coins do I have?
   const hostUserId = info?.host?.id;
@@ -401,7 +603,32 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
           </span>
         ))}
         {(info?.likes ?? 0) > 0 && <span className="chip-glass live-likes">❤️ {info?.likes}</span>}
+        {!host && info?.invite && !onStage && (
+          <div className="live-invite" role="alertdialog" aria-label="Invitation to join the stage">
+            <strong>{hostName.split(" ")[0]} invited you on stage 🎤</strong>
+            <small>Your camera and voice will be shown next to the host.</small>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button type="button" className="btn btn-primary" onClick={goOnStage}>
+                Join
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => api(`/lives/${id}`, { body: { action: "decline" } }).catch(() => {})}>
+                No thanks
+              </button>
+            </div>
+          </div>
+        )}
+        {info?.guest && <span className="chip-glass live-likes" style={{ top: 92 }}>🎤 {info.guest.name.split(" ")[0]} is on stage</span>}
         <div className="live-rail">
+          {!host && !onStage && (
+            <button type="button" aria-label={info?.raised ? "Lower hand" : "Ask to join the stage"} aria-pressed={!!info?.raised} onClick={() => api(`/lives/${id}`, { body: { action: "raise", on: !info?.raised } }).then(() => setToast(info?.raised ? "Hand lowered" : "Hand raised ✋ The host can bring you on stage")).catch(() => {})}>
+              ✋
+            </button>
+          )}
+          {!host && onStage && (
+            <button type="button" aria-label="Leave the stage" onClick={() => { leaveStageLocal(); void api(`/lives/${id}`, { body: { action: "unstage" } }).catch(() => {}); }}>
+              🚪
+            </button>
+          )}
           <button type="button" aria-label="Like" onClick={tapLike}>
             ❤️
           </button>
@@ -464,6 +691,35 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
       </div>
 
       <div className="live-side">
+        {host && (
+          <div className="live-people" aria-label="People watching">
+            <b>
+              <Users size={14} style={{ verticalAlign: "-2px" }} /> Watching ({info?.viewerList?.length ?? 0})
+            </b>
+            {info?.guest && (
+              <div className="live-person">
+                <span>🎤 On stage: {info.guest.name}</span>
+                <button type="button" className="btn btn-secondary" onClick={() => api(`/lives/${id}`, { body: { action: "unstage" } }).catch((e) => setToast((e as Error).message))}>
+                  Remove
+                </button>
+              </div>
+            )}
+            {info?.viewerList?.length === 0 && <small className="text-muted">Nobody yet. Share your live with the 🔗 button.</small>}
+            {info?.viewerList?.map((v) => (
+              <div key={v.id} className="live-person">
+                <span>
+                  {v.raised ? "✋ " : ""}
+                  {v.name}
+                </span>
+                {info.guest?.id !== v.id && (
+                  <button type="button" className="btn btn-secondary" onClick={() => api(`/lives/${id}`, { body: { action: "invite", userId: v.id } }).then(() => setToast(`Invited ${v.name.split(" ")[0]} on stage`)).catch((e) => setToast((e as Error).message))}>
+                    Bring on stage
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
         <div className="live-chat" ref={chatBox} aria-live="polite">
           {chat.length === 0 && <p className="text-muted">No messages yet. Say hi 👋</p>}
           {chat.map((c) => (

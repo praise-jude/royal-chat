@@ -119,7 +119,7 @@ export default function LiveRoom() {
             const r = await PermissionsAndroid.requestMultiple(need);
             if (need.some((p) => r[p] !== "granted")) throw new Error("Allow camera and microphone access to go live.");
           }
-          const s = (await mediaDevices.getUserMedia({ audio: true, video: { facingMode: "user" } })) as MediaStream;
+          const s = (await mediaDevices.getUserMedia({ audio: true, video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } } })) as MediaStream;
           if (dead) return s.getTracks().forEach((t) => t.stop());
           stream.current = s;
           setStreamUrl(s.toURL());

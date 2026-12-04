@@ -26,6 +26,10 @@ export async function GET(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     viewers: l.viewers.size,
     coins: l.coins,
     likes: l.likes,
+    guest: l.guest,
+    invite: !host && (l.invites.get(me.id) ?? 0) > now - 90_000,
+    raised: l.raised.has(me.id),
+    viewerList: host ? [...l.viewers.entries()].map(([vid, v]) => ({ id: vid, name: v.name, raised: l.raised.has(vid) })).sort((a, b) => Number(b.raised) - Number(a.raised)) : undefined,
     top: [...l.gifters.entries()].sort((a, b) => b[1].coins - a[1].coins).slice(0, 5).map(([id, g]) => ({ id, name: g.name, coins: g.coins })),
     startedAt: l.startedAt,
     chat: l.chat.filter((c) => c.n > after),
@@ -52,11 +56,48 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
   }
   if (action === "leave") {
     l.viewers.delete(me.id);
+    l.raised.delete(me.id);
+    if (l.guest?.id === me.id) l.guest = null;
     return json({ ok: true });
   }
   if (action === "end") {
     if (!host) return fail("Only the host can end the live.", 403);
     endLive(id);
+    return json({ ok: true });
+  }
+  // Bringing people on stage: the host invites (or a viewer raises a hand and the host invites them), the viewer accepts.
+  if (action === "invite") {
+    if (!host) return fail("Only the host can invite people on stage.", 403);
+    const to = String(b?.userId ?? "");
+    if (!l.viewers.has(to)) return fail("That person isn't watching right now.", 404);
+    if (l.guest && l.guest.id !== to) return fail("Someone is already on stage. Remove them first.", 409);
+    l.invites.set(to, Date.now());
+    return json({ ok: true });
+  }
+  if (action === "raise") {
+    if (host) return json({ ok: true });
+    if (b?.on === false) l.raised.delete(me.id);
+    else l.raised.add(me.id);
+    return json({ ok: true });
+  }
+  if (action === "accept") {
+    if (host || (l.invites.get(me.id) ?? 0) < Date.now() - 90_000) return fail("That invitation has expired.", 410);
+    if (l.guest && l.guest.id !== me.id) return fail("Someone else is already on stage.", 409);
+    l.invites.delete(me.id);
+    l.raised.delete(me.id);
+    l.guest = { id: me.id, name: me.displayName };
+    addChat(l, { kind: "join", user: me.id, name: me.displayName, text: "joined the stage" });
+    return json({ ok: true });
+  }
+  if (action === "decline") {
+    l.invites.delete(me.id);
+    return json({ ok: true });
+  }
+  if (action === "unstage") {
+    // The host can remove the guest; the guest can leave.
+    if (!host && l.guest?.id !== me.id) return json({ ok: true });
+    if (l.guest) addChat(l, { kind: "join", user: l.guest.id, name: l.guest.name, text: "left the stage" });
+    l.guest = null;
     return json({ ok: true });
   }
   if (action === "like") {
