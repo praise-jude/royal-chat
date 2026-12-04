@@ -1,5 +1,5 @@
 import { fail, getUser, json, readJson, tooMany } from "@/server/auth";
-import { createCall, currentCall, iceServers } from "@/server/calls";
+import { createCall, currentCall, getCall, iceServers } from "@/server/calls";
 import { isBlocked, membership, otherMembers } from "@/server/conv";
 import { notifyUsers } from "@/server/notify";
 
@@ -42,6 +42,13 @@ export async function POST(req: Request) {
     video: body?.video === true,
   });
   if (!call) return fail("One of you is already on a call.", 409);
-  void notifyUsers([other.id], me.displayName, body?.video === true ? "📹 Incoming video call" : "📞 Incoming voice call", convId, true);
+  const ringText = body?.video === true ? "📹 Incoming video call" : "📞 Incoming voice call";
+  void notifyUsers([other.id], me.displayName, ringText, convId, true);
+  // A sleeping phone only dings once per push, so keep ringing: send the alert again every 4 seconds until the call is answered, declined or missed.
+  let rings = 0;
+  const again = setInterval(() => {
+    if (++rings > 8 || getCall(call.id, other.id)?.state !== "ringing") return clearInterval(again);
+    void notifyUsers([other.id], me.displayName, ringText, convId, true);
+  }, 4000);
   return json({ id: call.id, iceServers: await iceServers() }, 201);
 }

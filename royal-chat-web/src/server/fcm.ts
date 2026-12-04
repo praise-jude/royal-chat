@@ -54,7 +54,14 @@ export async function sendFcm(deviceToken: string, title: string, body: string, 
           token: deviceToken,
           notification: { title, body },
           data,
-          android: { priority: "HIGH", ttl: opts.call ? "30s" : "3600s", notification: { channel_id: "messages", sound: "default" } },
+          android: {
+            priority: "HIGH",
+            ttl: opts.call ? "30s" : "3600s",
+            // A call must wake the screen and buzz like a ring: top priority, visible on the lock screen, long vibration, replaced (not stacked) on every repeat.
+            notification: opts.call
+              ? { channel_id: "messages", sound: "default", notification_priority: "PRIORITY_MAX", visibility: "PUBLIC", default_vibrate_timings: false, vibrate_timings: ["0s", "0.7s", "0.4s", "0.7s"], tag: "incoming-call", default_light_settings: true }
+              : { channel_id: "messages", sound: "default" },
+          },
         },
       }),
     });
