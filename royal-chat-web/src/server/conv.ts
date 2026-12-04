@@ -51,3 +51,25 @@ export async function purgeExpired(convId: string) {
     if (a.rows[0]) await unlink(path.join(UPLOAD_DIR, a.rows[0].id)).catch(() => {});
   }
 }
+
+/** The direct conversation between two people, created when it doesn't exist yet. */
+export async function directConversation(x: string, y: string): Promise<{ id: string; encrypted: boolean }> {
+  const [a, b] = x < y ? [x, y] : [y, x];
+  const find = async () => (await pool.query("SELECT id, encrypted FROM conversations WHERE user_a = $1 AND user_b = $2", [a, b])).rows[0];
+  let conv = await find();
+  if (conv) return conv;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const ins = await client.query("INSERT INTO conversations (user_a, user_b) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING id", [a, b]);
+    if (ins.rows[0]) await client.query("INSERT INTO conversation_members (conversation_id, user_id) VALUES ($1, $2), ($1, $3)", [ins.rows[0].id, a, b]);
+    await client.query("COMMIT");
+  } catch (e) {
+    await client.query("ROLLBACK");
+    throw e;
+  } finally {
+    client.release();
+  }
+  conv = await find();
+  return conv;
+}

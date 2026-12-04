@@ -1,12 +1,13 @@
 import { fail, getUser, json, readJson } from "@/server/auth";
 import { pool } from "@/server/db";
 import { isOnline } from "@/server/typing";
+import { sessionUnlocked } from "@/server/chatlock";
 
 export async function GET(req: Request) {
   const me = await getUser(req);
   if (!me) return fail("Not signed in.", 401);
   const { rows } = await pool.query(
-    `SELECT c.id, c.kind, c.title, c.disappear_secs, c.encrypted, me.pinned_at, me.muted, me.archived, o.id AS other_id, o.username, o.display_name, o.last_seen, o.about, o.avatar_v, o.show_last_seen, o.verified,
+    `SELECT c.id, c.kind, c.title, c.disappear_secs, c.encrypted, me.pinned_at, me.muted, me.archived, me.locked, o.id AS other_id, o.username, o.display_name, o.last_seen, o.about, o.avatar_v, o.show_last_seen, o.verified,
             (SELECT count(*) FROM conversation_members WHERE conversation_id = c.id)::int AS member_count,
             lm.body AS last_body, lm.created_at AS last_at, lm.sender_id AS last_sender, lm.deleted_at AS last_deleted,
             lm.mime AS last_mime, lm.enc AS last_enc, lm.sender_name AS last_sender_name,
@@ -27,6 +28,7 @@ export async function GET(req: Request) {
      ORDER BY me.pinned_at DESC NULLS LAST, COALESCE(lm.created_at, c.created_at) DESC`,
     [me.id],
   );
+  const unlocked = await sessionUnlocked(req);
   const label = (body: string, mime: string | null) =>
     body || (!mime ? "" : mime.startsWith("image/") ? "📷 Photo" : mime.startsWith("audio/") ? "🎤 Voice message" : mime.startsWith("video/") ? "🎬 Video" : "📎 File");
   return json({
@@ -42,13 +44,15 @@ export async function GET(req: Request) {
         pinned: !!r.pinned_at,
         muted: r.muted,
         archived: r.archived,
+        locked: !!r.locked,
+        lockedNow: !!r.locked && !unlocked,
         disappearSecs: r.disappear_secs,
         encrypted: r.encrypted,
         online: group || !r.show_last_seen ? false : isOnline(r.last_seen),
         lastSeen: group || !r.show_last_seen ? null : r.last_seen,
         last: r.last_at
           ? {
-              body: r.last_deleted ? "Message deleted" : r.last_enc ? "🔒 Encrypted message" : label(r.last_body, r.last_mime),
+              body: r.locked && !unlocked ? "🔒 Locked chat" : r.last_deleted ? "Message deleted" : r.last_enc ? "🔒 Encrypted message" : label(r.last_body, r.last_mime),
               at: r.last_at,
               mine: r.last_sender === me.id,
               sender: group && r.last_sender !== me.id ? String(r.last_sender_name).split(" ")[0] : null,

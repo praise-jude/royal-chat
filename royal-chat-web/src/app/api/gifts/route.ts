@@ -45,6 +45,9 @@ export async function POST(req: Request) {
     publish(await memberIds(convId), { type: "chat", conversationId: convId });
   } else if (live) {
     live.coins += gift.cost * qty;
+    const gf = live.gifters.get(me.id) ?? { name: me.displayName, coins: 0 };
+    gf.coins += gift.cost * qty;
+    live.gifters.set(me.id, gf);
     addChat(live, { kind: "gift", user: me.id, name: me.displayName, text: gift.name, emoji: gift.emoji, qty });
   } else {
     void notifyUsers([to], "You got a gift", label, "", false).catch(() => {});

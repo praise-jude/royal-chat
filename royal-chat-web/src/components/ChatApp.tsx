@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, ArrowLeft, Ban, Bell, BellOff, Clock, Gift as GiftIcon, UserPlus, Check, CheckCheck, CornerUpLeft, FileText, Forward, Info, Lock, Mic, MoreHorizontal, Paperclip, Pencil, Phone, Pin, PinOff, BarChart3, Plus, Search, Send, SquarePen, Star, Timer, Trash2, Users, Video, X } from "lucide-react";
+import { Archive, ArrowLeft, Ban, Bell, BellOff, Clock, Gift as GiftIcon, UserPlus, Check, CheckCheck, CornerUpLeft, FileText, Forward, Info, Lock, Mic, MoreHorizontal, Paperclip, Pencil, Phone, Pin, PinOff, BarChart3, Plus, Eye, LockKeyhole, Search, Send, SquarePen, Star, Timer, Trash2, Users, Video, X } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import ForwardDialog from "@/components/ForwardDialog";
 import FriendsPanel from "@/components/FriendsPanel";
@@ -65,6 +65,40 @@ function EncAttachment({ convId, attachmentId, file }: { convId: string; attachm
   );
 }
 
+/** @name mentions in a message are highlighted. */
+function withMentions(text: string) {
+  return text.split(/(@[a-z0-9_.]{2,32})/gi).map((part, i) =>
+    /^@[a-z0-9_.]{2,32}$/i.test(part) ? (
+      <span key={i} className="mention">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
+  );
+}
+
+/** A picture that can be opened once by the receiver. */
+function ViewOnce({ m }: { m: ChatMessage }) {
+  const [open, setOpen] = useState(false);
+  if (m.mine) return <em>📷 View once photo · {m.viewOnce?.opened ? "opened" : "not opened yet"}</em>;
+  if (!m.attachment) return <em>📷 Photo · opened</em>;
+  return (
+    <>
+      <button type="button" className="btn btn-secondary" onClick={() => setOpen(true)}>
+        <Eye size={15} /> Tap to view once
+      </button>
+      {open && (
+        <div className="modal-back" role="dialog" aria-modal="true" aria-label="View once photo" onClick={() => setOpen(false)}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={`/api/attachments/${m.attachment.id}`} alt="View once photo" style={{ maxWidth: "92vw", maxHeight: "88dvh", borderRadius: 16 }} />
+          <small style={{ position: "fixed", bottom: 18, color: "#fff" }}>This picture disappears after you close it. Tap anywhere to close.</small>
+        </div>
+      )}
+    </>
+  );
+}
+
 function AttachmentView({ a }: { a: Attachment }) {
   const src = `/api/attachments/${a.id}`;
   if (/^image\/(jpeg|png|gif|webp)$/.test(a.mime))
@@ -114,6 +148,9 @@ export default function ChatApp() {
   const [showStarred, setShowStarred] = useState(false);
   const [pinned, setPinned] = useState<{ id: number; body: string } | null>(null);
   const [pollOpen, setPollOpen] = useState(false);
+  const [viewOnceNext, setViewOnceNext] = useState(false);
+  const [pin, setPin] = useState("");
+  const [pinErr, setPinErr] = useState("");
   const [pollQ, setPollQ] = useState("");
   const [pollOpts, setPollOpts] = useState(["", ""]);
   const [pollMulti, setPollMulti] = useState(false);
@@ -374,7 +411,9 @@ export default function ChatApp() {
       const files = pending;
       setPending([]);
       setDraft("");
-      for (let i = 0; i < files.length; i++) await sendFile(files[i], files[i].name, undefined, i === 0 ? body : "");
+      const vo = viewOnceNext && files.length === 1 && files[0].type.startsWith("image/");
+      setViewOnceNext(false);
+      for (let i = 0; i < files.length; i++) await sendFile(files[i], files[i].name, undefined, i === 0 ? body : "", vo);
       return;
     }
     if (!body || !activeId) return;
@@ -478,7 +517,20 @@ export default function ChatApp() {
     setDraft(textOf(m));
   }
 
-  async function setPrefs(patch: { pinned?: boolean; muted?: boolean; archived?: boolean }) {
+  async function unlockChats(e: React.FormEvent) {
+    e.preventDefault();
+    setPinErr("");
+    try {
+      await api("/me/chat-lock/unlock", { body: { pin } });
+      setPin("");
+      loadConvs();
+      pull();
+    } catch (err) {
+      setPinErr((err as Error).message);
+    }
+  }
+
+  async function setPrefs(patch: { pinned?: boolean; muted?: boolean; archived?: boolean; locked?: boolean }) {
     if (!activeId) return;
     setHeadMenu(false);
     try {
@@ -616,7 +668,7 @@ export default function ChatApp() {
     setPending((p) => [...p, ...files].slice(0, 10));
   }
 
-  async function sendFile(file: Blob, name: string, durationMs?: number, caption = "") {
+  async function sendFile(file: Blob, name: string, durationMs?: number, caption = "", viewOnce = false) {
     if (!activeId) return;
     setBusy(true);
     setError("");
@@ -628,7 +680,7 @@ export default function ChatApp() {
         await api(`/conversations/${activeId}/messages`, { body: { body: text, attachmentId: attachment.id, replyTo: replyTo?.id } });
       } else {
         const attachment = await uploadFile(activeId, file, name, durationMs);
-        await api(`/conversations/${activeId}/messages`, { body: { attachmentId: attachment.id, body: caption, replyTo: replyTo?.id } });
+        await api(`/conversations/${activeId}/messages`, { body: { attachmentId: attachment.id, body: caption, replyTo: replyTo?.id, viewOnce: viewOnce || undefined } });
       }
       setReplyTo(null);
       await pull();
@@ -867,7 +919,7 @@ export default function ChatApp() {
                     {c.other.verified && <VerifiedBadge />}
                   </span>
                   <span className="row-time text-muted">
-                    {c.pinned && <Pin size={12} aria-label="Pinned" />} {c.muted && <BellOff size={12} aria-label="Muted" />} {c.last ? shortTime(c.last.at) : ""}
+                    {c.locked && <LockKeyhole size={12} aria-label="Locked" />} {c.pinned && <Pin size={12} aria-label="Pinned" />} {c.muted && <BellOff size={12} aria-label="Muted" />} {c.last ? shortTime(c.last.at) : ""}
                   </span>
                 </div>
                 <div className="row-preview text-muted">
@@ -902,6 +954,21 @@ export default function ChatApp() {
       >
         {active ? (
           <>
+            {active.lockedNow && (
+              <form className="lock-overlay" onSubmit={unlockChats} aria-label="Locked chat">
+                <LockKeyhole size={36} />
+                <strong>This chat is locked</strong>
+                <small className="text-muted">Enter your chat PIN to open locked chats for 10 minutes.</small>
+                <input className="input" type="password" inputMode="numeric" autoComplete="off" maxLength={8} aria-label="Chat PIN" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} autoFocus style={{ textAlign: "center", letterSpacing: 6, width: 160 }} />
+                {pinErr && <small role="alert">{pinErr}</small>}
+                <button type="submit" className="btn btn-primary" disabled={pin.length < 4}>
+                  Unlock
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={() => { setActiveId(null); setMobileOpen(false); }}>
+                  Back
+                </button>
+              </form>
+            )}
             <header className="convo-head">
               <button
                 type="button"
@@ -936,6 +1003,9 @@ export default function ChatApp() {
                   <div className="menu head-menu" role="menu">
                     <button type="button" role="menuitem" onClick={() => setPrefs({ pinned: !active.pinned })}>
                       <Pin size={14} /> {active.pinned ? "Unpin chat" : "Pin chat"}
+                    </button>
+                    <button type="button" role="menuitem" onClick={() => setPrefs({ locked: !active.locked })}>
+                      <LockKeyhole size={14} /> {active.locked ? "Unlock chat" : "Lock chat"}
                     </button>
                     <button type="button" role="menuitem" onClick={() => setPrefs({ muted: !active.muted })}>
                       <BellOff size={14} /> {active.muted ? "Unmute notifications" : "Mute notifications"}
@@ -1041,7 +1111,8 @@ export default function ChatApp() {
                       </div>
                     )}
                     {m.deleted ? <em>This message was deleted</em> : null}
-                    {m.attachment &&
+                    {m.viewOnce && !m.deleted && <ViewOnce m={m} />}
+                    {m.attachment && !m.viewOnce &&
                       (m.enc ? (
                         plain[m.id]?.file ? <EncAttachment convId={activeId!} attachmentId={m.attachment.id} file={plain[m.id].file!} /> : <em>🔒 Attachment</em>
                       ) : (
@@ -1069,7 +1140,7 @@ export default function ChatApp() {
                         </small>
                       </div>
                     )}
-                    {!m.deleted && !m.poll && (m.enc ? (plain[m.id]?.locked ? <em>🔒 Can’t open this message on this device</em> : (plain[m.id]?.text ?? "")) : m.body)}
+                    {!m.deleted && !m.poll && !m.viewOnce && (m.enc ? (plain[m.id]?.locked ? <em>🔒 Can’t open this message on this device</em> : (plain[m.id]?.text ?? "")) : withMentions(m.body))}
                     {m.auto && !m.deleted && <small className="text-muted" style={{ display: "block" }}>🤖 Auto-reply</small>}
                     <div className="meta" style={{ justifyContent: m.mine ? "flex-end" : "flex-start" }}>
                       {m.starred && <Star size={12} fill="currentColor" aria-label="Starred" />}
@@ -1199,6 +1270,11 @@ export default function ChatApp() {
               </div>
             )}
             <PendingFiles files={pending} onRemove={(i) => setPending((p) => p.filter((_, j) => j !== i))} />
+            {pending.length === 1 && pending[0].type.startsWith("image/") && !active.encrypted && (
+              <label className="check-row" style={{ padding: "0 14px 6px" }}>
+                <input type="checkbox" checked={viewOnceNext} onChange={(e) => setViewOnceNext(e.target.checked)} /> <Eye size={14} /> View once (disappears after it is opened)
+              </label>
+            )}
             {schedOpen && (
               <div className="sched-pop" role="dialog" aria-label="Send later">
                 <strong>

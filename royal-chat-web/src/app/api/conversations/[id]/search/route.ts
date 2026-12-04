@@ -1,3 +1,4 @@
+import { lockedResponse } from "@/server/chatlock";
 import { fail, getUser, json } from "@/server/auth";
 import { pool } from "@/server/db";
 import { membership } from "@/server/conv";
@@ -8,6 +9,10 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
   if (!me) return fail("Not signed in.", 401);
   const { id } = await ctx.params;
   if (!(await membership(id, me.id))) return fail("Conversation not found.", 404);
+  {
+    const lk = await lockedResponse(req, id, me.id);
+    if (lk) return lk;
+  }
   const q = new URL(req.url).searchParams.get("q")?.trim() ?? "";
   if (q.length < 2) return json({ results: [] });
   const like = "%" + q.replace(/[\\%_]/g, "\\$&") + "%";

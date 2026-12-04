@@ -3,6 +3,7 @@ import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
 import path from "node:path";
 import { fail, getUser } from "@/server/auth";
+import { lockedResponse } from "@/server/chatlock";
 import { pool } from "@/server/db";
 import { UUID, membership } from "@/server/conv";
 
@@ -20,6 +21,17 @@ export async function GET(req: Request, ctx: RouteContext<"/api/attachments/[id]
   if (!UUID.test(id)) return fail("Not found.", 404);
   const a = (await pool.query("SELECT conversation_id, name, mime FROM attachments WHERE id = $1", [id])).rows[0];
   if (!a || !(await membership(a.conversation_id, me.id))) return fail("Not found.", 404);
+  {
+    const lk = await lockedResponse(req, a.conversation_id, me.id);
+    if (lk) return lk;
+  }
+  // View-once pictures: only the receiver, and only until a minute after they first open it.
+  const vo = (await pool.query("SELECT id, sender_id, view_once_opened_at FROM messages WHERE attachment_id = $1 AND view_once", [id])).rows[0];
+  if (vo) {
+    if (vo.sender_id === me.id) return fail("This picture can only be opened once, by the receiver.", 403);
+    if (vo.view_once_opened_at && Date.now() - new Date(vo.view_once_opened_at).getTime() > 60_000) return fail("This picture has already been viewed.", 410);
+    if (!vo.view_once_opened_at && !req.headers.get("range")) await pool.query("UPDATE messages SET view_once_opened_at = now() WHERE id = $1 AND view_once_opened_at IS NULL", [vo.id]);
+  }
 
   const file = path.join(UPLOAD_DIR, id);
   const size = await stat(file).then((s) => s.size).catch(() => -1);
@@ -31,7 +43,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/attachments/[id]
     "content-disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(a.name)}`,
     "x-content-type-options": "nosniff",
     "content-security-policy": "default-src 'none'; sandbox",
-    "cache-control": "private, max-age=86400",
+    "cache-control": vo ? "no-store" : "private, max-age=86400",
     "accept-ranges": "bytes",
   };
 

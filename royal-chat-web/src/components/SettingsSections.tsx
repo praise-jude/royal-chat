@@ -625,3 +625,148 @@ export function FeatureProgress() {
     </>
   );
 }
+
+type BList = { id: string; name: string; members: { id: string; username: string; displayName: string }[] };
+
+/** Broadcast lists: one message sent privately to many people at once. */
+export function BroadcastLists() {
+  const [lists, setLists] = useState<BList[] | null>(null);
+  const [contacts, setContacts] = useState<Person[]>([]);
+  const [name, setName] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
+  const [text, setText] = useState<Record<string, string>>({});
+  const [msg, setMsg] = useState("");
+  const load = useCallback(() => {
+    api<{ lists: BList[] }>("/broadcasts")
+      .then((r) => setLists(r.lists))
+      .catch(() => setLists([]));
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(load, 0);
+    api<{ contacts: Person[] }>("/contacts")
+      .then((r) => setContacts(r.contacts))
+      .catch(() => {});
+    return () => clearTimeout(t);
+  }, [load]);
+
+  async function create(e: React.FormEvent) {
+    e.preventDefault();
+    setMsg("");
+    try {
+      await api("/broadcasts", { body: { name, members: picked } });
+      setName("");
+      setPicked([]);
+      load();
+    } catch (err) {
+      setMsg((err as Error).message);
+    }
+  }
+  async function send(l: BList) {
+    setMsg("");
+    try {
+      const r = await api<{ sent: number; skipped: number }>(`/broadcasts/${l.id}/send`, { body: { body: text[l.id] ?? "" } });
+      setText({ ...text, [l.id]: "" });
+      setMsg(`Sent to ${r.sent} ${r.sent === 1 ? "person" : "people"}${r.skipped ? ` (${r.skipped} skipped: blocked or in a secure chat)` : ""}.`);
+    } catch (err) {
+      setMsg((err as Error).message);
+    }
+  }
+  return (
+    <>
+      <p className="text-muted">Send one message to many people. Each person gets it privately in their own chat with you, and replies come back there. They don&apos;t see who else is on the list.</p>
+      {msg && <p role="status">{msg}</p>}
+      <div style={{ display: "grid", gap: 12, maxWidth: 560 }}>
+        {lists?.map((l) => (
+          <div key={l.id} className="biz-card">
+            <strong>
+              {l.name} <span className="text-muted">· {l.members.length} people</span>
+            </strong>
+            <small className="text-muted">{l.members.map((m) => m.displayName.split(" ")[0]).join(", ")}</small>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input className="input" style={{ flex: 1 }} aria-label={`Message for ${l.name}`} placeholder="Write a message…" maxLength={4000} value={text[l.id] ?? ""} onChange={(e) => setText({ ...text, [l.id]: e.target.value })} />
+              <button type="button" className="btn btn-primary" disabled={!(text[l.id] ?? "").trim()} onClick={() => send(l)}>
+                Send
+              </button>
+              <button type="button" className="btn btn-ghost btn-icon" aria-label={`Delete ${l.name}`} onClick={() => window.confirm(`Delete the list ${l.name}?`) && api(`/broadcasts/${l.id}`, { method: "DELETE" }).then(load)}>
+                <Trash2 size={16} />
+              </button>
+            </div>
+          </div>
+        ))}
+        <form onSubmit={create} className="biz-card">
+          <strong>New list</strong>
+          <input className="input" aria-label="List name" placeholder="List name (e.g. Customers)" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
+          <div style={{ maxHeight: 200, overflowY: "auto", display: "grid", gap: 4 }}>
+            {contacts.length === 0 && <small className="text-muted">Chat with or follow people first, then add them here.</small>}
+            {contacts.map((c) => (
+              <label key={c.id} className="check-row">
+                <input type="checkbox" checked={picked.includes(c.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, c.id] : picked.filter((x) => x !== c.id))} /> {c.displayName} <small className="text-muted">@{c.username}</small>
+              </label>
+            ))}
+          </div>
+          <button type="submit" className="btn btn-primary" disabled={!name.trim() || picked.length === 0}>
+            Create list ({picked.length})
+          </button>
+        </form>
+      </div>
+    </>
+  );
+}
+
+/** Chat lock: a PIN that hides locked chats until you enter it. */
+export function ChatLockSettings() {
+  const [st, setSt] = useState<{ hasPin: boolean; unlocked: boolean } | null>(null);
+  const [pin, setPin] = useState("");
+  const [cur, setCur] = useState("");
+  const [msg, setMsg] = useState("");
+  const load = useCallback(() => {
+    api<{ hasPin: boolean; unlocked: boolean }>("/me/chat-lock")
+      .then(setSt)
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(load, 0);
+    return () => clearTimeout(t);
+  }, [load]);
+  async function run(fn: () => Promise<unknown>, ok: string) {
+    setMsg("");
+    try {
+      await fn();
+      setMsg(ok);
+      setPin("");
+      setCur("");
+      load();
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  }
+  const digits = (v: string) => v.replace(/\D/g, "").slice(0, 8);
+  if (!st) return <p className="text-muted">Loading…</p>;
+  return (
+    <>
+      <p className="text-muted">Lock private chats behind a PIN. A locked chat shows “🔒 Locked chat” in your list and can&apos;t be opened until you enter the PIN. Lock a chat from its “…” menu.</p>
+      {msg && <p role="status">{msg}</p>}
+      <div className="biz-card" style={{ maxWidth: 420 }}>
+        <strong>{st.hasPin ? "Change PIN" : "Set a chat PIN"}</strong>
+        {st.hasPin && <input className="input" type="password" inputMode="numeric" placeholder="Current PIN" aria-label="Current PIN" value={cur} onChange={(e) => setCur(digits(e.target.value))} />}
+        <input className="input" type="password" inputMode="numeric" placeholder="New PIN (4 to 8 digits)" aria-label="New PIN" value={pin} onChange={(e) => setPin(digits(e.target.value))} />
+        <button type="button" className="btn btn-primary" disabled={pin.length < 4 || (st.hasPin && cur.length < 4)} onClick={() => run(() => api("/me/chat-lock", { method: "PUT", body: { pin, current: cur } }), "PIN saved.")}>
+          Save PIN
+        </button>
+      </div>
+      {st.hasPin && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+          {st.unlocked && (
+            <button type="button" className="btn btn-secondary" onClick={() => run(() => api("/me/chat-lock/lock", { body: {} }), "Locked chats are hidden again.")}>
+              Lock chats now
+            </button>
+          )}
+          <button type="button" className="btn btn-ghost" disabled={cur.length < 4} onClick={() => window.confirm("Remove the PIN? All locked chats become normal chats.") && run(() => api("/me/chat-lock", { method: "DELETE", body: { pin: cur } }), "PIN removed.")}>
+            Remove PIN (enter current PIN above)
+          </button>
+        </div>
+      )}
+      {st.hasPin && !st.unlocked && <p className="text-muted" style={{ marginTop: 8 }}>To change or remove the PIN, type the current PIN in the box above.</p>}
+    </>
+  );
+}

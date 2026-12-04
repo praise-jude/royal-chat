@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import path from "node:path";
+import { lockedResponse } from "@/server/chatlock";
 import { fail, getUser, json, tooMany } from "@/server/auth";
 import { gateError } from "@/server/gates";
 import { pool } from "@/server/db";
@@ -20,6 +21,10 @@ export async function POST(req: Request, ctx: RouteContext<"/api/conversations/[
   if (!me) return fail("Not signed in.", 401);
   const { id } = await ctx.params;
   if (!(await membership(id, me.id))) return fail("Conversation not found.", 404);
+  {
+    const lk = await lockedResponse(req, id, me.id);
+    if (lk) return lk;
+  }
   if (tooMany(`upload:${me.id}`, 60)) return fail("Too many uploads. Try again in a few minutes.", 429);
 
   const rawName = req.headers.get("x-filename");

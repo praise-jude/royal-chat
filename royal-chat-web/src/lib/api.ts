@@ -13,6 +13,8 @@ export type Conversation = {
   archived: boolean;
   disappearSecs: number | null;
   encrypted: boolean;
+  locked?: boolean;
+  lockedNow?: boolean;
 };
 export type Attachment = { id: string; name: string; mime: string; size: number; durationMs: number | null };
 export type Poll = { question: string; multi: boolean; voters: number; options: { text: string; votes: number; mine: boolean }[] };
@@ -34,6 +36,7 @@ export type ChatMessage = {
   forwarded: boolean;
   starred: boolean;
   poll?: Poll | null;
+  viewOnce?: { opened: boolean } | null;
   expiresAt: string | null;
   replyTo: { id: number; mine: boolean; body: string; enc: boolean; deleted: boolean } | null;
   reactions: Reaction[];

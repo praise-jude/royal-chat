@@ -13,7 +13,7 @@ type LiveItem = { id: string; title: string; host: { id: string; name: string; a
 type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
 type Sig = { n: number; from: string; data: { type: "offer" | "answer"; sdp: string } | { type: "ice"; candidate: RTCIceCandidateInit } | { type: "bye" } };
-type State = { ended: boolean; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; chat?: Chat[]; iceServers?: Ice };
+type State = { ended: boolean; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
 
 /** Live rooms: go live from your camera, or watch someone live. Video goes straight from the host to each viewer (up to 8 viewers). */
 function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExit: (msg?: string) => void; onSwitch: (id: string) => void }) {
@@ -412,17 +412,14 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             </div>
           </div>
         )}
-        {host && chat.some((c) => c.kind === "gift") && (
+        {(info?.top?.length ?? 0) > 0 && (
           <div className="top-gifters" aria-label="Top gifters">
             <b>Top gifters</b>
-            {Object.entries(chat.filter((c) => c.kind === "gift").reduce<Record<string, number>>((m, c) => ({ ...m, [c.name]: (m[c.name] ?? 0) + (c.qty ?? 1) }), {}))
-              .sort((a, b) => b[1] - a[1])
-              .slice(0, 3)
-              .map(([n, q], i) => (
-                <span key={n}>
-                  {["🥇", "🥈", "🥉"][i]} {n} ×{q}
-                </span>
-              ))}
+            {info!.top!.slice(0, 3).map((g, i) => (
+              <span key={g.id}>
+                {["🥇", "🥈", "🥉"][i]} {g.name.split(" ")[0]} 💎{g.coins}
+              </span>
+            ))}
           </div>
         )}
         <form onSubmit={say} style={{ display: "flex", gap: 8 }}>

@@ -19,6 +19,10 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/conversations/
     }
     await pool.query("UPDATE conversation_members SET pinned_at = CASE WHEN $3 THEN now() ELSE NULL END WHERE conversation_id = $1 AND user_id = $2", [id, me.id, b.pinned]);
   }
+  if (typeof b.locked === "boolean") {
+    if (b.locked && !(await pool.query("SELECT 1 FROM users WHERE id = $1 AND chat_pin_hash IS NOT NULL", [me.id])).rowCount) return fail("Set a chat PIN first (Settings → Chat lock).", 400);
+    await pool.query("UPDATE conversation_members SET locked = $3 WHERE conversation_id = $1 AND user_id = $2", [id, me.id, b.locked]);
+  }
   if (typeof b.muted === "boolean") await pool.query("UPDATE conversation_members SET muted = $3 WHERE conversation_id = $1 AND user_id = $2", [id, me.id, b.muted]);
   if (typeof b.archived === "boolean")
     await pool.query("UPDATE conversation_members SET archived = $3, pinned_at = CASE WHEN $3 THEN NULL ELSE pinned_at END WHERE conversation_id = $1 AND user_id = $2", [id, me.id, b.archived]);

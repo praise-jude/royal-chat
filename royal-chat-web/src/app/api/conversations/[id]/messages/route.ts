@@ -1,4 +1,6 @@
 import { fail, getUser, json, readJson } from "@/server/auth";
+import { lockedResponse } from "@/server/chatlock";
+import { notifyUsers } from "@/server/notify";
 import { pool } from "@/server/db";
 import { isBlocked, membership, otherMembers, purgeExpired } from "@/server/conv";
 import { maybeAutoReply } from "@/server/autoreply";
@@ -25,6 +27,10 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
   const { id } = await ctx.params;
   const mem = await membership(id, me.id);
   if (!mem) return fail("Conversation not found.", 404);
+  {
+    const lk = await lockedResponse(req, id, me.id);
+    if (lk) return lk;
+  }
 
   await purgeExpired(id).catch(() => {});
   const receipts = (await pool.query("SELECT read_receipts FROM users WHERE id = $1", [me.id])).rows[0]?.read_receipts !== false;
@@ -39,7 +45,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
     [id, me.id],
   );
   const { rows } = await pool.query(
-    `SELECT m.id, m.sender_id, m.body, m.created_at, m.read_at, m.deleted_at, m.reply_to, m.edited_at, m.forwarded, m.expires_at, m.enc, m.key_version, m.auto,
+    `SELECT m.id, m.sender_id, m.body, m.created_at, m.read_at, m.deleted_at, m.reply_to, m.edited_at, m.forwarded, m.expires_at, m.enc, m.key_version, m.auto, m.view_once, m.view_once_opened_at,
             EXISTS (SELECT 1 FROM message_stars st WHERE st.message_id = m.id AND st.user_id = $2) AS starred,
             u.display_name AS sender_name, u.verified AS sender_verified,
             a.id AS att_id, a.name AS att_name, a.mime AS att_mime, a.size AS att_size, a.duration_ms AS att_duration,
@@ -102,8 +108,9 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
         starred: !!r.starred,
         poll: r.poll_q && !deleted ? pollView(r, me.id) : null,
         expiresAt: r.expires_at,
+        viewOnce: r.view_once ? { opened: !!r.view_once_opened_at } : null,
         attachment:
-          !deleted && r.att_id ? { id: r.att_id, name: r.att_name, mime: r.att_mime, size: r.att_size, durationMs: r.att_duration } : null,
+          !deleted && r.att_id && (!r.view_once || (r.sender_id !== me.id && (!r.view_once_opened_at || Date.now() - new Date(r.view_once_opened_at).getTime() < 60_000))) ? { id: r.att_id, name: r.att_name, mime: r.att_mime, size: r.att_size, durationMs: r.att_duration } : null,
         replyTo: r.reply_to
           ? { id: Number(r.reply_to), mine: r.reply_sender === me.id, body: r.reply_deleted ? "" : r.reply_enc ? (r.reply_body ?? "") : (r.reply_body ?? "").slice(0, 120), enc: !!r.reply_enc, deleted: !!r.reply_deleted }
           : null,
@@ -113,6 +120,17 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
   });
 }
 
+// Members named with @username in a group message get their own notification.
+async function notifyMentions(convId: string, me: { id: string; displayName: string }, title: string, text: string) {
+  const names = [...new Set([...text.matchAll(/@([a-z0-9_.]{2,32})/gi)].map((m) => m[1].toLowerCase()))].slice(0, 10);
+  if (!names.length) return;
+  const { rows } = await pool.query(
+    "SELECT u.id FROM conversation_members cm JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = $1 AND u.id <> $2 AND lower(u.username) = ANY($3)",
+    [convId, me.id, names],
+  );
+  if (rows.length) await notifyUsers(rows.map((r) => r.id as string), `${me.displayName} mentioned you in ${title}`, text.slice(0, 140), convId, false).catch(() => {});
+}
+
 export async function POST(req: Request, ctx: RouteContext<"/api/conversations/[id]/messages">) {
   const me = await getUser(req);
   if (!me) return fail("Not signed in.", 401);
@@ -120,6 +138,10 @@ export async function POST(req: Request, ctx: RouteContext<"/api/conversations/[
   const mem = await membership(id, me.id);
   if (!mem) return fail("Conversation not found.", 404);
 
+  {
+    const lk = await lockedResponse(req, id, me.id);
+    if (lk) return lk;
+  }
   if (mem.kind === "direct") {
     const o = (await otherMembers(id, me.id))[0];
     if (o && (await isBlocked(me.id, o.id))) return fail("You can't message this person.", 403);
@@ -137,6 +159,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/conversations/[
   // An attachment must be one I uploaded to this conversation and have not already sent.
   let attachmentId: string | null = null;
   let preview = text;
+  const viewOnce = body?.viewOnce === true;
   if (body?.attachmentId != null) {
     const a = (
       await pool.query(
@@ -147,9 +170,11 @@ export async function POST(req: Request, ctx: RouteContext<"/api/conversations/[
     ).rows[0];
     if (!a) return fail("That attachment is no longer available. Upload it again.", 404);
     attachmentId = a.id;
-    if (!preview) preview = a.mime.startsWith("image/") ? "📷 Photo" : a.mime.startsWith("audio/") ? "🎤 Voice message" : "📎 File";
+    if (viewOnce && (mem.encrypted || !a.mime.startsWith("image/"))) return fail("View once works for pictures in normal chats.", 400);
+    if (!preview) preview = viewOnce ? "📷 View once photo" : a.mime.startsWith("image/") ? "📷 Photo" : a.mime.startsWith("audio/") ? "🎤 Voice message" : "📎 File";
   }
   if (!text && !attachmentId) return fail("Message can't be empty.");
+  if (viewOnce && !attachmentId) return fail("Pick a picture to send once.", 400);
 
   // A reply must point at a message in the same conversation.
   let replyTo: number | null = null;
@@ -160,11 +185,12 @@ export async function POST(req: Request, ctx: RouteContext<"/api/conversations/[
     replyTo = rid;
   }
   const { rows } = await pool.query(
-    "INSERT INTO messages (conversation_id, sender_id, body, reply_to, attachment_id, expires_at, enc, key_version, forwarded) VALUES ($1, $2, $3, $4, $5, CASE WHEN $6::int IS NULL THEN NULL ELSE now() + make_interval(secs => $6::int) END, $7, $8, $9) RETURNING id, created_at",
-    [id, me.id, text, replyTo, attachmentId, mem.disappearSecs, enc, kv, body?.forwarded === true],
+    "INSERT INTO messages (conversation_id, sender_id, body, reply_to, attachment_id, expires_at, enc, key_version, forwarded, view_once) VALUES ($1, $2, $3, $4, $5, CASE WHEN $6::int IS NULL THEN NULL ELSE now() + make_interval(secs => $6::int) END, $7, $8, $9, $10) RETURNING id, created_at",
+    [id, me.id, text, replyTo, attachmentId, mem.disappearSecs, enc, kv, body?.forwarded === true, viewOnce],
   );
   if (!enc && text && mem.kind === "direct") void maybeAutoReply(id, me.id, text);
   if (!enc && text) void moderate(me.id, "message", text, { conversationId: id, ref: String(rows[0].id) });
+  if (mem.kind === "group" && !enc && text.includes("@")) void notifyMentions(id, me, mem.title ?? "Group", text);
   void notifyMembers(id, me, mem.kind === "group" ? (mem.title ?? "Group") : null, enc ? "🔒 New message" : preview);
   return json({ message: { id: Number(rows[0].id), at: rows[0].created_at } }, 201);
 }
