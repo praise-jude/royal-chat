@@ -20,11 +20,12 @@ function SectionLabel({ children }: { children: string }) {
 
 export default function Updates() {
   const { colors } = useTheme();
-  const { token } = useSession();
+  const { token, me } = useSession();
   const [groups, setGroups] = useState<StatusGroup[]>([]);
   const [channels, setChannels] = useState<Community[]>([]);
   const [viewing, setViewing] = useState<StatusGroup | null>(null);
   const [composing, setComposing] = useState(false);
+  const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState("");
   const [bg, setBg] = useState<string>("violet");
   const [photo, setPhoto] = useState<{ uri: string; type: string } | null>(null);
@@ -73,7 +74,11 @@ export default function Updates() {
         const res = await fetch(`${API_URL}/api/updates/photo`, { method: "POST", headers: { "content-type": photo.type, "x-body": encodeURIComponent(draft.trim()), ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: blob });
         const d = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error((d as { error?: string }).error ?? "Upload failed.");
-      } else await api("/updates", { token, body: { body: draft.trim(), bg } });
+        if ((d as { warning?: string }).warning) setNotice((d as { warning?: string }).warning!);
+      } else {
+        const r = await api<{ warning?: string }>("/updates", { token, body: { body: draft.trim(), bg } });
+        if (r.warning) setNotice(r.warning);
+      }
       setDraft("");
       setPhoto(null);
       setComposing(false);
@@ -91,6 +96,71 @@ export default function Updates() {
     <Screen>
       <Header title="Updates" />
       <ScrollView keyboardShouldPersistTaps="handled">
+        {composing ? (
+          <View style={{ padding: 16, gap: 10 }}>
+            <View style={{ borderRadius: 22, overflow: "hidden", minHeight: 190, justifyContent: "center", padding: 14 }}>
+              <LinearGradient colors={BG_COLORS[photo ? "photo" : bg]} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} />
+              {photo ? <Image source={{ uri: photo.uri }} resizeMode="cover" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} /> : null}
+              <TextInput
+                accessibilityLabel="New status"
+                value={draft}
+                onChangeText={setDraft}
+                placeholder={photo ? "Add a caption…" : "What's on your mind? (lasts 24 hours)"}
+                placeholderTextColor="rgba(255,255,255,0.7)"
+                selectionColor="#fff"
+                maxLength={280}
+                multiline
+                autoFocus
+                style={{ color: "#fff", fontSize: photo ? 16 : 24, fontWeight: "800", textAlign: "center", textShadowColor: "rgba(0,0,0,0.5)", textShadowRadius: 8 }}
+              />
+            </View>
+            {!photo ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+                {STATUS_BGS.map((b) => (
+                  <Pressable key={b} accessibilityRole="button" accessibilityLabel={`${b} background`} onPress={() => setBg(b)}>
+                    <LinearGradient colors={BG_COLORS[b]} style={{ width: 36, height: 36, borderRadius: 18, borderWidth: 2, borderColor: bg === b ? "#fff" : "transparent" }} />
+                  </Pressable>
+                ))}
+              </ScrollView>
+            ) : null}
+            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+              <Button label={busy ? "Posting…" : "Post status"} disabled={busy || (!draft.trim() && !photo)} onPress={post} style={{ flex: 1 }} />
+              <Button label={photo ? "Remove photo" : "📷 Add photo"} kind="secondary" onPress={() => (photo ? setPhoto(null) : pickPhoto())} />
+              <Button label="Cancel" kind="secondary" onPress={() => { setComposing(false); setPhoto(null); }} />
+            </View>
+          </View>
+        ) : (
+          <View style={{ margin: 16, marginBottom: 4, padding: 14, borderRadius: 18, backgroundColor: colors.surface, gap: 12 }}>
+            <Pressable accessibilityRole="button" accessibilityLabel={mine ? "View my status" : "Add a status"} onPress={() => (mine ? view(mine) : setComposing(true))} style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+              {me ? <Avatar initials={me.displayName.slice(0, 2).toUpperCase()} size={52} ring={mine ? "seen" : undefined} photo={me.avatarV ? { uri: avatarUrl(me.id, me.avatarV), token } : null} /> : null}
+              <View style={{ flex: 1 }}>
+                <T heavy>My status</T>
+                <T muted size={13} numberOfLines={2}>
+                  {mine
+                    ? `${mine.statuses.length} update${mine.statuses.length === 1 ? "" : "s"} · ${mine.statuses.reduce((n, x) => n + (x.views ?? 0), 0)} views · ${mine.statuses[mine.statuses.length - 1].body || "📷 Photo"}`
+                    : "Share a photo or a thought. It lasts 24 hours."}
+                </T>
+              </View>
+            </Pressable>
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              {mine ? <Button label="View mine" kind="secondary" onPress={() => view(mine)} style={{ flex: 1 }} /> : null}
+              <Button label="+ Add status" onPress={() => setComposing(true)} style={{ flex: 1 }} />
+            </View>
+          </View>
+        )}
+        {error ? (
+          <T size={13} style={{ color: "#ff6b7a", paddingHorizontal: 16, paddingTop: 8 }}>
+            {error}
+          </T>
+        ) : null}
+        {notice ? (
+          <Pressable accessibilityRole="button" onPress={() => setNotice("")}>
+            <T size={13} style={{ color: colors.accentText, paddingHorizontal: 16, paddingTop: 8 }}>
+              {notice} (tap to dismiss)
+            </T>
+          </Pressable>
+        ) : null}
+
         <SectionLabel>Status</SectionLabel>
         <ScrollView
           horizontal
@@ -133,49 +203,25 @@ export default function Updates() {
           </T>
         ) : null}
 
-        {composing ? (
-          <View style={{ padding: 16, gap: 10 }}>
-            <View style={{ borderRadius: 22, overflow: "hidden", minHeight: 190, justifyContent: "center", padding: 14 }}>
-              <LinearGradient colors={BG_COLORS[photo ? "photo" : bg]} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} />
-              {photo ? <Image source={{ uri: photo.uri }} resizeMode="cover" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} /> : null}
-              <TextInput
-                accessibilityLabel="New status"
-                value={draft}
-                onChangeText={setDraft}
-                placeholder={photo ? "Add a caption…" : "What's on your mind? (lasts 24 hours)"}
-                placeholderTextColor="rgba(255,255,255,0.7)"
-                selectionColor="#fff"
-                maxLength={280}
-                multiline
-                autoFocus
-                style={{ color: "#fff", fontSize: photo ? 16 : 24, fontWeight: "800", textAlign: "center", textShadowColor: "rgba(0,0,0,0.5)", textShadowRadius: 8 }}
-              />
-            </View>
-            {!photo ? (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
-                {STATUS_BGS.map((b) => (
-                  <Pressable key={b} accessibilityRole="button" accessibilityLabel={`${b} background`} onPress={() => setBg(b)}>
-                    <LinearGradient colors={BG_COLORS[b]} style={{ width: 36, height: 36, borderRadius: 18, borderWidth: 2, borderColor: bg === b ? "#fff" : "transparent" }} />
-                  </Pressable>
-                ))}
-              </ScrollView>
-            ) : null}
-            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-              <Button label={busy ? "Posting…" : "Post status"} disabled={busy || (!draft.trim() && !photo)} onPress={post} style={{ flex: 1 }} />
-              <Button label={photo ? "Remove photo" : "📷 Add photo"} kind="secondary" onPress={() => (photo ? setPhoto(null) : pickPhoto())} />
-              <Button label="Cancel" kind="secondary" onPress={() => { setComposing(false); setPhoto(null); }} />
-            </View>
-          </View>
-        ) : (
-          <View style={{ padding: 16, paddingBottom: 0 }}>
-            <Button label="Add a status" kind="secondary" onPress={() => setComposing(true)} />
-          </View>
-        )}
-        {error ? (
-          <T size={13} style={{ color: "#ff6b7a", paddingHorizontal: 16, paddingTop: 8 }}>
-            {error}
-          </T>
-        ) : null}
+        <SectionLabel>Recent updates</SectionLabel>
+        {others.map((g) => {
+          const last = g.statuses[g.statuses.length - 1];
+          const fresh = g.statuses.filter((s) => !s.viewed).length;
+          return (
+            <Pressable key={`row-${g.user.id}`} accessibilityRole="button" onPress={() => view(g)} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10 }}>
+              <Avatar initials={g.user.displayName.slice(0, 2).toUpperCase()} size={44} ring={fresh ? "new" : "seen"} photo={g.user.avatarV ? { uri: avatarUrl(g.user.id, g.user.avatarV), token } : null} />
+              <View style={{ flex: 1 }}>
+                <T semi>
+                  {g.user.displayName}
+                  {fresh ? `  ·  ${fresh} new` : ""}
+                </T>
+                <T muted size={13} numberOfLines={2}>
+                  {g.statuses.length} update{g.statuses.length === 1 ? "" : "s"} · {ago(last.at)} · {last.body || "📷 Photo"}
+                </T>
+              </View>
+            </Pressable>
+          );
+        })}
 
         <SectionLabel>Channels</SectionLabel>
         {channels.length === 0 ? (

@@ -35,7 +35,7 @@ export default function StoryModal({ group, onClose, onChanged }: { group: Statu
 
   useEffect(() => {
     if (!group || paused || !cur) return;
-    const t = setTimeout(() => (i < items.length - 1 ? setI(i + 1) : onClose()), 6000);
+    const t = setTimeout(() => (i < items.length - 1 ? setI(i + 1) : onClose()), Math.min(20000, 6000 + (cur.body?.length ?? 0) * 40));
     return () => clearTimeout(t);
   }, [group, i, items.length, paused, cur, onClose]);
 
@@ -78,11 +78,14 @@ export default function StoryModal({ group, onClose, onChanged }: { group: Statu
         <LinearGradient colors={colors} style={StyleSheet.absoluteFill} />
         {cur.photo ? <Image source={{ uri: `${API_URL}/api/updates/${cur.id}/photo`, headers: token ? { authorization: `Bearer ${token}` } : undefined }} resizeMode="contain" style={StyleSheet.absoluteFill} /> : null}
         <Pressable accessibilityRole="button" accessibilityLabel="Next status" style={StyleSheet.absoluteFill} onPress={() => (i < items.length - 1 ? setI(i + 1) : onClose())} onLongPress={() => setPaused(true)} onPressOut={() => !viewers && setPaused(false)}>
-          <View style={{ flex: 1, justifyContent: cur.photo ? "flex-end" : "center", padding: 24, paddingBottom: cur.photo ? 130 : 24 }}>
+          <View style={{ flex: 1, justifyContent: cur.photo ? "flex-end" : "center", paddingHorizontal: 24, paddingTop: 110, paddingBottom: cur.photo ? 130 : 120 }}>
             {cur.body ? (
-              <T heavy size={cur.photo ? 18 : 28} style={{ color: "#fff", textAlign: "center", textShadowColor: "rgba(0,0,0,0.5)", textShadowRadius: 10 }}>
-                {cur.body}
-              </T>
+              // The text shrinks as it gets longer, and scrolls if it is still too tall, so the whole status can be read.
+              <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ flexGrow: 0 }} showsVerticalScrollIndicator={false}>
+                <T heavy size={cur.photo ? 18 : cur.body.length <= 60 ? 28 : cur.body.length <= 140 ? 22 : cur.body.length <= 220 ? 19 : 17} style={{ color: "#fff", textAlign: "center", textShadowColor: "rgba(0,0,0,0.5)", textShadowRadius: 10 }}>
+                  {cur.body}
+                </T>
+              </ScrollView>
             ) : null}
           </View>
         </Pressable>
@@ -97,6 +100,7 @@ export default function StoryModal({ group, onClose, onChanged }: { group: Statu
             <View style={{ flex: 1 }}>
               <T heavy style={{ color: "#fff" }}>
                 {group.mine ? "Your status" : group.user.displayName}
+                {items.length > 1 ? `  ·  ${i + 1} of ${items.length}` : ""}
               </T>
               <T size={12} style={{ color: "rgba(255,255,255,0.85)" }}>
                 {timeLabel(cur.at)} · {ago(cur.at)}
