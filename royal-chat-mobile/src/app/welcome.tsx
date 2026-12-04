@@ -173,7 +173,6 @@ export default function Welcome() {
       await signIn("login", {
         username: username.trim().toLowerCase(),
         password,
-        displayName: step === "register" ? displayName.trim() : undefined,
       });
       router.replace("/chats");
     } catch (e) {
