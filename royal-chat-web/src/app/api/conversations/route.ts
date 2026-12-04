@@ -47,7 +47,7 @@ export async function GET(req: Request) {
         muted: r.muted,
         archived: r.archived,
         locked: !!r.locked,
-        draft: r.encrypted || r.locked ? "" : (r.draft ?? ""),
+        draft: r.encrypted || (r.locked && !unlocked) ? "" : (r.draft ?? ""),
         lockedNow: !!r.locked && !unlocked,
         disappearSecs: r.disappear_secs,
         encrypted: r.encrypted,
