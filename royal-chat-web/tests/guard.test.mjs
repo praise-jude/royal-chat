@@ -1,5 +1,5 @@
 // Run with: node tests/guard.test.mjs   (Node 22+ reads the TypeScript files directly)
-import { assessText, buildMatcher } from "../src/lib/guardEngine.ts";
+import { assessText, buildMatcher, isTooCommon } from "../src/lib/guardEngine.ts";
 import { SEED } from "../src/lib/guardSeed.ts";
 const m = buildMatcher(SEED);
 let pass = 0, fail = 0;
@@ -55,5 +55,9 @@ ok("custom word works", assessText(custom, "such foolishnessx") !== null);
 ok("removed word stops matching", assessText(buildMatcher([]), "such foolishnessx") === null);
 // an admin can force a stronger action on one word
 const forced = assessText(buildMatcher([{ word: "badword", category: "insult", severity: 1, action: "hide" }]), "badword"); ok("admin-set action is honoured", forced && forced.action === "hide", JSON.stringify(forced));
+// common words polluting the dictionary must never flag normal sentences (this happened once with a pasted list)
+const polluted = buildMatcher([...SEED, ...["and", "are", "to", "for", "good", "go", "you", "your", "will", "with", "be", "no", "die", "kill"].map((w) => ({ word: w, category: "insult", severity: 2, action: "flag" }))]);
+for (const t of ["good morning everyone", "you are welcome to come with us", "I will go to the market for you", "kill the lights and go to bed"]) ok("polluted dictionary stays quiet: " + t, assessText(polluted, t) === null, JSON.stringify(assessText(polluted, t)));
+ok("stop word check", isTooCommon("you") && isTooCommon("and") && !isTooCommon("you will die") && !isTooCommon("idiot"));
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

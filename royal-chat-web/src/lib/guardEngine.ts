@@ -64,8 +64,15 @@ const reFor = (term: string) => {
 };
 const stripAccents = (w: string) => w.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").trim();
 
+// Ordinary words that must never be a dictionary entry on their own: they would flag nearly every message.
+// (Offensive PHRASES that contain them, like "you will die", are fine.)
+export const STOP_WORDS = new Set(
+  "a about after again all also am an and any are as at be because been before being but by can come could did do does done for from get go going good got had has have he her here him his how i if in into is it its just kill know let like make me more most my no not now of off on one only or our out over person said say see she should so some than that the their them then there these they thing this those time to too up us use want wants was way we well were what when where which who why will with would yes you your die beat deal find finish destroy head child sense nothing nobody dey na o oga ke ni".split(" "),
+);
+export const isTooCommon = (w: string) => !w.includes(" ") && STOP_WORDS.has(w.trim().toLowerCase());
+
 export type Matcher = { rows: { row: Row; re: RegExp }[] };
-export const buildMatcher = (rows: Row[]): Matcher => ({ rows: rows.filter((r) => r.word.trim().length >= 2).map((row) => ({ row, re: reFor(stripAccents(row.word)) })) });
+export const buildMatcher = (rows: Row[]): Matcher => ({ rows: rows.filter((r) => r.word.trim().length >= 2 && !isTooCommon(r.word)).map((row) => ({ row, re: reFor(stripAccents(row.word)) })) });
 
 const DISCUSSION = /\b(the word|a word|word called|meaning of|means|what does|what is|define|definition|is an insult|is a swear|is rude|is offensive|is vulgar|bad word|swear word|curse word|insulting word|someone (called|said)|he (called|said)|she (called|said)|they (called|said)|called me|told me|why (do|did|is|are)|not allowed to say|should not say|should never say|don'?t say|do not say|stop saying|reported|report)\b/;
 const LAUGH = /(😂|🤣|😹|\blol\b|\blmao\b|\bhaha+\b|\bhehe+\b|\bjk\b|\bjoking\b)/i;

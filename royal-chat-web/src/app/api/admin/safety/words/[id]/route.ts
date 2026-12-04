@@ -1,6 +1,7 @@
 import { audit, fail, getAdmin, json, readJson } from "@/server/auth";
 import { pool } from "@/server/db";
 import { refreshWords } from "@/server/moderation";
+import { isTooCommon } from "@/lib/guardEngine";
 
 const LANGS = ["any", "en", "pcm", "yo", "ha", "ig", "fr", "es", "ar", "zh", "de", "pt"];
 const CATS = ["profanity", "insult", "sexual", "hate", "threat", "selfharm", "scam"];
@@ -22,6 +23,7 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/admin/safety/w
   if (typeof b.word === "string") {
     const w = b.word.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
     if (w.length < 2 || w.length > 60) return fail("Use 2-60 letters or numbers.");
+    if (isTooCommon(w)) return fail("That word is too common to block on its own. Use a phrase instead.");
     set("word", w);
     set("phrase", w.includes(" "));
   }

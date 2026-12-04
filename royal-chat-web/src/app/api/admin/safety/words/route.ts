@@ -1,6 +1,7 @@
 import { audit, fail, getAdmin, json, readJson } from "@/server/auth";
 import { pool } from "@/server/db";
 import { refreshWords } from "@/server/moderation";
+import { isTooCommon } from "@/lib/guardEngine";
 
 const LANGS = ["any", "en", "pcm", "yo", "ha", "ig", "fr", "es", "ar", "zh", "de", "pt"];
 const CATS = ["profanity", "insult", "sexual", "hate", "threat", "selfharm", "scam"];
@@ -46,6 +47,9 @@ export async function POST(req: Request) {
         .filter((w) => w.length >= 2 && w.length <= 60),
     ),
   ].slice(0, 500);
+  const tooCommon = words.filter(isTooCommon);
+  if (tooCommon.length && tooCommon.length === words.length) return fail(`${tooCommon.map((w) => `"${w}"`).join(", ")} ${tooCommon.length === 1 ? "is" : "are"} too common to block on its own. Add the whole phrase instead, for example "you will die".`);
+  words.splice(0, words.length, ...words.filter((w) => !isTooCommon(w)));
   if (!words.length) return fail("Type or paste at least one word or phrase (letters and numbers; separate several with commas or new lines).");
   const r = await pool.query(
     "INSERT INTO blocked_words (word, phrase, language, category, severity, action, added_by) SELECT w, position(' ' in w) > 0, $2, $3, $4, $5, $6 FROM unnest($1::text[]) AS w ON CONFLICT DO NOTHING",
