@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import VerifiedBadge from "@/components/VerifiedBadge";
 import { BadgeCheck, Ban, Coins, LogOut, Megaphone, Radio, ShieldCheck, Trash2, UserCheck } from "lucide-react";
 import { api, shortTime } from "@/lib/api";
 import SafetyCentre from "@/components/SafetyCentre";
@@ -195,7 +196,7 @@ export default function AdminView() {
               <div key={u.id} className="admin-user">
                 <div style={{ minWidth: 0 }}>
                   <strong>
-                    {u.displayName} {u.verified && <BadgeCheck size={15} style={{ color: "#3b9cff", verticalAlign: "-2px" }} />} {u.isAdmin && <span className="role-tag">Admin</span>} {u.suspended && <span className="role-tag" style={{ background: "#ff3b4e" }}>Suspended</span>}
+                    {u.displayName} {u.verified && <VerifiedBadge size={16} />} {u.isAdmin && <span className="role-tag">Admin</span>} {u.suspended && <span className="role-tag" style={{ background: "#ff3b4e" }}>Suspended</span>}
                   </strong>
                   <small className="text-muted" style={{ display: "block", wordBreak: "break-all" }}>
                     @{u.username}

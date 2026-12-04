@@ -66,7 +66,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
           const r = await PermissionsAndroid.requestMultiple(need);
           if (need.some((p) => r[p] !== "granted")) throw new Error("denied");
         }
-        local.current = (await mediaDevices.getUserMedia({ audio: true, video: c.video ? { facingMode: "user" } : false })) as MediaStream;
+        local.current = (await mediaDevices.getUserMedia({ audio: true, video: c.video ? { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } } : false })) as MediaStream;
       } catch {
         setError(c.video ? "Allow camera and microphone access to make video calls." : "Allow microphone access to make calls.");
         await api(`/calls/${c.id}`, { token, body: { action: caller ? "end" : "decline" } }).catch(() => {});

@@ -20,9 +20,9 @@ type CallView = {
 type Poll = { call: CallView | null; iceServers?: RTCIceServer[] };
 type Signal = { n: number; data: { type: "offer" | "answer"; sdp: string } | { type: "ice"; candidate: RTCIceCandidateInit } };
 
-const SIZE: Record<Quality, { w: number; h: number; f: number }> = { auto: { w: 960, h: 540, f: 30 }, hd: { w: 1280, h: 720, f: 30 }, saver: { w: 480, h: 270, f: 15 } };
-const BITRATE: Record<Quality, number> = { auto: 1_500_000, hd: 2_500_000, saver: 300_000 };
-const PIPE_W: Record<Quality, number> = { auto: 800, hd: 1000, saver: 480 };
+const SIZE: Record<Quality, { w: number; h: number; f: number }> = { auto: { w: 1280, h: 720, f: 30 }, hd: { w: 1920, h: 1080, f: 30 }, saver: { w: 480, h: 270, f: 15 } };
+const BITRATE: Record<Quality, number> = { auto: 2_500_000, hd: 4_000_000, saver: 300_000 };
+const PIPE_W: Record<Quality, number> = { auto: 1280, hd: 1920, saver: 480 };
 const DEFAULT_PREFS: CallPrefs = { fx: NO_FX, presetId: null, quality: "auto", mirror: true };
 
 const Ctx = createContext<{ startCall: (conversationId: string, video: boolean) => Promise<void>; inCall: boolean } | null>(null);
@@ -613,7 +613,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         const level = rtt > 0.45 || loss > 0.08 ? "poor" : rtt > 0.22 || loss > 0.03 ? "fair" : "good";
         setNetQ(level);
         if (prefsRef.current.quality === "auto") {
-          netBitrate.current = level === "poor" ? 350_000 : level === "fair" ? 800_000 : 1_500_000;
+          netBitrate.current = level === "poor" ? 400_000 : level === "fair" ? 1_200_000 : 2_500_000;
           if (!shareTrack.current) tuneSender(netBitrate.current);
         }
       } catch {

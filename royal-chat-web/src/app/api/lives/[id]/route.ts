@@ -2,6 +2,7 @@ import { fail, getUser, json, readJson, tooMany } from "@/server/auth";
 import { iceServers } from "@/server/calls";
 import { moderate, postingBlock } from "@/server/moderation";
 import { MAX_VIEWERS, addChat, endLive, getLive } from "@/server/lives";
+import { trackById } from "@/server/radio";
 
 // Room state, polled about once a second: new chat lines, viewer count, and whether it ended. Polling also counts as "I'm still here".
 export async function GET(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
@@ -28,6 +29,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     coins: l.coins,
     likes: l.likes,
     guest: l.guest,
+    music: l.music ? { ...l.music, serverTime: now } : null,
     invite: !host && (l.invites.get(me.id) ?? 0) > now - 90_000,
     raised: l.raised.has(me.id),
     viewerList: host ? [...l.viewers.entries()].map(([vid, v]) => ({ id: vid, name: v.name, raised: l.raised.has(vid) })).sort((a, b) => Number(b.raised) - Number(a.raised)) : undefined,
@@ -74,6 +76,18 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     if (l.guest?.id === to) l.guest = null;
     l.kicked.add(to);
     addChat(l, { kind: "join", user: to, name: who.name, text: "was removed by the host" });
+    return json({ ok: true });
+  }
+  if (action === "music") {
+    // Background music for the live: the host picks a song from the library (or null to stop). Viewers' phones and browsers play it in step.
+    if (!host) return fail("Only the host can choose the music.", 403);
+    if (!b?.trackId) {
+      l.music = null;
+      return json({ ok: true });
+    }
+    const t = await trackById(String(b.trackId));
+    if (!t) return fail("That song isn't in the library.", 404);
+    l.music = { id: t.id, title: t.title, durationMs: t.durationMs, startedAt: Date.now() };
     return json({ ok: true });
   }
   if (action === "end") {

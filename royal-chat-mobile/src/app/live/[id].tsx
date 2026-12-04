@@ -1,4 +1,5 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, FlatList, PermissionsAndroid, Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
@@ -7,14 +8,14 @@ import { ChevronDown, ChevronUp, Coins, Gift, Hand, Mic, MicOff, Send, Users, Vi
 import { MediaStream, RTCIceCandidate, RTCPeerConnection, RTCSessionDescription, RTCView, mediaDevices } from "react-native-webrtc";
 import GiftSheet from "@/components/GiftSheet";
 import { T, inputStyle } from "@/components/ui";
-import { api, type Wallet } from "@/lib/api";
+import { API_URL, api, type Wallet } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { fixed, useTheme } from "@/lib/theme";
 
 type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
 type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer" | "gv-offer" | "gv-answer"; sdp: string } | { type: "g-mute"; on: boolean } | { type: "g-ice" | "gv-ice" | "gv-ice-v"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } | { type: "ice"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } };
-type State = { ended: boolean; kicked?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; title?: string; host?: { id: string; name: string }; viewers?: number; coins?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
+type State = { ended: boolean; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; kicked?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; title?: string; host?: { id: string; name: string }; viewers?: number; coins?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
 type LiveItem = { id: string; host: { id: string; name: string }; viewers: number };
 
 /** A live room: the host streams their camera; viewers watch, chat, follow, send gifts and can hop to the next live. */
@@ -48,6 +49,14 @@ export default function LiveRoom() {
   const [others, setOthers] = useState<LiveItem[]>([]);
   const [onStage, setOnStage] = useState(false);
   const [people, setPeople] = useState(false);
+  // Music for the live: the host picks a song and every phone and browser plays it in step (the phone can't mix it into the video).
+  const [musicPanel, setMusicPanel] = useState(false);
+  const [songs, setSongs] = useState<{ id: string; title: string; artist: string }[]>([]);
+  const mPlayer = useAudioPlayer(null);
+  const mStatus = useAudioPlayerStatus(mPlayer);
+  const mSkew = useRef(0);
+  const mLoaded = useRef(false);
+  const mKey = useRef("");
   const [guestMuted, setGuestMuted] = useState(false);
   const [selfMuted, setSelfMuted] = useState(false);
   const hostMuted = useRef(false);
@@ -241,7 +250,7 @@ export default function LiveRoom() {
         if (need.some((p) => r[p] !== "granted")) throw new Error("Allow camera and microphone to join the stage.");
       }
       await api(`/lives/${id}`, { token, body: { action: "accept" } });
-      const cam = (await mediaDevices.getUserMedia({ audio: true, video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } } })) as MediaStream;
+      const cam = (await mediaDevices.getUserMedia({ audio: true, video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } } })) as MediaStream;
       camStream.current = cam;
       const pc = new RTCPeerConnection({ iceServers: ice.current });
       pcs.current.set("gpc", pc);
@@ -277,7 +286,7 @@ export default function LiveRoom() {
             const r = await PermissionsAndroid.requestMultiple(need);
             if (need.some((p) => r[p] !== "granted")) throw new Error("Allow camera and microphone access to go live.");
           }
-          const s = (await mediaDevices.getUserMedia({ audio: true, video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } } })) as MediaStream;
+          const s = (await mediaDevices.getUserMedia({ audio: true, video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } } })) as MediaStream;
           if (dead) return s.getTracks().forEach((t) => t.stop());
           stream.current = s;
           setStreamUrl(s.toURL());
@@ -328,6 +337,31 @@ export default function LiveRoom() {
     return () => clearInterval(t);
   }, [host, guestKey, onStage, connectGv]);
 
+  const music = info?.music ?? null;
+  const musicKey = music ? `${music.id}:${music.startedAt}` : "";
+  useEffect(() => {
+    if (!music) {
+      try {
+        mPlayer.pause();
+      } catch {}
+      mKey.current = "";
+      return;
+    }
+    if (mKey.current !== musicKey) {
+      mKey.current = musicKey;
+      mLoaded.current = false;
+      mPlayer.replace({ uri: `${API_URL}/api/music/${music.id}/stream`, headers: { authorization: `Bearer ${token}` } });
+    }
+  }, [musicKey, music, mPlayer, token]);
+  useEffect(() => {
+    if (!music || !mStatus.isLoaded || mLoaded.current) return;
+    mLoaded.current = true;
+    mPlayer.loop = true;
+    mPlayer.volume = host ? 0.6 : 0.7;
+    const at = ((Date.now() + mSkew.current - music.startedAt) % music.durationMs) / 1000;
+    void mPlayer.seekTo(Math.max(0, at)).then(() => mPlayer.play());
+  }, [mStatus.isLoaded, musicKey, music, mPlayer, host]);
+
   // poll room state and hand-shake messages (one check at a time)
   useEffect(() => {
     const t = setInterval(async () => {
@@ -340,6 +374,7 @@ export default function LiveRoom() {
           exit();
           return;
         }
+        if (st.music) mSkew.current = st.music.serverTime - Date.now();
         setInfo((old) => ({ ...(old ?? {}), ...st, chat: undefined }));
         guestId.current = st.guest?.id ?? null;
         if (host && !st.guest && guestMs.current) {
@@ -531,6 +566,32 @@ export default function LiveRoom() {
         </View>
       </View>
 
+      {host && musicPanel ? (
+        <View style={{ position: "absolute", left: 12, right: 12, bottom: 90, maxHeight: "45%", padding: 12, borderRadius: 18, backgroundColor: "rgba(10,10,40,0.94)", gap: 6 }}>
+          <T heavy style={{ color: "#fff" }}>🎵 Music for your live</T>
+          <T size={12} style={{ color: "rgba(255,255,255,0.7)" }}>Everyone watching hears it, in step. It plays alongside your voice.</T>
+          {music ? (
+            <Pressable accessibilityRole="button" onPress={() => api(`/lives/${id}`, { token, body: { action: "music", trackId: null } }).catch(() => {})} style={{ paddingVertical: 8 }}>
+              <T heavy style={{ color: "#ff9aa6" }}>⏹ Stop “{music.title}”</T>
+            </Pressable>
+          ) : null}
+          {songs.length === 0 ? <T size={13} style={{ color: "rgba(255,255,255,0.7)" }}>No songs yet. Add some in Settings → Royal Radio.</T> : null}
+          <FlatList
+            data={songs}
+            keyExtractor={(t) => t.id}
+            renderItem={({ item: t }) => (
+              <Pressable accessibilityRole="button" onPress={() => api(`/lives/${id}`, { token, body: { action: "music", trackId: t.id } }).then(() => setToast(`Playing ${t.title}`)).catch((e) => setToast((e as Error).message))} style={{ paddingVertical: 9 }}>
+                <T style={{ color: "#fff" }} numberOfLines={1}>▶ {t.title}{t.artist ? ` · ${t.artist}` : ""}</T>
+              </Pressable>
+            )}
+          />
+        </View>
+      ) : null}
+      {music ? (
+        <View style={{ position: "absolute", top: 130, left: 12, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: "rgba(0,0,0,0.5)" }}>
+          <T size={12} style={{ color: "#fff" }}>🎵 {music.title}</T>
+        </View>
+      ) : null}
       {host && people ? (
         <View style={{ position: "absolute", left: 12, right: 12, bottom: 90, maxHeight: "45%", padding: 12, borderRadius: 18, backgroundColor: "rgba(10,10,40,0.94)", gap: 8 }}>
           <T heavy style={{ color: "#fff" }}>Watching ({info?.viewers ?? 0})</T>
@@ -678,7 +739,10 @@ export default function LiveRoom() {
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           {host ? (
             <>
-              <Pressable accessibilityRole="button" accessibilityLabel="Viewers" onPress={() => setPeople((p) => !p)} style={{ padding: 10, borderRadius: 24, backgroundColor: people ? "#6f6cff" : "rgba(0,0,0,0.55)" }}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Music for the live" onPress={() => { setMusicPanel((o) => !o); setPeople(false); api<{ tracks: { id: string; title: string; artist: string }[] }>("/music", { token }).then((r) => setSongs(r.tracks)).catch(() => {}); }} style={{ padding: 10, borderRadius: 24, backgroundColor: music ? "#6f6cff" : "rgba(0,0,0,0.55)" }}>
+                <T size={18}>🎵</T>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Viewers" onPress={() => { setPeople((p) => !p); setMusicPanel(false); }} style={{ padding: 10, borderRadius: 24, backgroundColor: people ? "#6f6cff" : "rgba(0,0,0,0.55)" }}>
                 <Users size={20} color="#fff" />
               </Pressable>
               <Pressable

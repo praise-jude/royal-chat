@@ -14,7 +14,7 @@ type LiveItem = { id: string; title: string; host: { id: string; name: string; a
 type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
 type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer"; sdp: string } | { type: "ice" | "g-ice"; candidate: RTCIceCandidateInit } | { type: "bye" } | { type: "g-mute"; on: boolean } };
-type State = { ended: boolean; kicked?: boolean; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; likes?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
+type State = { ended: boolean; kicked?: boolean; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; likes?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
 
 /** Live rooms: go live from your camera, or watch someone live. Video goes straight from the host to each viewer (up to 8 viewers). */
 function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExit: (msg?: string) => void; onSwitch: (id: string) => void }) {
@@ -71,6 +71,9 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   // Background music: one mixer carries my voice and the song to everybody watching.
   const eng = useRef<{ ac: AudioContext; dest: MediaStreamAudioDestinationNode; gain: GainNode; el: HTMLAudioElement | null; src: MediaElementAudioSourceNode | null } | null>(null);
   const [musicOpen, setMusicOpen] = useState(false);
+  // Viewers: when a phone host picks music for the live, play it here in step (a web host mixes it into the video instead).
+  const synced = useRef<{ key: string; el: HTMLAudioElement } | null>(null);
+  const syncSkew = useRef(0);
   const [musicTitle, setMusicTitle] = useState("");
   const [musicVol, setMusicVol] = useState(0.35);
   const [songs, setSongs] = useState<{ id: string; title: string; artist: string }[]>([]);
@@ -84,7 +87,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
 
   // Smooth video: cap each viewer's bitrate by how many are watching (the host uploads one copy per viewer), keep the frame rate steady.
   const tune = useCallback((pc: RTCPeerConnection, viewers: number) => {
-    const bitrate = Math.max(350_000, Math.min(1_200_000, Math.floor(2_400_000 / Math.max(1, viewers))));
+    const bitrate = Math.max(450_000, Math.min(2_500_000, Math.floor(5_000_000 / Math.max(1, viewers))));
     pc.getSenders().forEach((snd) => {
       if (snd.track?.kind !== "video") return;
       const p = snd.getParameters() as RTCRtpSendParameters & { degradationPreference?: string };
@@ -122,8 +125,8 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
       const hv = await mk(new MediaStream([hostVideo.current ?? stream.current.getVideoTracks()[0]]));
       compHostEl.current = hv;
       const gv = await mk(new MediaStream(gs.getVideoTracks()));
-      const W = 960;
-      const H = 540;
+      const W = 1280;
+      const H = 720;
       const canvas = document.createElement("canvas");
       canvas.width = W;
       canvas.height = H;
@@ -268,7 +271,10 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
       setFx(f);
       const cam = stream.current?.getVideoTracks()[0];
       if (!cam) return;
-      if (fxActive(f) && !fxPipe.current) fxPipe.current = new FxPipeline(cam, () => fxRef.current);
+      if (fxActive(f) && !fxPipe.current) {
+        fxPipe.current = new FxPipeline(cam, () => fxRef.current);
+        fxPipe.current.setQualityWidth(1280);
+      }
       if (!fxActive(f) && fxPipe.current) {
         fxPipe.current.stop();
         fxPipe.current = null;
@@ -293,6 +299,30 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     },
     [swapTracks],
   );
+
+  const syncedMusic = info?.music ?? null;
+  useEffect(() => {
+    if (host) return;
+    const m = syncedMusic;
+    if (!m) {
+      synced.current?.el.pause();
+      synced.current = null;
+      return;
+    }
+    const key = `${m.id}:${m.startedAt}`;
+    if (synced.current?.key === key) return;
+    synced.current?.el.pause();
+    const el = new Audio(`/api/music/${m.id}/stream`);
+    el.loop = true;
+    el.volume = 0.7;
+    const at = ((Date.now() + syncSkew.current - m.startedAt) % m.durationMs) / 1000;
+    el.addEventListener("loadedmetadata", () => {
+      el.currentTime = at;
+      void el.play().catch(() => {});
+    }, { once: true });
+    synced.current = { key, el };
+  }, [host, syncedMusic]);
+  useEffect(() => () => synced.current?.el.pause(), []);
 
   // Viewer on stage: stop sending my camera.
   const leaveStageLocal = useCallback(() => {
@@ -452,7 +482,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
         const me = await api<{ user: { id: string } }>("/me");
         meId.current = me.user.id;
         if (host) {
-          const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30, max: 30 } }, audio: { echoCancellation: true, noiseSuppression: true } });
+          const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } }, audio: { echoCancellation: true, noiseSuppression: true } });
           s.getVideoTracks().forEach((t) => (t.contentHint = "motion"));
           if (dead) return s.getTracks().forEach((t) => t.stop());
           stream.current = s;
@@ -498,6 +528,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
       try {
         const st = await api<State>(`/lives/${id}?after=${lastChat.current}`);
         if (st.ended) return onExit(host ? "Your live has ended." : st.kicked ? "The host removed you from this live." : "This live has ended.");
+        if (st.music) syncSkew.current = st.music.serverTime - Date.now();
         setInfo((old) => ({ ...(old ?? {}), ...st, chat: undefined }));
         guestId.current = st.guest?.id ?? null;
         if (host && !st.guest && (mixer.current || pcs.current.has("guest"))) stopComposite();
