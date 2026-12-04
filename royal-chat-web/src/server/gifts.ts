@@ -4,14 +4,28 @@ import { pool } from "./db";
 export const GIFTS = [
   { id: "heart", name: "Heart", emoji: "💖", cost: 5 },
   { id: "rose", name: "Rose", emoji: "🌹", cost: 10 },
+  { id: "tulip", name: "Tulip", emoji: "🌷", cost: 10 },
+  { id: "blossom", name: "Cherry blossom", emoji: "🌸", cost: 12 },
+  { id: "hibiscus", name: "Hibiscus", emoji: "🌺", cost: 12 },
+  { id: "daisy", name: "Daisy", emoji: "🌼", cost: 12 },
   { id: "sunflower", name: "Sunflower", emoji: "🌻", cost: 15 },
+  { id: "lotus", name: "Lotus", emoji: "🪷", cost: 18 },
+  { id: "balloon", name: "Balloon", emoji: "🎈", cost: 15 },
+  { id: "party", name: "Party popper", emoji: "🎉", cost: 18 },
   { id: "star", name: "Star", emoji: "🌟", cost: 20 },
   { id: "bouquet", name: "Bouquet", emoji: "💐", cost: 30 },
+  { id: "cake", name: "Cake", emoji: "🎂", cost: 35 },
   { id: "teddy", name: "Teddy bear", emoji: "🧸", cost: 40 },
+  { id: "fire", name: "Fire", emoji: "🔥", cost: 50 },
+  { id: "unicorn", name: "Unicorn", emoji: "🦄", cost: 80 },
   { id: "diamond", name: "Diamond", emoji: "💎", cost: 100 },
   { id: "trophy", name: "Trophy", emoji: "🏆", cost: 120 },
   { id: "rocket", name: "Rocket", emoji: "🚀", cost: 150 },
+  { id: "ring", name: "Ring", emoji: "💍", cost: 180 },
   { id: "crown", name: "Crown", emoji: "👑", cost: 200 },
+  { id: "lion", name: "Lion", emoji: "🦁", cost: 300 },
+  { id: "car", name: "Sports car", emoji: "🏎️", cost: 400 },
+  { id: "castle", name: "Castle", emoji: "🏰", cost: 500 },
 ] as const;
 export const DAILY_COINS = 25;
 export const giftById = (id: string) => GIFTS.find((g) => g.id === id);

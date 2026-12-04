@@ -39,7 +39,8 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const [following, setFollowing] = useState<boolean | null>(null);
   const [coins, setCoins] = useState<number | null>(null);
   const [toast, setToast] = useState("");
-  const [hearts, setHearts] = useState<{ k: number; x: number }[]>([]);
+  const [hearts, setHearts] = useState<{ k: number; x: number; e: string }[]>([]);
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const heartKey = useRef(0);
   const likeQueue = useRef(0);
   const likesShown = useRef<number | null>(null);
@@ -163,6 +164,8 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             const seen = new Set(c.map((x) => x.n));
             return [...c, ...st.chat!.filter((x) => !seen.has(x.n))].slice(-150);
           });
+          const reacts = st.chat.filter((c) => c.kind === "chat" && c.user !== meId.current && /^(?:\p{Extended_Pictographic}\uFE0F?){1,3}$/u.test(c.text.trim()));
+          if (reacts.length) reacts.slice(-4).forEach((r) => spawnHearts(1, r.text.trim().slice(0, 8)));
           const gs = st.chat.filter((c) => c.kind === "gift");
           if (gs.length) setFloats((f) => [...f, ...gs.map((g) => ({ k: g.n, emoji: g.emoji ?? "🎁", who: g.name }))]);
         }
@@ -234,8 +237,8 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     }
   }
 
-  function spawnHearts(n: number) {
-    const add = Array.from({ length: Math.min(n, 8) }, () => ({ k: ++heartKey.current, x: 10 + Math.random() * 70 }));
+  function spawnHearts(n: number, e = "❤️") {
+    const add = Array.from({ length: Math.min(n, 8) }, () => ({ k: ++heartKey.current, x: 10 + Math.random() * 70, e }));
     setHearts((h) => [...h, ...add].slice(-40));
     setTimeout(() => setHearts((h) => h.filter((x) => !add.some((a) => a.k === x.k))), 2600);
   }
@@ -315,6 +318,11 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     return () => clearTimeout(t);
   }, [floats]);
 
+  function react(emoji: string) {
+    spawnHearts(1, emoji);
+    api(`/lives/${id}`, { body: { action: "chat", text: emoji } }).catch(() => {});
+  }
+
   async function say(e: React.FormEvent) {
     e.preventDefault();
     const t = text.trim();
@@ -389,7 +397,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
         )}
         {hearts.map((h) => (
           <span key={h.k} className="live-heart" style={{ left: `${h.x}%` }} aria-hidden="true">
-            ❤️
+            {h.e}
           </span>
         ))}
         {(info?.likes ?? 0) > 0 && <span className="chip-glass live-likes">❤️ {info?.likes}</span>}
@@ -431,6 +439,10 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             {[
               ["heart", "💖", 5],
               ["rose", "🌹", 10],
+              ["tulip", "🌷", 10],
+              ["blossom", "🌸", 12],
+              ["sunflower", "🌻", 15],
+              ["bouquet", "💐", 30],
               ["diamond", "💎", 100],
               ["crown", "👑", 200],
             ].map(([gid, emoji, cost]) => (
@@ -510,7 +522,26 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             ))}
           </div>
         )}
+        <div className="live-react" role="group" aria-label="Reactions">
+          {["😂", "😮", "🔥", "👏", "😍", "🙏", "🎉", "😢", "💯", "🥳"].map((e) => (
+            <button key={e} type="button" aria-label={`React ${e}`} onClick={() => react(e)}>
+              {e}
+            </button>
+          ))}
+        </div>
+        {emojiOpen && (
+          <div className="live-emoji-grid" role="group" aria-label="Emoji">
+            {"😀😃😄😁😆😅🤣😂🙂😉😊😇🥰😍🤩😘😋😜🤪😎🤓🥳😏😒😞😔😟😕🙁😣😖😫😩🥺😢😭😤😠😡🤯😳🥵🥶😱😨🤗🤔🤭🤫😶😐😬🙄😴🤤👍👎👏🙌🙏💪🤝👋🤞✌️🤟🤙👌❤️🧡💛💚💙💜🖤💔💖💕🔥✨🎉🎊🎁🌹🌷🌸🌺🌻💐💯✅❌⭐🌟💎👑🏆🚀🎂🍕🍔🍟🍿☕🍻".match(/\p{Extended_Pictographic}\uFE0F?/gu)?.map((e, i) => (
+              <button key={i} type="button" onClick={() => setText((t) => (t + e).slice(0, 300))}>
+                {e}
+              </button>
+            ))}
+          </div>
+        )}
         <form onSubmit={say} style={{ display: "flex", gap: 8 }}>
+          <button type="button" className="btn btn-ghost btn-icon" aria-label="Emoji" aria-pressed={emojiOpen} onClick={() => setEmojiOpen((o) => !o)}>
+            😊
+          </button>
           <input className="input" aria-label="Say something" placeholder="Say something…" value={text} maxLength={300} onChange={(e) => setText(e.target.value)} />
           <button type="submit" className="btn btn-primary btn-icon" aria-label="Send">
             <Send size={18} />
