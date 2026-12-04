@@ -231,7 +231,21 @@ export default function LiveRoom() {
       setToast((e as Error).message);
     }
   }
-  async function quickGift(giftId: string) {
+  async function getCoins() {
+    try {
+      const r = await api<{ coins: number; claimed: number }>("/wallet/daily", { token, body: {} });
+      setCoins(r.coins);
+      setToast(r.claimed > 0 ? `+${r.claimed} coins claimed 🎉` : "You already claimed today's coins. Come back tomorrow.");
+    } catch (e) {
+      setToast((e as Error).message);
+    }
+  }
+
+  async function quickGift(giftId: string, cost = 0) {
+    if (coins !== null && coins < cost) {
+      setToast("Not enough coins. Tap 🪙 Get coins.");
+      return;
+    }
     if (!hostUserId) return;
     try {
       const r = await api<{ coins: number }>("/gifts", { token, body: { toUserId: hostUserId, gift: giftId, qty: 1, liveId: id } });
@@ -362,13 +376,19 @@ export default function LiveRoom() {
               ["diamond", "💎", 100],
               ["crown", "👑", 200],
             ].map(([gid, emoji, cost]) => (
-              <Pressable key={gid as string} accessibilityRole="button" accessibilityLabel={`Send ${gid} for ${cost} coins`} disabled={(coins ?? 0) < (cost as number)} onPress={() => quickGift(gid as string)} style={{ alignItems: "center", paddingHorizontal: 6, opacity: (coins ?? 0) < (cost as number) ? 0.35 : 1 }}>
+              <Pressable key={gid as string} accessibilityRole="button" accessibilityLabel={`Send ${gid} for ${cost} coins`} onPress={() => quickGift(gid as string, cost as number)} style={{ alignItems: "center", paddingHorizontal: 6, opacity: (coins ?? 0) < (cost as number) ? 0.7 : 1 }}>
                 <T size={24}>{emoji as string}</T>
                 <T size={10} style={{ color: "#ffd36b" }}>
                   {cost as number}
                 </T>
               </Pressable>
             ))}
+            <Pressable accessibilityRole="button" accessibilityLabel="Get coins" onPress={getCoins} style={{ alignItems: "center", paddingHorizontal: 6 }}>
+              <T size={22}>🪙</T>
+              <T size={10} style={{ color: "#ffe08a" }}>
+                Get coins
+              </T>
+            </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel="More gifts" onPress={() => setGifts(true)} style={{ alignItems: "center", paddingHorizontal: 6 }}>
               <Gift size={22} color="#fff" />
               <T size={10} style={{ color: "#fff" }}>
