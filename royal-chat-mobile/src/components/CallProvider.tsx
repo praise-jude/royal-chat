@@ -32,6 +32,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const ice = useRef<Poll["iceServers"]>([{ urls: "stun:stun.l.google.com:19302" }]);
   const pendingIce = useRef<Signal["data"][]>([]);
   const busy = useRef(false);
+  const answering = useRef(false);
   const again = useRef(false);
   const refreshRef = useRef<() => void>(() => {});
 
@@ -216,10 +217,22 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   );
 
   async function answer() {
-    if (!call) return;
-    await api(`/calls/${call.id}`, { token, body: { action: "accept" } }).catch((e) => setError((e as Error).message));
-    await setup(call, false);
-    await refresh();
+    if (!call || answering.current) return;
+    answering.current = true;
+    try {
+      // Open the microphone while the server is told we picked up, so answering is quick.
+      const [ok] = await Promise.all([
+        api(`/calls/${call.id}`, { token, body: { action: "accept" } }).then(() => true, () => false),
+        setup(call, false).catch(() => {}),
+      ]);
+      if (!ok) {
+        teardown();
+        setError("This call was already answered or ended (maybe on your other device, or the caller hung up).");
+      }
+      await refresh();
+    } finally {
+      answering.current = false;
+    }
   }
   async function hangUp(action: "decline" | "end") {
     if (!call) return;

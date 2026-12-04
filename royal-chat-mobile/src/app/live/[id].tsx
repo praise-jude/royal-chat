@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FlatList, PermissionsAndroid, Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
 import InCallManager from "react-native-incall-manager";
-import { ChevronDown, ChevronUp, Coins, Gift, Mic, MicOff, Send, Video, VideoOff, X } from "lucide-react-native";
+import { ChevronDown, ChevronUp, Coins, Gift, Hand, Mic, MicOff, Send, Video, VideoOff, X } from "lucide-react-native";
 import { MediaStream, RTCIceCandidate, RTCPeerConnection, RTCSessionDescription, RTCView, mediaDevices } from "react-native-webrtc";
 import GiftSheet from "@/components/GiftSheet";
 import { T, inputStyle } from "@/components/ui";
@@ -12,8 +12,8 @@ import { fixed, useTheme } from "@/lib/theme";
 
 type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
-type Sig = { n: number; from: string; data: { type: "offer" | "answer"; sdp: string } | { type: "ice"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } };
-type State = { ended: boolean; title?: string; host?: { id: string; name: string }; viewers?: number; coins?: number; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
+type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer"; sdp: string } | { type: "g-ice"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } | { type: "ice"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } };
+type State = { ended: boolean; title?: string; host?: { id: string; name: string }; viewers?: number; coins?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
 type LiveItem = { id: string; host: { id: string; name: string }; viewers: number };
 
 /** A live room: the host streams their camera; viewers watch, chat, follow, send gifts and can hop to the next live. */
@@ -44,6 +44,10 @@ export default function LiveRoom() {
   const [gifts, setGifts] = useState(false);
   const [toast, setToast] = useState("");
   const [others, setOthers] = useState<LiveItem[]>([]);
+  const [onStage, setOnStage] = useState(false);
+  const camStream = useRef<MediaStream | null>(null);
+  const stageSince = useRef(0);
+  const meId = useRef<string | null>(null);
   const [floats, setFloats] = useState<{ k: number; emoji: string; who: string }[]>([]);
 
   const sendSig = useCallback((to: string | null, data: unknown) => api(`/lives/${id}/signal`, { token, body: { to, data } }).catch(() => {}), [id, token]);
@@ -101,6 +105,60 @@ export default function LiveRoom() {
       else pendingIce.current.set("host", [...(pendingIce.current.get("host") ?? []), s.data]);
     }
   }, []);
+
+  // Stage (viewer): the host answers my camera offer, and we swap network candidates.
+  const stageHandle = useCallback(async (s: Sig) => {
+    const pc = pcs.current.get("gpc");
+    if (!pc) return;
+    if (s.data.type === "g-answer") {
+      if (pc.signalingState === "have-local-offer") await pc.setRemoteDescription(new RTCSessionDescription({ type: "answer", sdp: s.data.sdp }));
+      for (const c of pendingIce.current.get("gpc")?.splice(0) ?? []) if (c.type === "g-ice") await pc.addIceCandidate(new RTCIceCandidate(c.candidate)).catch(() => {});
+    } else if (s.data.type === "g-ice") {
+      if (pc.remoteDescription) await pc.addIceCandidate(new RTCIceCandidate(s.data.candidate)).catch(() => {});
+      else pendingIce.current.set("gpc", [...(pendingIce.current.get("gpc") ?? []), s.data]);
+    }
+  }, []);
+
+  const hostAudio = (on: boolean) => {
+    const rs = (pcs.current.get("host")?.getReceivers() ?? []) as unknown as { track?: { kind: string; enabled: boolean } }[];
+    rs.forEach((r) => r.track?.kind === "audio" && (r.track.enabled = on));
+  };
+  const leaveStageLocal = useCallback(() => {
+    pcs.current.get("gpc")?.close();
+    pcs.current.delete("gpc");
+    camStream.current?.getTracks().forEach((t) => t.stop());
+    camStream.current = null;
+    stageSince.current = 0;
+    setOnStage(false);
+    hostAudio(true);
+  }, []);
+  // Accepted the host's invitation: send my camera and voice to the host, who shows us side by side.
+  const goOnStage = useCallback(async () => {
+    try {
+      if (Platform.OS === "android") {
+        const need = [PermissionsAndroid.PERMISSIONS.RECORD_AUDIO, PermissionsAndroid.PERMISSIONS.CAMERA];
+        const r = await PermissionsAndroid.requestMultiple(need);
+        if (need.some((p) => r[p] !== "granted")) throw new Error("Allow camera and microphone to join the stage.");
+      }
+      await api(`/lives/${id}`, { token, body: { action: "accept" } });
+      const cam = (await mediaDevices.getUserMedia({ audio: true, video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } } })) as MediaStream;
+      camStream.current = cam;
+      const pc = new RTCPeerConnection({ iceServers: ice.current });
+      pcs.current.set("gpc", pc);
+      cam.getTracks().forEach((t) => pc.addTrack(t, cam));
+      pc.addEventListener("icecandidate", (e) => e.candidate && sendSig(null, { type: "g-ice", candidate: e.candidate.toJSON() }));
+      const offer = await pc.createOffer({});
+      await pc.setLocalDescription(offer);
+      await sendSig(null, { type: "g-offer", sdp: offer.sdp });
+      stageSince.current = Date.now();
+      hostAudio(false); // the picture I receive already carries my own voice: don't echo it
+      setOnStage(true);
+    } catch (e) {
+      setToast((e as Error).message);
+      leaveStageLocal();
+      void api(`/lives/${id}`, { token, body: { action: "unstage" } }).catch(() => {});
+    }
+  }, [id, token, sendSig, leaveStageLocal]);
 
   const exit = useCallback(() => {
     if (router.canGoBack()) router.back();
@@ -162,6 +220,7 @@ export default function LiveRoom() {
           return;
         }
         setInfo((old) => ({ ...(old ?? {}), ...st, chat: undefined }));
+        if (!host && stageSince.current && Date.now() - stageSince.current > 4000 && !st.guest) leaveStageLocal();
         if (st.chat?.length) {
           lastChat.current = st.chat[st.chat.length - 1].n;
           setChat((c) => {
@@ -176,7 +235,10 @@ export default function LiveRoom() {
           if (s.n <= lastSig.current) continue;
           lastSig.current = s.n;
           if (host) await hostHandle(s);
-          else await viewerHandle(s);
+          else {
+            await viewerHandle(s);
+            await stageHandle(s);
+          }
         }
       } catch {
         /* transient */
@@ -185,7 +247,7 @@ export default function LiveRoom() {
       }
     }, 1000);
     return () => clearInterval(t);
-  }, [id, host, token, hostHandle, viewerHandle, exit]);
+  }, [id, host, token, hostHandle, viewerHandle, stageHandle, exit]);
 
   // other lives (to hop to) + follow state + coins
   useEffect(() => {
@@ -324,6 +386,26 @@ export default function LiveRoom() {
         </View>
       </View>
 
+      {!host && info?.invite && !onStage ? (
+        <View style={{ position: "absolute", top: 150, left: 24, right: 24, padding: 16, borderRadius: 18, backgroundColor: "rgba(10,10,40,0.92)", gap: 10 }}>
+          <T heavy style={{ color: "#fff", textAlign: "center" }}>
+            {hostName.split(" ")[0]} invited you on stage 🎤
+          </T>
+          <View style={{ flexDirection: "row", gap: 10, justifyContent: "center" }}>
+            <Pressable accessibilityRole="button" onPress={goOnStage} style={{ paddingHorizontal: 18, paddingVertical: 10, borderRadius: 999, backgroundColor: "#6f6cff" }}>
+              <T heavy style={{ color: "#fff" }}>Join</T>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => api(`/lives/${id}`, { token, body: { action: "decline" } }).catch(() => {})} style={{ paddingHorizontal: 18, paddingVertical: 10, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.2)" }}>
+              <T heavy style={{ color: "#fff" }}>Not now</T>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+      {info?.guest ? (
+        <View style={{ position: "absolute", top: 92, left: 12, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: "rgba(0,0,0,0.5)" }}>
+          <T size={12} style={{ color: "#fff" }}>🎤 {info.guest.name.split(" ")[0]} is on stage</T>
+        </View>
+      ) : null}
       {toast ? (
         <View style={{ position: "absolute", top: 100, alignSelf: "center", paddingHorizontal: 16, paddingVertical: 6, borderRadius: 999, backgroundColor: "rgba(0,0,0,0.7)" }}>
           <T style={{ color: "#fff" }}>{toast}</T>
@@ -424,12 +506,32 @@ export default function LiveRoom() {
               </Pressable>
             </>
           ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={onStage ? "Leave the stage" : info?.raised ? "Lower hand" : "Ask to join the stage"}
+              onPress={() => {
+                if (onStage) {
+                  leaveStageLocal();
+                  void api(`/lives/${id}`, { token, body: { action: "unstage" } }).catch(() => {});
+                } else {
+                  const on = !info?.raised;
+                  api(`/lives/${id}`, { token, body: { action: "raise", on } })
+                    .then(() => setToast(on ? "Hand raised ✋ The host can bring you on stage" : "Hand lowered"))
+                    .catch((e) => setToast((e as Error).message));
+                }
+              }}
+              style={{ padding: 10, borderRadius: 24, backgroundColor: onStage || info?.raised ? "#6f6cff" : "rgba(0,0,0,0.55)" }}
+            >
+              {onStage ? <X size={20} color="#fff" /> : <Hand size={20} color="#fff" />}
+            </Pressable>
+          )}
+          {!host ? (
             <Pressable accessibilityRole="button" onPress={() => connectViewer()} style={{ paddingHorizontal: 12, paddingVertical: 10, borderRadius: 24, backgroundColor: "rgba(0,0,0,0.55)" }}>
               <T size={12} style={{ color: "#fff" }}>
                 Reconnect
               </T>
             </Pressable>
-          )}
+          ) : null}
           <TextInput accessibilityLabel="Say something" value={text} onChangeText={setText} onSubmitEditing={say} placeholder="Say something…" placeholderTextColor="rgba(255,255,255,0.6)" selectionColor={fixed.accent} maxLength={300} returnKeyType="send" style={[inputStyle(colors), { flex: 1, backgroundColor: "rgba(0,0,0,0.55)", color: "#fff", borderRadius: 24 }]} />
           <Pressable accessibilityRole="button" accessibilityLabel="Send" onPress={say} style={{ padding: 11, borderRadius: 24, backgroundColor: "#6f6cff" }}>
             <Send size={18} color="#fff" />
