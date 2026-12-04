@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CircleDashed, House, LogOut, MessageSquare, Phone, Radio, Settings, ShieldCheck, Sparkles, Users } from "lucide-react";
+import { CircleDashed, House, LogOut, MessageSquare, Music2, Phone, Radio, Settings, ShieldCheck, Sparkles, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, initials } from "@/lib/api";
 import { setLang, useT } from "@/lib/i18n";
@@ -16,6 +16,7 @@ const items = [
   { href: "/communities", label: "Communities", Icon: Users },
   { href: "/live", label: "Live", Icon: Radio },
   { href: "/updates", label: "Updates", Icon: CircleDashed },
+  { href: "/music", label: "Radio", Icon: Music2 },
   { href: "/ai", label: "Royal AI", Icon: Sparkles },
 ];
 
