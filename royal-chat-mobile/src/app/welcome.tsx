@@ -165,7 +165,12 @@ export default function Welcome() {
         setBusy(false);
         return;
       }
-      await signIn(step === "register" ? "register" : "login", {
+      if (step === "register") {
+        setError("Please sign up with your email address. We send you a code to confirm it, so each person has just one account.");
+        setBusy(false);
+        return;
+      }
+      await signIn("login", {
         username: username.trim().toLowerCase(),
         password,
         displayName: step === "register" ? displayName.trim() : undefined,
@@ -194,7 +199,7 @@ export default function Welcome() {
                 Messaging built for the world. Private, fast, and yours.
               </T>
               <Button label="Sign in or sign up with phone number" onPress={() => go("phone")} style={{ alignSelf: "stretch" }} />
-              <Button label="Create an account with email or username" kind="secondary" onPress={() => go("register")} style={{ alignSelf: "stretch" }} />
+              <Button label="Create an account with your email" kind="secondary" onPress={() => go("register")} style={{ alignSelf: "stretch" }} />
               <Button label="I already have an account" kind="secondary" onPress={() => go("login")} style={{ alignSelf: "stretch" }} />
             </View>
           ) : step === "phone" ? (
@@ -311,7 +316,7 @@ export default function Welcome() {
                 <Field label="Display name" value={displayName} onChangeText={setDisplayName} placeholder="Amara Chen" maxLength={60} />
               )}
               <Field
-                label={step === "register" ? "Username or email" : "Username, email or phone number"}
+                label={step === "register" ? "Email address" : "Username, email or phone number"}
                 value={username}
                 onChangeText={(v) => setUsername(v.toLowerCase())}
                 placeholder={step === "register" ? "amara.chen or you@mail.com" : "amara.chen, email or 0803 000 0000"}

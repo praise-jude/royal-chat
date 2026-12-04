@@ -97,9 +97,12 @@ export default function Onboarding() {
         setBusy(false);
         return;
       }
-      await api(step === "register" ? "/auth/register" : "/auth/login", {
-        body: step === "register" ? { username, displayName, password } : { username, password },
-      });
+      if (step === "register") {
+        setError("Please sign up with your email address. We send you a code to confirm it, so each person has just one account.");
+        setBusy(false);
+        return;
+      }
+      await api("/auth/login", { body: { username, password } });
       setOpening(true); // signed in: the app is loading now
       router.replace("/");
     } catch (err) {
@@ -357,14 +360,14 @@ export default function Onboarding() {
             </label>
           )}
           <label className="field">
-            {step === "register" ? "Username or email" : "Username, email or phone number"}
+            {step === "register" ? "Email address" : "Username, email or phone number"}
             <input
               className="input"
               type="text"
               inputMode="email"
               value={username}
               onChange={(e) => setUsername(e.target.value.toLowerCase())}
-              placeholder={step === "register" ? "amara.chen or you@mail.com" : "amara.chen, you@mail.com or 0803 000 0000"}
+              placeholder={step === "register" ? "you@mail.com" : "amara.chen, you@mail.com or 0803 000 0000"}
               autoComplete="username"
               autoCapitalize="none"
               autoCorrect="off"

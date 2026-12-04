@@ -1,7 +1,7 @@
 import { clientIp, fail, hashPassword, json, readJson, tooMany } from "@/server/auth";
-import { pool } from "@/server/db";
 import { normalizeEmail, sendEmailCode } from "@/server/emailcode";
 import { mailEnabled } from "@/server/mail";
+import { emailInUse } from "@/server/oneaccount";
 
 // Sign up with an email, step 1: check the details, then email a 6-digit code. The account is only created once the code is entered.
 export async function POST(req: Request) {
@@ -15,7 +15,7 @@ export async function POST(req: Request) {
   if (!email) return fail("Enter a valid email address.");
   if (displayName.length < 1 || displayName.length > 60) return fail("Display name must be 1-60 characters.");
   if (password.length < 8 || password.length > 200) return fail("Password must be at least 8 characters.");
-  if ((await pool.query("SELECT 1 FROM users WHERE email = $1", [email])).rowCount) return fail("That email is already registered. Log in instead.", 409);
+  if (await emailInUse(email)) return fail("That email already has an account. Each person can have only one account. Log in instead.", 409);
   try {
     const refused = await sendEmailCode(email, "signup", { displayName, passwordHash: await hashPassword(password), ref: typeof body.ref === "string" ? body.ref.slice(0, 60) : "" });
     if (refused) return fail(refused, 429);
