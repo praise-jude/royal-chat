@@ -122,3 +122,11 @@ export async function iceServers(): Promise<Ice[]> {
   }
   return servers;
 }
+
+/** How many calls are ringing or in progress right now (for the admin dashboard; never exposes who is talking). */
+export function activeCallCount(): number {
+  sweep();
+  let n = 0;
+  for (const c of calls.values()) if (c.state !== "ended") n++;
+  return n;
+}

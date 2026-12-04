@@ -9,19 +9,22 @@ export type Settings = {
   quietTo: string; // "07:00"
   tzOffset: number; // minutes east of UTC, sent by the app
   fontSize: "small" | "normal" | "large";
+  callsFrom: "everyone" | "friends" | "nobody"; // who may ring me
+  videoCalls: boolean; // allow incoming video calls
 };
-export const DEFAULTS: Settings = { sounds: true, previews: true, muteAll: false, quietOn: false, quietFrom: "22:00", quietTo: "07:00", tzOffset: 60, fontSize: "normal" };
+export const DEFAULTS: Settings = { sounds: true, previews: true, muteAll: false, quietOn: false, quietFrom: "22:00", quietTo: "07:00", tzOffset: 60, fontSize: "normal", callsFrom: "everyone", videoCalls: true };
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** Keeps only known settings with valid values, merged over what is stored. */
 export function cleanSettings(input: Record<string, unknown>, current: Partial<Settings> = {}): Settings {
   const s: Settings = { ...DEFAULTS, ...current };
-  for (const k of ["sounds", "previews", "muteAll", "quietOn"] as const) if (typeof input[k] === "boolean") s[k] = input[k] as boolean;
+  for (const k of ["sounds", "previews", "muteAll", "quietOn", "videoCalls"] as const) if (typeof input[k] === "boolean") s[k] = input[k] as boolean;
   if (typeof input.quietFrom === "string" && HHMM.test(input.quietFrom)) s.quietFrom = input.quietFrom;
   if (typeof input.quietTo === "string" && HHMM.test(input.quietTo)) s.quietTo = input.quietTo;
   if (typeof input.tzOffset === "number" && Math.abs(input.tzOffset) <= 14 * 60) s.tzOffset = Math.round(input.tzOffset);
   if (input.fontSize === "small" || input.fontSize === "normal" || input.fontSize === "large") s.fontSize = input.fontSize;
+  if (input.callsFrom === "everyone" || input.callsFrom === "friends" || input.callsFrom === "nobody") s.callsFrom = input.callsFrom;
   return s;
 }
 

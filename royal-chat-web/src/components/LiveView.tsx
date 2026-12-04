@@ -10,11 +10,11 @@ import VerifiedBadge from "@/components/VerifiedBadge";
 import { api, type Wallet } from "@/lib/api";
 import { FxPipeline, NO_FX, fxActive, presetBackgrounds, type Fx } from "@/lib/videoFx";
 
-type LiveItem = { id: string; title: string; host: { id: string; name: string; avatarV: number; verified: boolean }; viewers: number; startedAt: number; mine: boolean };
+type LiveItem = { id: string; title: string; host: { id: string; name: string; avatarV: number; verified: boolean }; viewers: number; startedAt: number; mine: boolean; description?: string; visibility?: "public" | "followers" | "private"; following?: boolean; friend?: boolean };
 type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
 type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer"; sdp: string } | { type: "ice" | "g-ice"; candidate: RTCIceCandidateInit } | { type: "bye" } | { type: "g-mute"; on: boolean } };
-type State = { ended: boolean; kicked?: boolean; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; likes?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
+type State = { ended: boolean; kicked?: boolean; visibility?: "public" | "followers" | "private"; description?: string; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; likes?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
 
 /** Live rooms: go live from your camera, or watch someone live. Video goes straight from the host to each viewer (up to 8 viewers). */
 function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExit: (msg?: string) => void; onSwitch: (id: string) => void }) {
@@ -67,6 +67,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const compHostEl = useRef<HTMLVideoElement | null>(null);
   const [fx, setFx] = useState<Fx>(NO_FX);
   const [fxOpen, setFxOpen] = useState(false);
+  const [friendsToInvite, setFriendsToInvite] = useState<{ id: string; displayName: string }[]>([]);
   const [presets, setPresets] = useState<{ id: string; name: string; url: string }[]>([]);
   // Background music: one mixer carries my voice and the song to everybody watching.
   const eng = useRef<{ ac: AudioContext; dest: MediaStreamAudioDestinationNode; gain: GainNode; el: HTMLAudioElement | null; src: MediaElementAudioSourceNode | null } | null>(null);
@@ -300,6 +301,13 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     [swapTracks],
   );
 
+  const isPrivateHost = host && info?.visibility === "private";
+  useEffect(() => {
+    if (!isPrivateHost) return;
+    api<{ friends: { id: string; displayName: string }[] }>("/friends")
+      .then((r) => setFriendsToInvite(r.friends))
+      .catch(() => {});
+  }, [isPrivateHost]);
   const syncedMusic = info?.music ?? null;
   useEffect(() => {
     if (host) return;
@@ -959,6 +967,20 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
                 </button>
               </div>
             )}
+            {info?.visibility === "private" && (
+              <div className="live-person" style={{ display: "grid", gap: 6 }}>
+                <strong>🔒 Private live: invite people</strong>
+                {friendsToInvite.length === 0 && <small className="text-muted">Add friends first, then invite them here.</small>}
+                {friendsToInvite.map((f) => (
+                  <div key={f.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+                    <span>{f.displayName}</span>
+                    <button type="button" className="btn btn-secondary" onClick={() => api(`/lives/${id}`, { body: { action: "invite_watch", userId: f.id } }).then(() => setToast(`Invited ${f.displayName.split(" ")[0]}`)).catch((e) => setToast((e as Error).message))}>
+                      Invite
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
             {info?.viewerList?.length === 0 && <small className="text-muted">Nobody yet. Share your live with the 🔗 button.</small>}
             {info?.viewerList?.map((v) => (
               <div key={v.id} className="live-person">
@@ -1068,6 +1090,19 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
         </form>
         {!host && gifts && info?.host && <GiftTray toUserId={info.host.id} toName={info.host.name} liveId={id} compact />}
         {!host && info?.host && (
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => {
+              const reason = window.prompt("Report this live. What is wrong?\n1 = Abuse or harassment\n2 = Nudity or sexual content\n3 = Violence or danger\n4 = Scam or spam\n5 = Something else", "1");
+              const map: Record<string, string> = { "1": "Abuse", "2": "Sexual content", "3": "Violence", "4": "Scam or spam", "5": "Other" };
+              if (reason && map[reason]) void api(`/lives/${id}`, { body: { action: "report", reason: map[reason] } }).then(() => setToast("Thanks. We'll look into this live.")).catch((e) => setToast((e as Error).message));
+            }}
+          >
+            🚩 Report this live
+          </button>
+        )}
+        {!host && info?.host && (
           <button type="button" className="btn btn-ghost" onClick={() => setProfile(info.host!.id)}>
             View {info.host.name.split(" ")[0]}’s profile
           </button>
@@ -1083,12 +1118,16 @@ export default function LiveView() {
   const [lives, setLives] = useState<LiveItem[]>([]);
   const [room, setRoom] = useState<{ id: string; host: boolean } | null>(watch ? { id: watch, host: false } : null);
   const [title, setTitle] = useState("");
+  const [desc, setDesc] = useState("");
+  const [vis, setVis] = useState<"public" | "followers" | "private">("public");
+  const [q, setQ] = useState("");
+  const [filter, setFilter] = useState<"" | "friends" | "following" | "popular">("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
 
   const load = useCallback(() => {
-    api<{ lives: LiveItem[] }>("/lives").then((r) => setLives(r.lives)).catch(() => {});
-  }, []);
+    api<{ lives: LiveItem[] }>(`/lives?q=${encodeURIComponent(q.trim())}&filter=${filter}`).then((r) => setLives(r.lives)).catch(() => {});
+  }, [q, filter]);
   useEffect(() => {
     if (room) return;
     const first = setTimeout(load, 0);
@@ -1104,7 +1143,7 @@ export default function LiveView() {
     setBusy(true);
     setNote("");
     try {
-      const r = await api<{ id: string }>("/lives", { body: { title } });
+      const r = await api<{ id: string }>("/lives", { body: { title, description: desc, visibility: vis } });
       setRoom({ id: r.id, host: true });
     } catch (er) {
       setNote((er as Error).message);
@@ -1133,14 +1172,30 @@ export default function LiveView() {
         <h2 style={{ margin: 0 }}>Live</h2>
         <p className="text-muted" style={{ margin: 0 }}>Go live from your camera. Friends can watch, chat and send you gifts.</p>
       </header>
-      <form onSubmit={goLive} style={{ display: "flex", gap: 8, flexWrap: "wrap", maxWidth: 560 }}>
-        <input className="input" style={{ flex: 1, minWidth: 200 }} aria-label="Live title" placeholder="What's your live about? (optional)" maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} />
-        <button type="submit" className="btn btn-primary" disabled={busy}>
-          <Radio size={16} /> Go live
-        </button>
+      <form onSubmit={goLive} style={{ display: "grid", gap: 8, maxWidth: 560 }}>
+        <input className="input" aria-label="Live title" placeholder="Live title (optional)" maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} />
+        <input className="input" aria-label="Live description" placeholder="Description (optional)" maxLength={300} value={desc} onChange={(e) => setDesc(e.target.value)} />
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          {([["public", "🌍 Public"], ["followers", "👥 Followers only"], ["private", "🔒 Private (invite)"]] as const).map(([v, label]) => (
+            <button key={v} type="button" className="btn btn-secondary" aria-pressed={vis === v} style={vis === v ? { background: "rgba(111,140,255,.35)" } : undefined} onClick={() => setVis(v)}>
+              {label}
+            </button>
+          ))}
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            <Radio size={16} /> Go live
+          </button>
+        </div>
       </form>
       {note && <p role="status" className="text-muted">{note}</p>}
       <h3 style={{ margin: "8px 0 0" }}>Live now</h3>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <input className="input" style={{ flex: 1, minWidth: 180, maxWidth: 320 }} aria-label="Search live broadcasts" placeholder="Search by name or title" value={q} onChange={(e) => setQ(e.target.value)} />
+        {([["", "All"], ["following", "Following"], ["friends", "Friends"], ["popular", "Popular"]] as const).map(([v, label]) => (
+          <button key={v} type="button" className="btn btn-secondary" aria-pressed={filter === v} style={filter === v ? { background: "rgba(111,140,255,.35)" } : undefined} onClick={() => setFilter(v)}>
+            {label}
+          </button>
+        ))}
+      </div>
       {lives.length === 0 && <p className="text-muted">No one is live right now. Be the first!</p>}
       <div className="live-grid">
         {lives.map((l) => (
@@ -1152,7 +1207,8 @@ export default function LiveView() {
                 {l.host.verified && <VerifiedBadge />}
               </strong>
             </span>
-            <span>{l.title}</span>
+            <span>{l.title}{l.visibility && l.visibility !== "public" ? (l.visibility === "private" ? " 🔒" : " 👥") : ""}</span>
+            {l.description && <small className="text-muted">{l.description}</small>}
             <span style={{ display: "flex", justifyContent: "space-between" }}>
               <span className="live-tag">
                 <Radio size={12} /> LIVE

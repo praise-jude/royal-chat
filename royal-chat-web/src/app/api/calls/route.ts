@@ -2,6 +2,8 @@ import { fail, getUser, json, readJson, tooMany } from "@/server/auth";
 import { createCall, currentCall, getCall, iceServers } from "@/server/calls";
 import { isBlocked, membership, otherMembers } from "@/server/conv";
 import { notifyUsers } from "@/server/notify";
+import { pool } from "@/server/db";
+import { DEFAULTS } from "@/server/settings";
 
 const view = (c: NonNullable<ReturnType<typeof currentCall>>, me: string) => ({
   id: c.id,
@@ -35,6 +37,11 @@ export async function POST(req: Request) {
   const other = (await otherMembers(convId, me.id))[0];
   if (!other) return fail("Conversation not found.", 404);
   if (await isBlocked(me.id, other.id)) return fail("You can't call this person.", 403);
+  // Respect the other person's call privacy: who may ring them, and whether they take video calls.
+  const prefs = { ...DEFAULTS, ...((await pool.query("SELECT settings FROM users WHERE id = $1", [other.id])).rows[0]?.settings ?? {}) };
+  if (prefs.callsFrom === "nobody") return fail("This person isn't taking calls right now.", 403);
+  if (prefs.callsFrom === "friends" && !(await pool.query("SELECT 1 FROM friend_requests WHERE status = 'accepted' AND ((from_user = $1 AND to_user = $2) OR (from_user = $2 AND to_user = $1))", [me.id, other.id])).rowCount) return fail("This person only takes calls from friends. Send them a friend request first.", 403);
+  if (body?.video === true && prefs.videoCalls === false) return fail("This person has turned off video calls. Try a voice call instead.", 403);
   const call = createCall({
     convId,
     caller: { id: me.id, name: me.displayName },

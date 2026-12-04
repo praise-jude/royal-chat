@@ -1,8 +1,11 @@
 import { fail, getUser, json, readJson, tooMany } from "@/server/auth";
+import { pool } from "@/server/db";
 import { iceServers } from "@/server/calls";
 import { moderate, postingBlock } from "@/server/moderation";
-import { MAX_VIEWERS, addChat, endLive, getLive } from "@/server/lives";
+import { MAX_VIEWERS, addChat, canWatch, endLive, getLive } from "@/server/lives";
+import { notifyUsers } from "@/server/notify";
 import { trackById } from "@/server/radio";
+import { UUID } from "@/server/conv";
 
 // Room state, polled about once a second: new chat lines, viewer count, and whether it ended. Polling also counts as "I'm still here".
 export async function GET(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
@@ -23,6 +26,8 @@ export async function GET(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
   return json({
     ended: false,
     title: l.title,
+    description: l.description,
+    visibility: l.visibility,
     host: l.host,
     role: host ? "host" : "viewer",
     viewers: l.viewers.size,
@@ -53,9 +58,12 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
   if (action === "join") {
     if (host) return json({ ok: true });
     if (l.kicked.has(me.id)) return fail("The host removed you from this live.", 403);
+    if (!(await canWatch(l, me.id))) return fail(l.visibility === "private" ? "This is a private live. You need an invitation from the host." : "This live is for the host's followers. Follow them to watch.", 403);
     if (!l.viewers.has(me.id) && l.viewers.size >= MAX_VIEWERS) return fail(`This live is full (${MAX_VIEWERS} viewers). Try again in a moment.`, 409);
     if (!l.viewers.has(me.id)) addChat(l, { kind: "join", user: me.id, name: me.displayName, text: "joined" });
+    if (!l.viewers.has(me.id)) l.total++;
     l.viewers.set(me.id, { name: me.displayName, seen: Date.now() });
+    l.peak = Math.max(l.peak, l.viewers.size);
     return json({ ok: true });
   }
   if (action === "leave") {
@@ -78,6 +86,24 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     addChat(l, { kind: "join", user: to, name: who.name, text: "was removed by the host" });
     return json({ ok: true });
   }
+  if (action === "invite_watch") {
+    // Invite someone to a private live (they get a notification and can then join).
+    if (!host) return fail("Only the host can invite people.", 403);
+    const to = String(b?.userId ?? "");
+    if (!UUID.test(to) || to === me.id) return fail("Pick someone else.");
+    l.invitedWatchers.add(to);
+    void notifyUsers([to], `${me.displayName} invited you to a live`, l.title, "", false).catch(() => {});
+    return json({ ok: true });
+  }
+  if (action === "report") {
+    // Report a broadcast. It goes to the existing admin Reports list, linked to the broadcaster.
+    if (host) return fail("You can't report your own live.");
+    if (tooMany(`livereport:${me.id}`, 10)) return fail("Too many reports. Try again later.", 429);
+    const reason = String(b?.reason ?? "").trim().slice(0, 30) || "Other";
+    const details = `Live "${l.title}" (${l.id}). ${String(b?.details ?? "").trim().slice(0, 300)}`.trim();
+    await pool.query("INSERT INTO reports (reporter_id, target_id, reason, details) VALUES ($1, $2, $3, $4)", [me.id, l.host.id, `Live: ${reason}`.slice(0, 40), details]);
+    return json({ ok: true });
+  }
   if (action === "music") {
     // Background music for the live: the host picks a song from the library (or null to stop). Viewers' phones and browsers play it in step.
     if (!host) return fail("Only the host can choose the music.", 403);
@@ -92,7 +118,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
   }
   if (action === "end") {
     if (!host) return fail("Only the host can end the live.", 403);
-    endLive(id);
+    endLive(id, "host");
     return json({ ok: true });
   }
   // Bringing people on stage: the host invites (or a viewer raises a hand and the host invites them), the viewer accepts.

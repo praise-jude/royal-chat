@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { pool } from "./db";
 
 // Live rooms are kept in memory (they only exist while someone is streaming). The host sends video straight to each
 // viewer over WebRTC, so a room is limited to a handful of viewers until a media server is added.
@@ -10,6 +11,11 @@ export type Live = {
   id: string;
   host: { id: string; name: string };
   title: string;
+  description: string;
+  visibility: "public" | "followers" | "private";
+  invitedWatchers: Set<string>;
+  peak: number;
+  total: number;
   startedAt: number;
   hostSeen: number;
   viewers: Map<string, { name: string; seen: number }>;
@@ -32,12 +38,18 @@ export type Live = {
 const g = globalThis as unknown as { __lives?: Map<string, Live> };
 const lives = (g.__lives ??= new Map<string, Live>());
 
+/** Writes the final numbers for a broadcast to the database (used by the admin dashboard totals). */
+function record(l: Live, by: "host" | "admin" | "timeout") {
+  void pool.query("UPDATE live_sessions SET ended_at = now(), peak_viewers = $2, total_viewers = $3, ended_by = $4 WHERE id = $1 AND ended_at IS NULL", [l.id, l.peak, l.total, by]).catch(() => {});
+}
+
 export function sweep() {
   const now = Date.now();
   for (const [id, l] of lives) {
     if (now - l.hostSeen > 25_000) {
       l.ended = true;
       lives.delete(id);
+      record(l, "timeout");
       continue;
     }
     for (const [v, s] of l.viewers)
@@ -52,19 +64,28 @@ export function sweep() {
 export const activeLives = () => (sweep(), [...lives.values()].filter((l) => !l.ended));
 export const getLive = (id: string) => (sweep(), lives.get(id) ?? null);
 
-export function startLive(host: { id: string; name: string }, title: string): Live {
+export function startLive(host: { id: string; name: string }, title: string, opts: { description?: string; visibility?: "public" | "followers" | "private" } = {}): Live {
   for (const l of lives.values()) if (l.host.id === host.id) endLive(l.id);
-  const l: Live = { id: randomUUID(), host, title, startedAt: Date.now(), hostSeen: Date.now(), viewers: new Map(), chat: [], signals: [], n: 0, sn: 0, coins: 0, guest: null, invites: new Map(), raised: new Set(), kicked: new Set(), music: null, likes: 0, likeSeen: new Map(), gifters: new Map(), ended: false };
+  const l: Live = { id: randomUUID(), host, title, description: opts.description ?? "", visibility: opts.visibility ?? "public", invitedWatchers: new Set(), peak: 0, total: 0, startedAt: Date.now(), hostSeen: Date.now(), viewers: new Map(), chat: [], signals: [], n: 0, sn: 0, coins: 0, guest: null, invites: new Map(), raised: new Set(), kicked: new Set(), music: null, likes: 0, likeSeen: new Map(), gifters: new Map(), ended: false };
   lives.set(l.id, l);
+  void pool.query("INSERT INTO live_sessions (id, host_id, title, description, visibility) VALUES ($1, $2, $3, $4, $5)", [l.id, host.id, title, l.description || null, l.visibility]).catch(() => {});
   return l;
 }
 
-export function endLive(id: string) {
+export function endLive(id: string, by: "host" | "admin" = "host") {
   const l = lives.get(id);
   if (l) {
     l.ended = true;
     lives.delete(id);
+    record(l, by);
   }
+}
+
+/** Can this person watch? Public: anyone. Followers-only: people who follow the host. Private: only people the host invited. */
+export async function canWatch(l: Live, userId: string): Promise<boolean> {
+  if (l.host.id === userId || l.visibility === "public") return true;
+  if (l.visibility === "private") return l.invitedWatchers.has(userId);
+  return !!(await pool.query("SELECT 1 FROM follows WHERE follower_id = $1 AND followee_id = $2", [userId, l.host.id])).rowCount;
 }
 
 export function addChat(l: Live, e: Omit<LiveChat, "n" | "at">) {

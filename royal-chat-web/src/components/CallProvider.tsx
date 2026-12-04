@@ -629,9 +629,38 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     setMuted(!muted);
   }
   function toggleCam() {
+    autoAudio.current = false;
     local.current?.getVideoTracks().forEach((t) => (t.enabled = camOff));
     setCamOff(!camOff);
   }
+
+  // Audio first: if the connection stays poor for a few seconds, pause my video so the voice stays clear, and bring it back once the network recovers.
+  const autoAudio = useRef(false);
+  const callVideo = call?.video;
+  const callActive = call?.state === "active";
+  useEffect(() => {
+    if (!callVideo || !callActive) return;
+    if (netQ === "poor") {
+      const t = setTimeout(() => {
+        if (camOffRef.current) return;
+        local.current?.getVideoTracks().forEach((v) => (v.enabled = false));
+        setCamOff(true);
+        autoAudio.current = true;
+        setError("Poor connection: video paused so you can keep talking. It comes back when the network improves.");
+      }, 8000);
+      return () => clearTimeout(t);
+    }
+    if (netQ === "good" && autoAudio.current) {
+      const t = setTimeout(() => {
+        if (!autoAudio.current) return;
+        autoAudio.current = false;
+        local.current?.getVideoTracks().forEach((v) => (v.enabled = true));
+        setCamOff(false);
+        setError("");
+      }, 10000);
+      return () => clearTimeout(t);
+    }
+  }, [netQ, callVideo, callActive]);
 
   const value = useMemo(() => ({ startCall, inCall: live }), [startCall, live]);
   const ringing = call?.state === "ringing";

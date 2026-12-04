@@ -10,7 +10,7 @@ import VerifiedBadge from "@/components/VerifiedBadge";
 import { LANGS, setLang, useLang } from "@/lib/i18n";
 import { api, shortTime, timeLabel, type Person } from "@/lib/api";
 
-type Settings = { sounds: boolean; previews: boolean; muteAll: boolean; quietOn: boolean; quietFrom: string; quietTo: string; tzOffset: number; fontSize: "small" | "normal" | "large" };
+type Settings = { sounds: boolean; previews: boolean; muteAll: boolean; quietOn: boolean; quietFrom: string; quietTo: string; tzOffset: number; fontSize: "small" | "normal" | "large"; callsFrom?: "everyone" | "friends" | "nobody"; videoCalls?: boolean };
 type Rule = { when: string; reply: string };
 export type FullMe = {
   id: string;
@@ -213,6 +213,16 @@ export function NotificationSettings() {
       <Toggle label="Show message previews" sub="Off: notifications just say “New message”." on={s.previews} onChange={(v) => set({ previews: v })} />
       <Toggle label="Mute all notifications" sub="Calls still ring unless you also turn this on." on={s.muteAll} onChange={(v) => set({ muteAll: v })} />
       <Toggle label="Quiet hours" sub={s.quietOn ? `No message notifications from ${s.quietFrom} to ${s.quietTo}.` : "Pause message notifications at night."} on={s.quietOn} onChange={(v) => set({ quietOn: v })} />
+      <h3 style={{ margin: "14px 0 4px" }}>Calls</h3>
+      <Toggle label="Allow video calls" sub="Off: people can only voice-call you." on={s.videoCalls !== false} onChange={(v) => set({ videoCalls: v })} />
+      <div className="setting-row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <span className="text-muted">Who can call me</span>
+        {([["everyone", "Everyone"], ["friends", "Friends only"], ["nobody", "Nobody"]] as const).map(([v, label]) => (
+          <button key={v} type="button" className="btn btn-secondary" aria-pressed={(s.callsFrom ?? "everyone") === v} style={(s.callsFrom ?? "everyone") === v ? { background: "rgba(111,140,255,.3)" } : undefined} onClick={() => set({ callsFrom: v })}>
+            {label}
+          </button>
+        ))}
+      </div>
       {s.quietOn && (
         <div className="setting-row" style={{ gap: 10 }}>
           <label>

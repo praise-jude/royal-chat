@@ -21,7 +21,8 @@ type Stats = {
 type AUser = { id: string; username: string; displayName: string; email: string | null; phone: string | null; verified: boolean; suspended: boolean; isAdmin: boolean; createdAt: string; lastSeen: string | null; coins: number; messages: number; followers: number; openReports: number };
 type Report = { id: number; reason: string; details: string | null; status: string; at: string; target: { id: string; username: string; name: string; suspended: boolean }; reporter: { username: string; name: string }; totalAgainst: number };
 type Flag = { id: number; urgent?: boolean; hidden?: boolean; action?: string; source: string; excerpt: string; terms: string[]; status: string; category?: string; severity?: number; score?: number; note?: string | null; at: string; user: { id: string; username: string; name: string; suspended: boolean }; thisWeek: number };
-type ALive = { id: string; title: string; host: { id: string; name: string }; viewers: number; startedAt: number; coins: number };
+type ALive = { id: string; title: string; visibility?: string; host: { id: string; name: string }; viewers: number; startedAt: number; coins: number };
+type LiveAdmin = { stats: { activeLives: number; activeCalls: number; liveViewers: number; sessionsToday: number; sessionsMonth: number; viewersToday: number; stoppedMonth: number; openReports: number }; health: { signaling: string; turn: boolean; provider: string }; reports: { id: number; reason: string; details: string | null; at: string; hostId: string; hostName: string; reporter: string }[] };
 
 const TABS = ["Overview", "Members", "Flagged", "Safety Centre", "Lives", "Features", "Pricing", "Revenue", "Reports", "Announce", "Activity log"] as const;
 type Tab = (typeof TABS)[number];
@@ -44,6 +45,7 @@ export default function AdminView() {
   const [users, setUsers] = useState<AUser[]>([]);
   const [q, setQ] = useState("");
   const [lives, setLives] = useState<ALive[]>([]);
+  const [liveAdmin, setLiveAdmin] = useState<LiveAdmin | null>(null);
   const [reports, setReports] = useState<Report[]>([]);
   const [rstatus, setRstatus] = useState("open");
   const [ann, setAnn] = useState<{ id: number; title: string; body: string; at: string }[]>([]);
@@ -76,8 +78,11 @@ export default function AdminView() {
     if (r) setUsers(r.users);
   }, [guard, q]);
   const loadLives = useCallback(async () => {
-    const r = await guard(() => api<{ lives: ALive[] }>("/admin/lives"));
-    if (r) setLives(r.lives);
+    const r = await guard(() => api<{ lives: ALive[] } & LiveAdmin>("/admin/lives"));
+    if (r) {
+      setLives(r.lives);
+      setLiveAdmin(r);
+    }
   }, [guard]);
   const loadReports = useCallback(async () => {
     const r = await guard(() => api<{ reports: Report[] }>(`/admin/reports?status=${rstatus}`));
@@ -307,6 +312,55 @@ export default function AdminView() {
 
       {tab === "Lives" && (
         <div className="admin-table">
+          {liveAdmin && (
+            <>
+              <div className="admin-stats" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 8 }}>
+                {[
+                  ["Live now", liveAdmin.stats.activeLives],
+                  ["Watching now", liveAdmin.stats.liveViewers],
+                  ["Active calls", liveAdmin.stats.activeCalls],
+                  ["Lives today", liveAdmin.stats.sessionsToday],
+                  ["Lives this month", liveAdmin.stats.sessionsMonth],
+                  ["Viewers today", liveAdmin.stats.viewersToday],
+                  ["Stopped this month", liveAdmin.stats.stoppedMonth],
+                  ["Open live reports", liveAdmin.stats.openReports],
+                ].map(([k, v]) => (
+                  <div key={k as string} className="biz-card" style={{ padding: 10 }}>
+                    <small className="text-muted">{k}</small>
+                    <strong style={{ fontSize: 22 }}>{v}</strong>
+                  </div>
+                ))}
+              </div>
+              <p className="text-muted" style={{ margin: "8px 0" }}>
+                Video service: signaling {liveAdmin.health.signaling}, relay server (TURN) {liveAdmin.health.turn ? "on" : "not set up (some networks may fail to connect)"}. {liveAdmin.health.provider} Private call content is never shown here.
+              </p>
+              {liveAdmin.reports.length > 0 && <strong>Reports about live broadcasts</strong>}
+              {liveAdmin.reports.map((r) => (
+                <div key={r.id} className="admin-user">
+                  <div>
+                    <strong>{r.hostName}</strong> <span className="role-tag">{r.reason.replace("Live: ", "")}</span>
+                    <small className="text-muted" style={{ display: "block" }}>
+                      Reported by {r.reporter} · {shortTime(r.at)} · {r.details}
+                    </small>
+                  </div>
+                  <div className="admin-actions">
+                    {lives.find((l) => l.host.id === r.hostId) && (
+                      <button type="button" className="btn btn-secondary" onClick={() => act(async () => { await api(`/admin/lives/${lives.find((l) => l.host.id === r.hostId)!.id}`, { method: "DELETE" }); await api(`/admin/reports/${r.id}`, { method: "PATCH", body: { status: "resolved" } }); }, "Live stopped and report resolved.", loadLives)}>
+                        Stop live
+                      </button>
+                    )}
+                    <button type="button" className="btn btn-ghost" onClick={() => act(() => api(`/admin/reports/${r.id}`, { method: "PATCH", body: { status: "resolved" } }), "Report resolved.", loadLives)}>
+                      Resolve
+                    </button>
+                    <button type="button" className="btn btn-ghost" onClick={() => act(() => api(`/admin/reports/${r.id}`, { method: "PATCH", body: { status: "dismissed" } }), "Report dismissed.", loadLives)}>
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              ))}
+              <strong>Live now</strong>
+            </>
+          )}
           {lives.length === 0 && <p className="text-muted">No one is live right now.</p>}
           {lives.map((l) => (
             <div key={l.id} className="admin-user">
@@ -315,7 +369,7 @@ export default function AdminView() {
                   <Radio size={14} /> {l.host.name}
                 </strong>
                 <small className="text-muted" style={{ display: "block" }}>
-                  {l.title} · {l.viewers} watching · 💎 {l.coins} · started {shortTime(new Date(l.startedAt).toISOString())}
+                  {l.title}{l.visibility && l.visibility !== "public" ? ` · ${l.visibility === "private" ? "private" : "followers only"}` : ""} · {l.viewers} watching · 💎 {l.coins} · started {shortTime(new Date(l.startedAt).toISOString())}
                 </small>
               </div>
               <button type="button" className="btn btn-secondary" onClick={() => act(() => api(`/admin/lives/${l.id}`, { method: "DELETE" }), "Live ended.", loadLives)}>

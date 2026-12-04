@@ -8,7 +8,7 @@ export async function DELETE(req: Request, ctx: RouteContext<"/api/admin/lives/[
   const { id } = await ctx.params;
   const l = getLive(id);
   if (!l) return fail("That live has already ended.", 404);
-  endLive(id);
+  endLive(id, "admin");
   await audit(admin.id, "end-live", l.host.id, l.title);
   return json({ ok: true });
 }
