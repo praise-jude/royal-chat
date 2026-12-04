@@ -11,8 +11,8 @@ export async function POST(req: Request) {
   const code = String(body?.code ?? "").trim();
   if (!email || !/^[0-9]{6}$/.test(code)) return fail("Enter the 6-digit code from your email.");
   if (tooMany(`addemail-v:${me.id}`, 15)) return fail("Too many attempts. Try again later.", 429);
-  const p = await checkEmailCode(email, "addemail", code);
-  if (!p || p.userId !== me.id) return fail("That code is wrong or has expired.", 401);
+  const p = await checkEmailCode(email, "addemail", code, { userId: me.id });
+  if (!p) return fail("That code is wrong or has expired.", 401);
   try {
     await pool.query("UPDATE users SET email = $2, email_verified = true WHERE id = $1", [me.id, email]);
   } catch (e) {

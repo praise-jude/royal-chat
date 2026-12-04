@@ -42,7 +42,7 @@ export async function sendEmailCode(email: string, purpose: Purpose, payload?: u
 }
 
 /** Checks a code and uses it up. Five wrong tries lock it. Returns the stored payload on success (or {}), or null when wrong. */
-export async function checkEmailCode(email: string, purpose: Purpose, code: string): Promise<Record<string, unknown> | null> {
+export async function checkEmailCode(email: string, purpose: Purpose, code: string, mustMatch?: Record<string, unknown>): Promise<Record<string, unknown> | null> {
   const row = (await pool.query("SELECT code_hash, expires_at, attempts, payload FROM email_codes WHERE email = $1 AND purpose = $2", [email, purpose])).rows[0];
   if (!row || new Date(row.expires_at) < new Date() || row.attempts >= 5) return null;
   const a = Buffer.from(hash(email, purpose, code), "hex");
@@ -51,6 +51,12 @@ export async function checkEmailCode(email: string, purpose: Purpose, code: stri
     await pool.query("UPDATE email_codes SET attempts = attempts + 1 WHERE email = $1 AND purpose = $2", [email, purpose]);
     return null;
   }
+  const payload = (row.payload as Record<string, unknown> | null) ?? {};
+  // A code meant for one account must not be usable (or used up) by anyone else.
+  if (mustMatch && Object.entries(mustMatch).some(([k, v]) => payload[k] !== v)) {
+    await pool.query("UPDATE email_codes SET attempts = attempts + 1 WHERE email = $1 AND purpose = $2", [email, purpose]);
+    return null;
+  }
   await pool.query("DELETE FROM email_codes WHERE email = $1 AND purpose = $2", [email, purpose]);
-  return (row.payload as Record<string, unknown> | null) ?? {};
+  return payload;
 }

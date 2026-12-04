@@ -358,3 +358,10 @@
   .hide-narrow { display: none !important; }
   .menu-narrow-only { display: flex; }
 }
+
+/* Photo upload: a bigger preview that shows the whole picture, and sent photos that aren't cropped */
+.pending-bar { gap: 10px; padding: 10px 12px; }
+.pending-item { width: auto; min-width: 96px; height: 132px; background: rgba(255, 255, 255, 0.08); }
+.pending-item img { display: block; height: 100%; width: auto; max-width: 78vw; object-fit: contain; }
+.pending-file { width: 112px; }
+.att-img img, video.att-img { width: auto; max-width: 100%; height: auto; max-height: 360px; margin: 0 auto; object-fit: contain; background: rgba(0, 0, 0, 0.18); }

@@ -437,7 +437,11 @@ export default function ChatApp() {
   }, [keyState, pull]);
 
   const lastId = messages.length ? messages[messages.length - 1].id : 0;
+  // Stay at the bottom as new messages arrive, and keep staying there while a photo or video finishes loading
+  // (its height is only known after it loads, which used to leave the newest photo half hidden behind the message box).
+  const stickToBottom = useRef(true);
   useEffect(() => {
+    stickToBottom.current = true;
     thread.current?.scrollTo({ top: thread.current.scrollHeight });
   }, [lastId, activeId]);
 
@@ -1307,7 +1311,22 @@ export default function ChatApp() {
                 <Timer size={14} /> New messages disappear after {disappearLabel(disappear)}
               </div>
             )}
-            <div className={`thread wp-${wallpaper}`} role="log" aria-live="polite" ref={thread} onClick={() => setMenuFor(null)} style={{ fontSize: me?.settings?.fontSize === "large" ? 18 : me?.settings?.fontSize === "small" ? 13 : undefined }}>
+            <div
+              className={`thread wp-${wallpaper}`}
+              role="log"
+              aria-live="polite"
+              ref={thread}
+              onScroll={(e) => {
+                const t = e.currentTarget;
+                stickToBottom.current = t.scrollHeight - t.scrollTop - t.clientHeight < 240;
+              }}
+              onLoadCapture={(e) => {
+                if (stickToBottom.current && e.target instanceof HTMLImageElement) thread.current?.scrollTo({ top: thread.current.scrollHeight });
+              }}
+              onLoadedMetadataCapture={() => {
+                if (stickToBottom.current) thread.current?.scrollTo({ top: thread.current.scrollHeight });
+              }}
+              onClick={() => setMenuFor(null)} style={{ fontSize: me?.settings?.fontSize === "large" ? 18 : me?.settings?.fontSize === "small" ? 13 : undefined }}>
               {messages.length === 0 && <p className="text-muted">No messages yet. Say hello.</p>}
               {messages.map((m) => (
                 <div key={m.id} id={`msg-${m.id}`} className={`msg ${m.mine ? "mine" : ""}`}>
