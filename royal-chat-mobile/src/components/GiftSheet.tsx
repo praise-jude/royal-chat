@@ -65,7 +65,7 @@ export default function GiftSheet({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }} onPress={onClose}>
-        <Pressable style={{ padding: 16, gap: 10, maxHeight: "80%", borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
+        <Pressable style={{ padding: 16, paddingBottom: 52, gap: 10, maxHeight: "80%", borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
           <T heavy size={18}>
             Send a gift to {toName.split(" ")[0]}
           </T>

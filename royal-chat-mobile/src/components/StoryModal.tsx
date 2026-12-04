@@ -149,7 +149,7 @@ export default function StoryModal({ group, onClose, onChanged }: { group: Statu
           )}
         </View>
         {viewers ? (
-          <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, maxHeight: "60%", padding: 16, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: "#12163f" }}>
+          <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, maxHeight: "60%", padding: 16, paddingBottom: 52, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: "#12163f" }}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 8 }}>
               <T heavy size={17}>
                 Seen by {viewers.length}

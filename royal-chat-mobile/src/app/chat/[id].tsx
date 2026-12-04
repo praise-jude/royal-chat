@@ -823,7 +823,7 @@ export default function Conversation_() {
 
       <Modal visible={attachSheet} transparent animationType="fade" onRequestClose={() => setAttachSheet(false)}>
         <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }} onPress={() => setAttachSheet(false)}>
-          <Pressable style={{ padding: 16, gap: 6, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
+          <Pressable style={{ padding: 16, paddingBottom: 52, gap: 6, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
             {[
               { label: "Photo library", icon: ImageIcon, run: () => pickPhoto(false) },
               { label: "Camera", icon: Camera, run: () => pickPhoto(true) },
@@ -840,7 +840,7 @@ export default function Conversation_() {
 
       <Modal visible={!!sheet} transparent animationType="fade" onRequestClose={() => setSheet(null)}>
         <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }} onPress={() => setSheet(null)}>
-          <Pressable style={{ padding: 16, gap: 6, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
+          <Pressable style={{ padding: 16, paddingBottom: 52, gap: 6, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
             <View style={{ flexDirection: "row", justifyContent: "space-around", paddingVertical: 8 }}>
               {REACTIONS.map((emoji) => (
                 <Pressable key={emoji} accessibilityRole="button" accessibilityLabel={`React ${emoji}`} onPress={() => sheet && react(sheet, emoji)} style={{ padding: 8 }}>
@@ -911,7 +911,7 @@ export default function Conversation_() {
 
       <Modal visible={pollOpen} transparent animationType="fade" onRequestClose={() => setPollOpen(false)}>
         <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }} onPress={() => setPollOpen(false)}>
-          <Pressable style={{ padding: 16, gap: 8, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
+          <Pressable style={{ padding: 16, paddingBottom: 52, gap: 8, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
             <T heavy size={17}>
               Create a poll
             </T>
@@ -935,7 +935,7 @@ export default function Conversation_() {
 
       <Modal visible={schedOpen} transparent animationType="fade" onRequestClose={() => setSchedOpen(false)}>
         <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }} onPress={() => setSchedOpen(false)}>
-          <Pressable style={{ padding: 16, gap: 4, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
+          <Pressable style={{ padding: 16, paddingBottom: 52, gap: 4, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
             <T heavy size={17}>
               Send later
             </T>
@@ -954,7 +954,7 @@ export default function Conversation_() {
 
       <Modal visible={menu} transparent animationType="fade" onRequestClose={() => setMenu(false)}>
         <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }} onPress={() => setMenu(false)}>
-          <Pressable style={{ padding: 16, gap: 2, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
+          <Pressable style={{ padding: 16, paddingBottom: 52, gap: 2, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
             {[
               { label: conv?.pinned ? "Unpin chat" : "Pin chat", Icon: Pin, run: () => prefs({ pinned: !conv?.pinned }) },
               { label: conv?.locked ? "Unlock chat" : "Lock chat (PIN)", Icon: LockKeyhole, run: () => prefs({ locked: !conv?.locked }) },
@@ -990,7 +990,7 @@ export default function Conversation_() {
 
       <Modal visible={!!forwarding} transparent animationType="fade" onRequestClose={() => setForwarding(null)}>
         <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }} onPress={() => setForwarding(null)}>
-          <Pressable style={{ padding: 16, gap: 6, maxHeight: "75%", borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
+          <Pressable style={{ padding: 16, paddingBottom: 52, gap: 6, maxHeight: "75%", borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
             <T heavy size={17}>
               Forward to…
             </T>
