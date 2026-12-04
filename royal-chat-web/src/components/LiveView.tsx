@@ -13,7 +13,7 @@ type LiveItem = { id: string; title: string; host: { id: string; name: string; a
 type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
 type Sig = { n: number; from: string; data: { type: "offer" | "answer"; sdp: string } | { type: "ice"; candidate: RTCIceCandidateInit } | { type: "bye" } };
-type State = { ended: boolean; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
+type State = { ended: boolean; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; likes?: number; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
 
 /** Live rooms: go live from your camera, or watch someone live. Video goes straight from the host to each viewer (up to 8 viewers). */
 function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExit: (msg?: string) => void; onSwitch: (id: string) => void }) {
@@ -39,6 +39,11 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const [following, setFollowing] = useState<boolean | null>(null);
   const [coins, setCoins] = useState<number | null>(null);
   const [toast, setToast] = useState("");
+  const [hearts, setHearts] = useState<{ k: number; x: number }[]>([]);
+  const heartKey = useRef(0);
+  const likeQueue = useRef(0);
+  const likesShown = useRef<number | null>(null);
+  const mySent = useRef(0);
   const [others, setOthers] = useState<LiveItem[]>([]);
   const touchY = useRef<number | null>(null);
   const chatBox = useRef<HTMLDivElement>(null);
@@ -229,8 +234,70 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     }
   }
 
-  async function quickGift(giftId: string) {
+  function spawnHearts(n: number) {
+    const add = Array.from({ length: Math.min(n, 8) }, () => ({ k: ++heartKey.current, x: 10 + Math.random() * 70 }));
+    setHearts((h) => [...h, ...add].slice(-40));
+    setTimeout(() => setHearts((h) => h.filter((x) => !add.some((a) => a.k === x.k))), 2600);
+  }
+
+  // Tap the video (or the heart) to like, like on TikTok.
+  function tapLike() {
+    spawnHearts(1);
+    likeQueue.current += 1;
+    mySent.current += 1;
+  }
+
+  // Send queued taps about once a second; hearts from other people appear as the shared like count grows.
+  useEffect(() => {
+    const t = setInterval(() => {
+      const n = likeQueue.current;
+      if (n > 0) {
+        likeQueue.current = 0;
+        api(`/lives/${id}`, { body: { action: "like", n } }).catch(() => {});
+      }
+    }, 1000);
+    return () => clearInterval(t);
+  }, [id]);
+  const likesNow = info?.likes;
+  useEffect(() => {
+    if (likesNow === undefined) return;
+    if (likesShown.current !== null) {
+      const fromOthers = likesNow - likesShown.current - mySent.current;
+      if (fromOthers > 0) spawnHearts(fromOthers);
+    }
+    likesShown.current = likesNow;
+    mySent.current = 0;
+  }, [likesNow]);
+
+  async function getCoins() {
+    try {
+      const r = await api<{ coins: number; claimed: number }>("/wallet/daily", { body: {} });
+      setCoins(r.coins);
+      setToast(r.claimed > 0 ? `+${r.claimed} coins claimed 🎉` : "You already claimed today's coins. Come back tomorrow, or earn coins by inviting friends.");
+    } catch (e) {
+      setToast((e as Error).message);
+    }
+  }
+
+  async function shareLive() {
+    const url = `${location.origin}/live?watch=${id}`;
+    try {
+      if (navigator.share) await navigator.share({ title: info?.title ?? "Live on Royal Chat", url });
+      else {
+        await navigator.clipboard.writeText(url);
+        setToast("Live link copied 🔗");
+      }
+    } catch {
+      /* cancelled */
+    }
+  }
+
+  async function quickGift(giftId: string, cost = 0) {
     if (!hostUserId) return;
+    if (coins !== null && coins < cost) {
+      setToast("Not enough coins. Tap “Get coins” to claim your daily coins.");
+      return;
+    }
     try {
       const r = await api<{ coins: number }>("/gifts", { body: { toUserId: hostUserId, gift: giftId, qty: 1, liveId: id } });
       setCoins(r.coins);
@@ -267,6 +334,9 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     <div className="live-room">
       <div
         className="live-stage"
+        onClick={(e) => {
+          if (!(e.target as HTMLElement).closest("button, a, input, form")) tapLike();
+        }}
         onTouchStart={(e) => (touchY.current = e.touches[0].clientY)}
         onTouchEnd={(e) => {
           if (touchY.current === null) return;
@@ -317,6 +387,20 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             {toast}
           </p>
         )}
+        {hearts.map((h) => (
+          <span key={h.k} className="live-heart" style={{ left: `${h.x}%` }} aria-hidden="true">
+            ❤️
+          </span>
+        ))}
+        {(info?.likes ?? 0) > 0 && <span className="chip-glass live-likes">❤️ {info?.likes}</span>}
+        <div className="live-rail">
+          <button type="button" aria-label="Like" onClick={tapLike}>
+            ❤️
+          </button>
+          <button type="button" aria-label="Share this live" onClick={shareLive}>
+            🔗
+          </button>
+        </div>
         {floats.slice(0, 3).map((f) => (
           <span key={f.k} className="live-float">
             {f.emoji}
@@ -350,11 +434,15 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
               ["diamond", "💎", 100],
               ["crown", "👑", 200],
             ].map(([gid, emoji, cost]) => (
-              <button key={gid as string} type="button" className="live-quick-btn" aria-label={`Send ${gid} for ${cost} coins`} disabled={(coins ?? 0) < (cost as number)} onClick={() => quickGift(gid as string)}>
+              <button key={gid as string} type="button" className={`live-quick-btn ${(coins ?? 0) < (cost as number) ? "poor" : ""}`} aria-label={`Send ${gid} for ${cost} coins`} onClick={() => quickGift(gid as string, cost as number)}>
                 {emoji}
                 <small>{cost}</small>
               </button>
             ))}
+            <button type="button" className="live-quick-btn coin-btn" aria-label="Get coins" onClick={getCoins}>
+              🪙
+              <small>Get coins</small>
+            </button>
             <button type="button" className="live-quick-btn more" aria-label="More gifts" aria-pressed={gifts} onClick={() => setGifts((g) => !g)}>
               <Gift size={20} />
               <small>More</small>

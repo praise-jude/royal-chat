@@ -25,6 +25,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     role: host ? "host" : "viewer",
     viewers: l.viewers.size,
     coins: l.coins,
+    likes: l.likes,
     top: [...l.gifters.entries()].sort((a, b) => b[1].coins - a[1].coins).slice(0, 5).map(([id, g]) => ({ id, name: g.name, coins: g.coins })),
     startedAt: l.startedAt,
     chat: l.chat.filter((c) => c.n > after),
@@ -57,6 +58,17 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     if (!host) return fail("Only the host can end the live.", 403);
     endLive(id);
     return json({ ok: true });
+  }
+  if (action === "like") {
+    // Tap-to-like: up to 10 taps per request, and at most about 12 taps a second per person.
+    const n = Math.max(1, Math.min(10, Math.floor(Number(b?.n ?? 1)) || 1));
+    const last = l.likeSeen.get(me.id) ?? 0;
+    const allowed = Math.min(n, Math.floor((Date.now() - last) / 80) || 0);
+    if (allowed > 0) {
+      l.likes += allowed;
+      l.likeSeen.set(me.id, Date.now());
+    }
+    return json({ likes: l.likes });
   }
   if (action === "chat") {
     if (!host && !l.viewers.has(me.id)) return fail("Join the live to chat.", 403);

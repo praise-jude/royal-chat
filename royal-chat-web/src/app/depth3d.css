@@ -261,7 +261,7 @@
 }
 
 /* live: quick gifts on the video, top gifters */
-.live-quick { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 6px; align-items: center; padding: 6px 8px; border-radius: 999px; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(10px); }
+.live-quick { position: absolute; right: 8px; left: 8px; bottom: 8px; justify-content: center; flex-wrap: wrap; z-index: 5; display: flex; gap: 6px; align-items: center; padding: 6px 8px; border-radius: 999px; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(10px); }
 .live-quick-btn { all: unset; cursor: pointer; display: grid; justify-items: center; min-width: 44px; padding: 4px 6px; border-radius: 14px; font-size: 22px; line-height: 1.1; transition: transform 0.12s; }
 .live-quick-btn:hover:not(:disabled) { transform: translateY(-3px) scale(1.1); background: rgba(255, 255, 255, 0.12); }
 .live-quick-btn:disabled { opacity: 0.35; cursor: not-allowed; }
@@ -323,3 +323,13 @@
 .save-toast.bad { background: linear-gradient(135deg, #e0566a, #b83a50); }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
 .tick-read { color: #5cc8ff; }
+
+/* TikTok-style live: tap to like, always-tappable gifts */
+.live-quick-btn.poor { opacity: 0.75; }
+.live-quick-btn.coin-btn small { color: #ffe08a; }
+.live-heart { position: absolute; bottom: 90px; font-size: 34px; pointer-events: none; z-index: 6; animation: heart-rise 2.4s ease-out forwards; }
+@keyframes heart-rise { 0% { transform: translateY(0) scale(0.6); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(-260px) translateX(18px) scale(1.2); opacity: 0; } }
+.live-likes { position: absolute; top: 56px; right: 12px; }
+.live-rail { position: absolute; right: 10px; bottom: 120px; display: grid; gap: 10px; z-index: 5; }
+.live-rail button { all: unset; cursor: pointer; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; font-size: 22px; background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(8px); transition: transform 0.12s; }
+.live-rail button:active { transform: scale(0.85); }
