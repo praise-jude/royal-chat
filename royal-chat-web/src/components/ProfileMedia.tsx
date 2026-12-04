@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Coins as CoinsIcon, Music, Plus, Trash2 } from "lucide-react";
+import { Coins as CoinsIcon, Music, Plus, Star, Trash2 } from "lucide-react";
 import { ApiError, api, type PublicProfile, type Wallet } from "@/lib/api";
 
 async function putFile(path: string, method: "POST" | "PUT", file: File, headers: Record<string, string> = {}) {
@@ -14,6 +14,7 @@ async function putFile(path: string, method: "POST" | "PUT", file: File, headers
 export default function ProfileMedia({ userId }: { userId: string }) {
   const [p, setP] = useState<PublicProfile | null>(null);
   const [msg, setMsg] = useState("");
+  const [ok, setOk] = useState("");
   const pics = useRef<HTMLInputElement>(null);
   const song = useRef<HTMLInputElement>(null);
 
@@ -25,10 +26,12 @@ export default function ProfileMedia({ userId }: { userId: string }) {
     return () => clearTimeout(t);
   }, [load]);
 
-  async function run(fn: () => Promise<unknown>) {
+  async function run(fn: () => Promise<unknown>, done = "") {
     setMsg("");
+    setOk("");
     try {
       await fn();
+      if (done) setOk(done);
       load();
     } catch (e) {
       setMsg((e as Error).message);
@@ -39,13 +42,17 @@ export default function ProfileMedia({ userId }: { userId: string }) {
     <div style={{ display: "grid", gap: 12, width: "100%" }}>
       <hr style={{ width: "100%", opacity: 0.2 }} />
       <h3>My pictures</h3>
-      <p className="text-muted">Show up to 12 pictures on your profile. Everyone can see them.</p>
-      <input ref={pics} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(e) => { const fs = Array.from(e.target.files ?? []); e.target.value = ""; void run(async () => { for (const f of fs) await putFile("/me/gallery", "POST", f); }); }} />
+      <p className="text-muted">Pictures are saved as soon as you add them. Tap the ⭐ on a picture to use it as your <b>profile picture</b> (the round photo next to your name). Up to 12 pictures show on your profile.</p>
+      {ok && <p role="status" style={{ color: "var(--success, #3ddc84)", margin: 0 }}>{ok}</p>}
+      <input ref={pics} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(e) => { const fs = Array.from(e.target.files ?? []); e.target.value = ""; void run(async () => { for (const f of fs) await putFile("/me/gallery", "POST", f); }, fs.length > 1 ? "Pictures saved ✓" : "Picture saved ✓"); }} />
       <div className="gallery-grid">
         {p?.gallery.map((g) => (
           <span key={g.id} style={{ position: "relative", aspectRatio: "1", borderRadius: 12, overflow: "hidden" }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={`/api/gallery/${g.id}`} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            <button type="button" className="btn btn-ghost btn-icon" aria-label="Use as my profile picture" title="Use as my profile picture" onClick={() => run(() => api(`/me/gallery/${g.id}`, { body: {} }), "Saved as your profile picture ✓")} style={{ position: "absolute", top: 2, left: 2, width: 28, height: 28, minHeight: 0, background: "rgba(0,0,0,.6)", borderRadius: "50%" }}>
+              <Star size={14} />
+            </button>
             <button type="button" className="btn btn-ghost btn-icon" aria-label="Remove picture" onClick={() => run(() => api(`/me/gallery/${g.id}`, { method: "DELETE" }))} style={{ position: "absolute", top: 2, right: 2, width: 28, height: 28, minHeight: 0, background: "rgba(0,0,0,.6)", borderRadius: "50%" }}>
               <Trash2 size={14} />
             </button>
@@ -60,7 +67,7 @@ export default function ProfileMedia({ userId }: { userId: string }) {
 
       <h3>Profile song</h3>
       <p className="text-muted">Add a song that plays when people open your profile (MP3 or M4A, up to 8 MB).</p>
-      <input ref={song} type="file" accept="audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,audio/wav" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void run(() => putFile("/me/music", "PUT", f, { "x-title": encodeURIComponent(f.name) })); }} />
+      <input ref={song} type="file" accept="audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,audio/wav" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void run(() => putFile("/me/music", "PUT", f, { "x-title": encodeURIComponent(f.name) }), "Profile song saved ✓"); }} />
       {p?.music ? (
         <>
           <p style={{ margin: 0 }}>🎵 {p.music.title}</p>
