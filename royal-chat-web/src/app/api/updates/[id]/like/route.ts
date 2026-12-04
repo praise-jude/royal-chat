@@ -8,7 +8,7 @@ async function target(req: Request, ctx: RouteContext<"/api/updates/[id]/like">)
   if (!me) return { err: fail("Not signed in.", 401) };
   const id = Number((await ctx.params).id);
   if (!Number.isSafeInteger(id)) return { err: fail("Status not found.", 404) };
-  const s = (await pool.query(`SELECT s.id, s.user_id FROM statuses s WHERE s.id = $2 AND s.created_at > now() - interval '24 hours' AND ${CAN_SEE}`, [me.id, id])).rows[0];
+  const s = (await pool.query(`SELECT s.id, s.user_id FROM statuses s WHERE s.id = $2 AND s.created_at > now() - interval '24 hours' AND (NOT s.hidden OR s.user_id = $1) AND ${CAN_SEE}`, [me.id, id])).rows[0];
   if (!s) return { err: fail("Status not found.", 404) };
   return { me, id, owner: s.user_id as string };
 }

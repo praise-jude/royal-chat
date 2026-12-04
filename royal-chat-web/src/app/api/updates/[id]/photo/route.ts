@@ -11,7 +11,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/updates/[id]/pho
   if (!me) return fail("Not signed in.", 401);
   const id = Number((await ctx.params).id);
   if (!Number.isSafeInteger(id)) return fail("Not found.", 404);
-  const s = (await pool.query(`SELECT s.photo_mime FROM statuses s WHERE s.id = $2 AND s.photo_mime IS NOT NULL AND s.created_at > now() - interval '24 hours' AND ${CAN_SEE}`, [me.id, id])).rows[0];
+  const s = (await pool.query(`SELECT s.photo_mime FROM statuses s WHERE s.id = $2 AND s.photo_mime IS NOT NULL AND s.created_at > now() - interval '24 hours' AND (NOT s.hidden OR s.user_id = $1) AND ${CAN_SEE}`, [me.id, id])).rows[0];
   if (!s) return fail("Not found.", 404);
   try {
     return new Response(await readFile(path.join(DIR, String(id))), { headers: { "content-type": s.photo_mime, "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox", "cache-control": "private, max-age=3600" } });

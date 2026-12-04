@@ -48,7 +48,6 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/conversations/
     [messageId, id, me.id, text, enc, enc ? Number(text.split(":")[1]) : null],
   );
   if (!r.rowCount) return fail("You can edit your own messages for 15 minutes after sending.", 403);
-  if (!enc) void moderate(me.id, "message", text, { conversationId: id, ref: `${messageId}e${Date.now()}` });
   publish(await memberIds(id), { type: "chat", conversationId: id });
   return json({ ok: true });
 }

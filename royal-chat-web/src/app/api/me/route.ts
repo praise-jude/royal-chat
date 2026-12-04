@@ -1,6 +1,6 @@
 import { fail, getUser, json, readJson } from "@/server/auth";
 import { pool } from "@/server/db";
-import { moderate } from "@/server/moderation";
+import { moderate, postingBlock } from "@/server/moderation";
 import { maskPhone } from "@/server/phone";
 import { DEFAULTS, cleanSettings, isPremium, premiumOf } from "@/server/settings";
 
@@ -37,6 +37,7 @@ export async function GET(req: Request) {
 
 // Edit my display name and "about" line.
 export async function PATCH(req: Request) {
+  let warning: string | undefined;
   const me = await getUser(req);
   if (!me) return fail("Not signed in.", 401);
   const b = await readJson(req);
@@ -54,14 +55,22 @@ export async function PATCH(req: Request) {
   if (b.displayName !== undefined) {
     const n = String(b.displayName).trim();
     if (n.length < 1 || n.length > 60) return fail("Name must be 1-60 characters.");
+    const blocked = await postingBlock(me.id);
+    if (blocked) return fail(blocked, 403);
     await pool.query("UPDATE users SET display_name = $2 WHERE id = $1", [me.id, n]);
-    void moderate(me.id, "profile", n, { ref: `name:${n.toLowerCase()}` });
+    const g = await moderate(me.id, "profile", n, { ref: `name:${n.toLowerCase()}` });
+    warning ||= g.warning;
   }
   if (b.about !== undefined) {
     const a = String(b.about).trim();
     if (a.length > 140) return fail("About must be at most 140 characters.");
     await pool.query("UPDATE users SET about = $2 WHERE id = $1", [me.id, a || null]);
-    if (a) void moderate(me.id, "profile", a, { ref: `about:${a.toLowerCase().slice(0, 60)}` });
+    if (a) {
+      const blocked = await postingBlock(me.id);
+      if (blocked) return fail(blocked, 403);
+      const g = await moderate(me.id, "profile", a, { ref: `about:${a.toLowerCase().slice(0, 60)}` });
+      warning ||= g.warning;
+    }
   }
   if (typeof b.readReceipts === "boolean") await pool.query("UPDATE users SET read_receipts = $2 WHERE id = $1", [me.id, b.readReceipts]);
   if (b.birthday !== undefined) {
@@ -92,5 +101,5 @@ export async function PATCH(req: Request) {
   }
   if (typeof b.findable === "boolean") await pool.query("UPDATE users SET findable = $2 WHERE id = $1", [me.id, b.findable]);
   if (typeof b.showLastSeen === "boolean") await pool.query("UPDATE users SET show_last_seen = $2 WHERE id = $1", [me.id, b.showLastSeen]);
-  return json({ user: await profile(me.id) });
+  return json({ user: await profile(me.id), warning });
 }

@@ -2,7 +2,6 @@ import { fail, getUser, json, readJson } from "@/server/auth";
 import { gateError } from "@/server/gates";
 import { pool } from "@/server/db";
 import { isBlocked, membership, otherMembers } from "@/server/conv";
-import { moderate } from "@/server/moderation";
 import { notifyMembers } from "@/server/notify";
 
 // Creates a poll: a message plus its options. Polls are readable by the server, so they are not allowed in encrypted chats.
@@ -38,7 +37,6 @@ export async function POST(req: Request, ctx: RouteContext<"/api/conversations/[
     ).rows[0];
     await client.query("INSERT INTO polls (message_id, question, options, multi) VALUES ($1, $2, $3::jsonb, $4)", [m.id, question, JSON.stringify(options), b?.multi === true]);
     await client.query("COMMIT");
-    void moderate(me.id, "message", `${question} ${options.join(" ")}`, { conversationId: id, ref: String(m.id) });
     void notifyMembers(id, me, mem.kind === "group" ? (mem.title ?? "Group") : null, `📊 Poll: ${question}`);
     return json({ message: { id: Number(m.id), at: m.created_at } }, 201);
   } catch {

@@ -1,7 +1,6 @@
 import { fail, getUser, json, readJson, tooMany } from "@/server/auth";
 import { pool } from "@/server/db";
 import { isBlocked } from "@/server/conv";
-import { moderate } from "@/server/moderation";
 import { notifyMembers } from "@/server/notify";
 import { CAN_SEE } from "@/server/status";
 
@@ -13,7 +12,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/updates/[id]/re
   const id = Number((await ctx.params).id);
   const text = String((await readJson(req))?.text ?? "").trim().slice(0, 1000);
   if (!text) return fail("Write a reply.");
-  const s = (await pool.query(`SELECT s.id, s.user_id, s.body FROM statuses s WHERE s.id = $2 AND s.created_at > now() - interval '24 hours' AND ${CAN_SEE}`, [me.id, id])).rows[0];
+  const s = (await pool.query(`SELECT s.id, s.user_id, s.body FROM statuses s WHERE s.id = $2 AND s.created_at > now() - interval '24 hours' AND (NOT s.hidden OR s.user_id = $1) AND ${CAN_SEE}`, [me.id, id])).rows[0];
   if (!s) return fail("Status not found.", 404);
   if (s.user_id === me.id) return fail("You can't reply to your own status.");
   if (await isBlocked(me.id, s.user_id)) return fail("You can't message this person.", 403);
@@ -40,7 +39,6 @@ export async function POST(req: Request, ctx: RouteContext<"/api/updates/[id]/re
   const quote = String(s.body || "📷 Photo").slice(0, 60);
   const body = `↩️ Replying to status “${quote}”\n${text}`;
   const m = (await pool.query("INSERT INTO messages (conversation_id, sender_id, body) VALUES ($1, $2, $3) RETURNING id", [conv.id, me.id, body])).rows[0];
-  void moderate(me.id, "message", text, { conversationId: conv.id, ref: String(m.id) });
   void notifyMembers(conv.id, me, null, text);
   return json({ conversationId: conv.id }, 201);
 }

@@ -1,6 +1,6 @@
 import { fail, getUser, json, readJson, tooMany } from "@/server/auth";
 import { iceServers } from "@/server/calls";
-import { moderate } from "@/server/moderation";
+import { moderate, postingBlock } from "@/server/moderation";
 import { MAX_VIEWERS, addChat, endLive, getLive } from "@/server/lives";
 
 // Room state, polled about once a second: new chat lines, viewer count, and whether it ended. Polling also counts as "I'm still here".
@@ -116,9 +116,13 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     if (tooMany(`livechat:${me.id}`, 200)) return fail("Slow down a little.", 429);
     const text = String(b?.text ?? "").trim().slice(0, 300);
     if (!text) return fail("Type a message.");
+    const blocked = await postingBlock(me.id);
+    if (blocked) return fail(blocked, 403);
+    const g = await moderate(me.id, "live", text, { ref: `${id}:${l.n + 1}` });
+    // Serious abuse never reaches the live chat; milder lines are posted and the person is warned.
+    if (g.hidden) return json({ ok: true, hidden: true, warning: g.warning });
     addChat(l, { kind: "chat", user: me.id, name: me.displayName, text });
-    void moderate(me.id, "live", text, { ref: `${id}:${l.n}` });
-    return json({ ok: true });
+    return json({ ok: true, warning: g.warning });
   }
   return fail("Unknown action.");
 }

@@ -4,7 +4,6 @@ import { notifyUsers } from "@/server/notify";
 import { pool } from "@/server/db";
 import { isBlocked, membership, otherMembers, purgeExpired } from "@/server/conv";
 import { maybeAutoReply } from "@/server/autoreply";
-import { moderate } from "@/server/moderation";
 import { notifyMembers } from "@/server/notify";
 import { isOnline, typingUsers } from "@/server/typing";
 
@@ -197,7 +196,6 @@ export async function POST(req: Request, ctx: RouteContext<"/api/conversations/[
     [id, me.id, text, replyTo, attachmentId, mem.disappearSecs, enc, kv, body?.forwarded === true, viewOnce, clientId],
   );
   if (!enc && text && mem.kind === "direct") void maybeAutoReply(id, me.id, text);
-  if (!enc && text) void moderate(me.id, "message", text, { conversationId: id, ref: String(rows[0].id) });
   if (mem.kind === "group" && !enc && text.includes("@")) void notifyMentions(id, me, mem.title ?? "Group", text);
   void notifyMembers(id, me, mem.kind === "group" ? (mem.title ?? "Group") : null, enc ? "🔒 New message" : preview);
   return json({ message: { id: Number(rows[0].id), at: rows[0].created_at } }, 201);

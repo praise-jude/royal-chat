@@ -12,7 +12,7 @@ export async function GET(req: Request) {
             lp.body AS last_body, lp.created_at AS last_at
      FROM communities c
      LEFT JOIN LATERAL (
-       SELECT body, created_at FROM community_posts WHERE community_id = c.id ORDER BY id DESC LIMIT 1
+       SELECT body, created_at FROM community_posts WHERE community_id = c.id AND NOT hidden ORDER BY id DESC LIMIT 1
      ) lp ON true
      ORDER BY joined DESC, COALESCE(lp.created_at, c.created_at) DESC
      LIMIT 100`,

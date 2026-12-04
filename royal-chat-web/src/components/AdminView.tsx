@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { BadgeCheck, Ban, Coins, LogOut, Megaphone, Radio, ShieldCheck, Trash2, UserCheck } from "lucide-react";
 import { api, shortTime } from "@/lib/api";
+import SafetyCentre from "@/components/SafetyCentre";
 
 type Stats = {
   users: Record<string, number>;
@@ -18,10 +19,10 @@ type Stats = {
 };
 type AUser = { id: string; username: string; displayName: string; email: string | null; phone: string | null; verified: boolean; suspended: boolean; isAdmin: boolean; createdAt: string; lastSeen: string | null; coins: number; messages: number; followers: number; openReports: number };
 type Report = { id: number; reason: string; details: string | null; status: string; at: string; target: { id: string; username: string; name: string; suspended: boolean }; reporter: { username: string; name: string }; totalAgainst: number };
-type Flag = { id: number; source: string; excerpt: string; terms: string[]; status: string; category?: string; severity?: number; score?: number; note?: string | null; at: string; user: { id: string; username: string; name: string; suspended: boolean }; thisWeek: number };
+type Flag = { id: number; urgent?: boolean; hidden?: boolean; action?: string; source: string; excerpt: string; terms: string[]; status: string; category?: string; severity?: number; score?: number; note?: string | null; at: string; user: { id: string; username: string; name: string; suspended: boolean }; thisWeek: number };
 type ALive = { id: string; title: string; host: { id: string; name: string }; viewers: number; startedAt: number; coins: number };
 
-const TABS = ["Overview", "Members", "Flagged", "Lives", "Features", "Pricing", "Revenue", "Reports", "Announce", "Activity log"] as const;
+const TABS = ["Overview", "Members", "Flagged", "Safety Centre", "Lives", "Features", "Pricing", "Revenue", "Reports", "Announce", "Activity log"] as const;
 type Tab = (typeof TABS)[number];
 
 function Stat({ label, value, sub }: { label: string; value: number | string; sub?: string }) {
@@ -51,8 +52,6 @@ export default function AdminView() {
   const [fstatus, setFstatus] = useState("open");
   const [minSev, setMinSev] = useState(1);
   const [gi, setGi] = useState<{ daily: { day: string; scanned: number; flagged: number }[]; categories: { category: string; n: number }[]; openBySeverity: Record<string, number>; learnedQuiet: { term: string; confirmed: number; dismissed: number }[]; settings: { autoSuspend: boolean; threshold: number } } | null>(null);
-  const [words, setWords] = useState<string[]>([]);
-  const [newWord, setNewWord] = useState("");
   const [feats, setFeats] = useState<{ key: string; label: string; desc: string; min: number; enabled: boolean }[]>([]);
   const [prods, setProds] = useState<{ key: string; name: string; kind: string; price: number; enabled: boolean; available: boolean }[]>([]);
   const [rev, setRev] = useState<{ totals: { allTime: number; last30: number; pending: number; failed: number }; byProduct: { name: string; orders: number; naira: number }[]; recent: { id: string; naira: number; at: string; product: string; user: string }[]; verifications: { orderId: string; user: string; at: string }[] } | null>(null);
@@ -85,10 +84,9 @@ export default function AdminView() {
   }, [guard, rstatus]);
 
   const loadFlags = useCallback(async () => {
-    const [f, w] = await Promise.all([guard(() => api<{ flags: Flag[] }>(`/admin/flags?status=${fstatus}&min=${minSev}`)), guard(() => api<{ words: string[] }>("/admin/words"))]);
+    const f = await guard(() => api<{ flags: Flag[] }>(`/admin/flags?status=${fstatus}&min=${minSev}`));
     void guard(() => api<NonNullable<typeof gi>>("/admin/guard")).then((g) => g && setGi(g));
     if (f) setFlags(f.flags);
-    if (w) setWords(w.words);
   }, [guard, fstatus, minSev]);
 
   useEffect(() => {
@@ -239,7 +237,7 @@ export default function AdminView() {
       {tab === "Flagged" && (
         <>
           <p className="text-muted" style={{ margin: 0 }}>
-            Messages in chats that are <b>not</b> end-to-end encrypted, statuses, live chat, profiles, community posts and business listings are checked automatically for foul language, insults and threats. Matches wait here for you to review. Encrypted chats can&apos;t be read, so they are never checked. Members can also report people themselves.
+            Public content (statuses, live chat, profiles, community posts and business listings) is checked automatically for foul language, insults and threats. Matches wait here for you to review. Private chats are never scanned by the server, only reviewed when a member reports a message. Urgent items (threats, self-harm talk) are at the top.
           </p>
           {gi && (
             <div className="biz-card" style={{ maxWidth: 760 }}>
@@ -279,6 +277,8 @@ export default function AdminView() {
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <strong>
                     {f.user.name} <span className="text-muted">@{f.user.username}</span> {f.user.suspended && <span className="role-tag" style={{ background: "#ff3b4e" }}>Suspended</span>}{" "}
+                    {f.urgent && <span className="role-tag" style={{ background: "#ff3b4e" }}>🚨 Urgent</span>}{" "}
+                    {f.hidden && <span className="role-tag" style={{ background: "#6b3fa0" }}>Hidden</span>}{" "}
                     <span className="role-tag" style={{ background: f.severity === 3 ? "#ff3b4e" : f.severity === 2 ? "#e08a1e" : "#5b6bb3" }}>{f.severity === 3 ? "Serious" : f.severity === 2 ? "Medium" : "Mild"} · {f.category ?? "profanity"}</span>
                   </strong>
                   <small style={{ display: "block", whiteSpace: "pre-wrap", wordBreak: "break-word", margin: "4px 0" }}>“{f.excerpt}”</small>
@@ -300,40 +300,7 @@ export default function AdminView() {
               </div>
             ))}
           </div>
-          <h3>Extra words to watch for</h3>
-          <form
-            style={{ display: "grid", gap: 8, maxWidth: 720 }}
-            onSubmit={(e) => {
-              e.preventDefault();
-              void act(() => api<{ added: number; total: number }>("/admin/words", { body: { text: newWord } }).then((r) => { setNewWord(""); setMsg(`${r.added} new word${r.added === 1 ? "" : "s"} added${r.total > r.added ? ` (${r.total - r.added} were already on the list)` : ""}.`); }), "", loadFlags);
-            }}
-          >
-            <textarea
-              className="input"
-              aria-label="Words to add"
-              placeholder={"Type or paste as many words as you like, separated by spaces, commas or new lines. Put two words in quotes to keep a phrase together, for example \"shut up\"."}
-              rows={7}
-              maxLength={50000}
-              value={newWord}
-              onChange={(e) => setNewWord(e.target.value)}
-              style={{ resize: "vertical", minHeight: 140, lineHeight: 1.5 }}
-            />
-            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-              <button type="submit" className="btn btn-primary" disabled={newWord.trim().length < 2}>
-                Add words
-              </button>
-              <small className="text-muted">Up to 500 words at a time. Each word or phrase can be up to 40 characters.</small>
-            </div>
-          </form>
-          <small className="text-muted">{words.length} extra word{words.length === 1 ? "" : "s"} on the list. Tap one to remove it.</small>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, maxHeight: 320, overflowY: "auto", paddingRight: 4 }}>
-            {words.map((w) => (
-              <button key={w} type="button" className="chip" aria-label={`Remove ${w}`} onClick={() => act(() => api(`/admin/words?word=${encodeURIComponent(w)}`, { method: "DELETE" }), "Word removed.", loadFlags)}>
-                {w} ✕
-              </button>
-            ))}
-            {words.length === 0 && <span className="text-muted">None added. The built-in list is always on.</span>}
-          </div>
+          <p className="text-muted">The word list is managed in the <b>Safety Centre</b> tab.</p>
         </>
       )}
 
@@ -474,6 +441,8 @@ export default function AdminView() {
           </div>
         </>
       )}
+
+      {tab === "Safety Centre" && <SafetyCentre />}
 
       {tab === "Reports" && (
         <>

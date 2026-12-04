@@ -1,7 +1,6 @@
 import { fail, getUser, json, readJson, tooMany } from "@/server/auth";
 import { pool } from "@/server/db";
 import { UUID, directConversation, isBlocked } from "@/server/conv";
-import { moderate } from "@/server/moderation";
 import { notifyMembers } from "@/server/notify";
 
 // Send one message to everyone on a list. Each person gets it in their own private chat with me, and replies come back there.
@@ -27,7 +26,6 @@ export async function POST(req: Request, ctx: RouteContext<"/api/broadcasts/[id]
       const disappear = (await pool.query("SELECT disappear_secs FROM conversations WHERE id = $1", [conv.id])).rows[0]?.disappear_secs ?? null;
       const m = (await pool.query("INSERT INTO messages (conversation_id, sender_id, body, expires_at) VALUES ($1, $2, $3, CASE WHEN $4::int IS NULL THEN NULL ELSE now() + make_interval(secs => $4::int) END) RETURNING id", [conv.id, me.id, text, disappear])).rows[0];
       void notifyMembers(conv.id, me, null, text);
-      if (sent === 0) void moderate(me.id, "message", text, { conversationId: conv.id, ref: String(m.id) });
       sent++;
     } catch {
       skipped++;

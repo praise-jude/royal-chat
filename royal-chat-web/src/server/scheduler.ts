@@ -2,7 +2,6 @@ import { unlink } from "node:fs/promises";
 import path from "node:path";
 import { pool } from "./db";
 import { isBlocked, membership, otherMembers, purgeExpired } from "./conv";
-import { moderate } from "./moderation";
 import { notifyMembers, notifyUsers } from "./notify";
 
 // Sends scheduled messages when their time comes. Runs inside the server process; it is started on the first
@@ -51,7 +50,6 @@ async function tick() {
           [r.conversation_id, r.user_id, r.body, r.reply_to, mem.disappearSecs, enc, enc ? Number(r.body.split(":")[1]) : null],
         );
         const me = (await pool.query("SELECT display_name FROM users WHERE id = $1", [r.user_id])).rows[0];
-        if (!enc) void moderate(r.user_id, "message", r.body, { conversationId: r.conversation_id, ref: String(ins.rows[0].id) });
         void notifyMembers(r.conversation_id, { id: r.user_id, displayName: me?.display_name ?? "Someone" }, mem.kind === "group" ? (mem.title ?? "Group") : null, enc ? "🔒 New message" : r.body);
       } catch (e) {
         await pool.query("UPDATE scheduled_messages SET status = 'failed', error = $2 WHERE id = $1", [r.id, (e as Error).message.slice(0, 200)]);
