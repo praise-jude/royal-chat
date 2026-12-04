@@ -336,7 +336,7 @@ export default function LiveRoom() {
   const hostName = info?.host?.name ?? "";
   return (
     <View style={{ flex: 1, backgroundColor: "#02021a" }}>
-      {streamUrl ? <RTCView streamURL={streamUrl} mirror={host} style={StyleSheet.absoluteFill} objectFit="cover" /> : null}
+      {streamUrl ? <RTCView streamURL={streamUrl} mirror={host} style={StyleSheet.absoluteFill} objectFit={info?.guest && !host ? "contain" : "cover"} /> : null}
       {!connected && !err ? (
         <View style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center" }]}>
           <T style={{ color: "#fff" }}>Connecting to the live…</T>

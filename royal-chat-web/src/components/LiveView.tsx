@@ -51,7 +51,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const ending = useRef(false);
   const polling = useRef(false);
   const outStream = useRef<MediaStream | null>(null);
-  const mixer = useRef<{ timer: ReturnType<typeof setInterval>; ac: AudioContext } | null>(null);
+  const mixer = useRef<{ timer: { terminate: () => void }; ac: AudioContext } | null>(null);
   const guestMs = useRef<MediaStream | null>(null);
   const guestId = useRef<string | null>(null);
   const camStream = useRef<MediaStream | null>(null);
@@ -106,29 +106,44 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
       canvas.width = W;
       canvas.height = H;
       const ctx = canvas.getContext("2d")!;
+      // Two rounded tiles side by side with a slim pill line between them, like a TikTok guest live.
+      const PAD = 10;
+      const GAP = 14;
+      const pw = (W - PAD * 2 - GAP) / 2;
+      const ph = H - PAD * 2;
       const cover = (v: HTMLVideoElement, x: number) => {
         const vw = v.videoWidth || 640;
         const vh = v.videoHeight || 480;
-        const pw = W / 2;
-        const sc = Math.max(pw / vw, H / vh);
+        const sc = Math.max(pw / vw, ph / vh);
         const sw = pw / sc;
-        const sh = H / sc;
-        ctx.drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, x, 0, pw, H);
+        const sh = ph / sc;
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(x, PAD, pw, ph, 26);
+        ctx.clip();
+        ctx.drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, x, PAD, pw, ph);
+        ctx.restore();
       };
-      const timer = setInterval(() => {
+      const draw = () => {
         ctx.fillStyle = "#02021a";
         ctx.fillRect(0, 0, W, H);
-        cover(hv, 0);
-        cover(gv, W / 2);
-        ctx.fillStyle = "rgba(255,255,255,.3)";
-        ctx.fillRect(W / 2 - 1, 0, 2, H);
-      }, 1000 / 24);
+        cover(hv, PAD);
+        cover(gv, PAD + pw + GAP);
+        ctx.fillStyle = "rgba(255,255,255,.85)";
+        ctx.beginPath();
+        ctx.roundRect(W / 2 - 2, H / 2 - 40, 4, 80, 2);
+        ctx.fill();
+      };
+      // A worker keeps the clock ticking at a steady 30 frames a second even when this tab is in the background (normal timers get slowed to 1 a second there).
+      const worker = new Worker(URL.createObjectURL(new Blob(["setInterval(()=>postMessage(0),1000/30)"], { type: "text/javascript" })));
+      worker.onmessage = draw;
+      const timer = { terminate: () => worker.terminate() };
       const ac = new AudioContext();
       void ac.resume().catch(() => {});
       const dest = ac.createMediaStreamDestination();
       if (stream.current.getAudioTracks().length) ac.createMediaStreamSource(new MediaStream(stream.current.getAudioTracks())).connect(dest);
       if (gs.getAudioTracks().length) ac.createMediaStreamSource(new MediaStream(gs.getAudioTracks())).connect(dest);
-      const vt = canvas.captureStream(24).getVideoTracks()[0];
+      const vt = canvas.captureStream(30).getVideoTracks()[0];
       vt.contentHint = "motion";
       const composed = new MediaStream([vt, ...dest.stream.getAudioTracks()]);
       mixer.current = { timer, ac };
@@ -148,7 +163,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     pcs.current.delete("guest");
     guestMs.current = null;
     if (!mixer.current) return;
-    clearInterval(mixer.current.timer);
+    mixer.current.timer.terminate();
     void mixer.current.ac.close().catch(() => {});
     mixer.current = null;
     outStream.current = null;
