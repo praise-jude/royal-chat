@@ -3,22 +3,37 @@ import { useRef, useState } from "react";
 import { FlatList, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from "react-native";
 import { ArrowLeft, Send, Sparkles } from "lucide-react-native";
 import { Avatar, Grad, Header, IconButton, Screen, T, inputStyle } from "@/components/ui";
-import { aiFallback, aiThread, type AiMessage } from "@/lib/data";
+import { api } from "@/lib/api";
+import { useSession } from "@/lib/session";
 import { fixed, useTheme } from "@/lib/theme";
 
+type Msg = { role: "user" | "assistant"; content: string; error?: boolean };
+const IDEAS = ["Write a polite reply to a customer", "Translate “good morning” to Yoruba", "Explain how interest works, simply", "Help me write a post for my business"];
+
+/** Royal AI: a real assistant. What you type here is sent to the AI service for an answer; your chats are never shared. */
 export default function RoyalAi() {
   const router = useRouter();
   const { colors } = useTheme();
-  const [thread, setThread] = useState<AiMessage[]>(aiThread);
+  const { token } = useSession();
+  const [thread, setThread] = useState<Msg[]>([]);
   const [draft, setDraft] = useState("");
-  const list = useRef<FlatList<AiMessage>>(null);
+  const [busy, setBusy] = useState(false);
+  const list = useRef<FlatList<Msg>>(null);
 
-  function ask() {
-    const text = draft.trim();
-    if (!text) return;
-    const n = thread.length;
-    setThread([...thread, { id: `u${n}`, from: "user", text }, { id: `a${n}`, from: "ai", text: aiFallback }]);
+  async function ask(text: string) {
+    const q = text.trim();
+    if (!q || busy) return;
+    const next: Msg[] = [...thread.filter((m) => !m.error), { role: "user", content: q }];
+    setThread(next);
     setDraft("");
+    setBusy(true);
+    try {
+      const r = await api<{ reply: string }>("/ai/chat", { token, body: { messages: next.slice(-12).map((m) => ({ role: m.role, content: m.content })) } });
+      setThread([...next, { role: "assistant", content: r.reply }]);
+    } catch (e) {
+      setThread([...next, { role: "assistant", content: (e as Error).message || "Couldn't reach Royal AI.", error: true }]);
+    }
+    setBusy(false);
   }
 
   return (
@@ -35,7 +50,7 @@ export default function RoyalAi() {
             <View>
               <T heavy>Royal AI</T>
               <T accent size={12}>
-                Private to you
+                Ask anything · your chats stay private
               </T>
             </View>
           </>
@@ -45,62 +60,49 @@ export default function RoyalAi() {
         <FlatList
           ref={list}
           data={thread}
-          keyExtractor={(m) => m.id}
-          contentContainerStyle={{ padding: 16, gap: 10 }}
+          keyExtractor={(_, i) => String(i)}
+          contentContainerStyle={{ padding: 16, gap: 10, flexGrow: 1 }}
           onContentSizeChange={() => list.current?.scrollToEnd({ animated: false })}
-          renderItem={({ item: m }) => {
-            const mine = m.from === "user";
-            const body = (
-              <>
-                <T style={mine ? { color: fixed.onAccent } : undefined}>{m.text}</T>
-                {m.bullets?.map((b) => (
-                  <T key={b} size={14}>
-                    · {b}
-                  </T>
-                ))}
-                {m.caption ? (
-                  <T muted size={11} style={{ marginTop: 4 }}>
-                    {m.caption}
-                  </T>
-                ) : null}
-              </>
-            );
-            return mine ? (
-              <Grad
-                style={{ maxWidth: "82%", alignSelf: "flex-end", paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20, borderBottomRightRadius: 6 }}
-              >
-                {body}
+          ListEmptyComponent={
+            <View style={{ gap: 10 }}>
+              <T muted>Hi! I can write and rewrite messages, translate (including Yoruba, Hausa, Igbo and Pidgin), explain things and help with homework or your business.</T>
+              <T muted size={12}>
+                What you type here is sent to our AI service to get an answer. Your Royal Chat messages, contacts and files are never shared with it.
+              </T>
+              {IDEAS.map((i) => (
+                <Pressable key={i} accessibilityRole="button" onPress={() => ask(i)} style={{ padding: 12, borderRadius: 14, backgroundColor: colors.surface }}>
+                  <T size={14}>{i}</T>
+                </Pressable>
+              ))}
+            </View>
+          }
+          ListFooterComponent={busy ? <T muted>Royal AI is thinking…</T> : undefined}
+          renderItem={({ item: m }) =>
+            m.role === "user" ? (
+              <Grad style={{ maxWidth: "82%", alignSelf: "flex-end", paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20, borderBottomRightRadius: 6 }}>
+                <T style={{ color: fixed.onAccent }}>{m.content}</T>
               </Grad>
             ) : (
-              <View
-                style={{
-                  maxWidth: "82%",
-                  alignSelf: "flex-start",
-                  paddingHorizontal: 14,
-                  paddingVertical: 9,
-                  borderRadius: 20,
-                  borderBottomLeftRadius: 6,
-                  backgroundColor: colors.surfaceStrong,
-                }}
-              >
-                {body}
+              <View style={{ maxWidth: "88%", alignSelf: "flex-start", paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20, borderBottomLeftRadius: 6, backgroundColor: colors.surfaceStrong }}>
+                <T style={m.error ? { color: "#ff9aa5" } : undefined}>{m.content}</T>
               </View>
-            );
-          }}
+            )
+          }
         />
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 12 }}>
           <TextInput
             accessibilityLabel="Ask Royal AI"
             value={draft}
             onChangeText={setDraft}
-            onSubmitEditing={ask}
+            onSubmitEditing={() => ask(draft)}
             placeholder="Ask Royal AI anything"
             placeholderTextColor={colors.muted}
             selectionColor={fixed.accent}
             returnKeyType="send"
+            maxLength={2000}
             style={[inputStyle(colors), { flex: 1, borderRadius: 22 }]}
           />
-          <Pressable accessibilityRole="button" accessibilityLabel="Send" disabled={!draft.trim()} onPress={ask} style={{ opacity: draft.trim() ? 1 : 0.45 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Send" disabled={!draft.trim() || busy} onPress={() => ask(draft)} style={{ opacity: draft.trim() && !busy ? 1 : 0.45 }}>
             <Grad style={{ width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center" }}>
               <Send size={20} color={fixed.onAccent} />
             </Grad>
