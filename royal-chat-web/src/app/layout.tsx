@@ -4,6 +4,7 @@ import "./globals.css";
 import "./royal.css";
 import "./depth3d.css";
 import Orbs from "@/components/Orbs";
+import SaveToast from "@/components/SaveToast";
 
 const archivo = Archivo({
   variable: "--font-archivo",
@@ -31,6 +32,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body>
         <Orbs />
         {children}
+        <SaveToast />
       </body>
     </html>
   );

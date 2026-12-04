@@ -1,3 +1,4 @@
+import { useToastState } from "@/lib/toast";
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { SettingScreen } from "@/components/SettingScreen";
@@ -15,7 +16,7 @@ export default function ChatLock() {
   const [st, setSt] = useState<{ hasPin: boolean; unlocked: boolean } | null>(null);
   const [pin, setPin] = useState("");
   const [cur, setCur] = useState("");
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useToastState();
   const load = useCallback(() => {
     api<{ hasPin: boolean; unlocked: boolean }>("/me/chat-lock", { token })
       .then(setSt)

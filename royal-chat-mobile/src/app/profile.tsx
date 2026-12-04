@@ -1,3 +1,4 @@
+import { useToastState } from "@/lib/toast";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
@@ -24,7 +25,7 @@ export default function Profile() {
   const [username, setUsername] = useState(me?.username ?? "");
   const [birthday, setBirthday] = useState("");
   const [gender, setGender] = useState("");
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useToastState();
   const [code, setCode] = useState("");
   const [shown, setShown] = useState<string | null>(null);
   const wallpaper = useWallpaper();

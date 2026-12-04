@@ -1,3 +1,4 @@
+import { useToastState } from "@/lib/toast";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
@@ -15,7 +16,7 @@ export default function Accounts() {
   const [list, setList] = useState<Person[]>([]);
   const [u, setU] = useState("");
   const [pw, setPw] = useState("");
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useToastState();
   const load = useCallback(() => {
     api<{ accounts: Person[] }>("/accounts", { token })
       .then((r) => setList(r.accounts))

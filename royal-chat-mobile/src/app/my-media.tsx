@@ -1,3 +1,4 @@
+import { useToastState } from "@/lib/toast";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { useCallback, useEffect, useState } from "react";
@@ -13,7 +14,7 @@ export default function MyMedia() {
   const { me, token } = useSession();
   const { colors } = useTheme();
   const [p, setP] = useState<PublicProfile | null>(null);
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useToastState();
   const load = useCallback(() => {
     if (!me) return;
     api<PublicProfile>(`/users/${me.id}/profile`, { token })

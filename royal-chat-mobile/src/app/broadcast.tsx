@@ -1,3 +1,4 @@
+import { useToastState } from "@/lib/toast";
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { SettingScreen } from "@/components/SettingScreen";
@@ -17,7 +18,7 @@ export default function Broadcast() {
   const [name, setName] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const [text, setText] = useState<Record<string, string>>({});
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useToastState();
   const load = useCallback(() => {
     api<{ lists: BList[] }>("/broadcasts", { token })
       .then((r) => setLists(r.lists))

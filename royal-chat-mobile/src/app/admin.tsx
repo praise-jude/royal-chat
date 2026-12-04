@@ -1,3 +1,4 @@
+import { useToastState } from "@/lib/toast";
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, TextInput, View } from "react-native";
 import { SettingScreen } from "@/components/SettingScreen";
@@ -22,7 +23,7 @@ export default function Admin() {
   const [q, setQ] = useState("");
   const [feats, setFeats] = useState<Feat[]>([]);
   const [flags, setFlags] = useState<Flag[]>([]);
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useToastState();
 
   const load = useCallback(async () => {
     try {

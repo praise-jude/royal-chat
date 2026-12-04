@@ -1,3 +1,4 @@
+import { useToastState } from "@/lib/toast";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ScrollView, Switch, View } from "react-native";
@@ -27,7 +28,7 @@ export type FullMe = {
 export function useFullMe() {
   const { token } = useSession();
   const [me, setMe] = useState<FullMe | null>(null);
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useToastState();
   useEffect(() => {
     api<{ user: FullMe }>("/me", { token })
       .then((r) => setMe(r.user))

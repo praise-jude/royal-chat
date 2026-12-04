@@ -1,3 +1,4 @@
+import { useToastState } from "@/lib/toast";
 import * as ImagePicker from "expo-image-picker";
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
@@ -20,7 +21,7 @@ export default function Business() {
   const [replies, setReplies] = useState<QuickReply[]>([]);
   const [item, setItem] = useState({ name: "", price: "", currency: "NGN", description: "" });
   const [qr, setQr] = useState({ shortcut: "", text: "" });
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useToastState();
 
   const load = useCallback(async () => {
     const [b, c, r] = await Promise.all([

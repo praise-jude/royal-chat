@@ -1,3 +1,4 @@
+import { useToastState } from "@/lib/toast";
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { Button, T } from "@/components/ui";
@@ -11,7 +12,7 @@ type D = { premium: boolean; until: string | null; price: number; perks: string[
 export default function Premium() {
   const { token } = useSession();
   const [d, setD] = useState<D | null>(null);
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useToastState();
   const load = useCallback(() => {
     api<D>("/premium", { token })
       .then(setD)

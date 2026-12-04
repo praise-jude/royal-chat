@@ -30,6 +30,7 @@ export default function ProfilePanel({ keyState, onKeyState, onClose, onSaved }:
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    setMsg("");
     try {
       const r = await api<{ user: Me }>("/me", { method: "PATCH", body: { displayName: name, about, username } });
       setMe(r.user);
