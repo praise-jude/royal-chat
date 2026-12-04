@@ -3,6 +3,7 @@ import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Image, Pressable, View } from "react-native";
+import ProfileSong from "@/components/ProfileSong";
 import { SettingScreen } from "@/components/SettingScreen";
 import { Button, T } from "@/components/ui";
 import { API_URL, api, putFile, type PublicProfile } from "@/lib/api";
@@ -74,7 +75,7 @@ export default function MyMedia() {
       <T heavy style={{ marginTop: 12 }}>
         Profile song
       </T>
-      <T muted>{p?.music ? `🎵 ${p.music.title}` : "No song yet. MP3, M4A, AAC, OGG or WAV up to 8 MB."}</T>
+      {p?.music && me ? <ProfileSong key={p.music.title} id={me.id} title={p.music.title} token={token} /> : <T muted>No song yet. MP3, M4A, AAC, OGG or WAV up to 8 MB.</T>}
       <Button label={p?.music ? "Change song" : "Choose a song"} onPress={pickSong} />
       {p?.music ? <Button kind="secondary" label="Remove song" onPress={() => run(() => api("/me/music", { token, method: "DELETE" }), "Song removed.")} /> : null}
     </SettingScreen>

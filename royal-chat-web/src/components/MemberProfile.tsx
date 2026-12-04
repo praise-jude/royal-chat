@@ -1,5 +1,6 @@
 "use client";
 
+import ProfileSong from "@/components/ProfileSong";
 import { useCallback, useEffect, useState } from "react";
 import { Ban, Flag, Gift, MessageCircle, Radio, UserCheck, UserPlus, UserX, X } from "lucide-react";
 import Avatar from "@/components/Avatar";
@@ -207,8 +208,7 @@ export default function MemberProfile({ userId, onClose, onMessage }: { userId: 
           {p.music && (
             <section>
               <h4 className="text-muted">Profile song</h4>
-              <p style={{ margin: "0 0 6px" }}>🎵 {p.music.title}</p>
-              <audio controls preload="none" src={`/api/users/${p.id}/music`} style={{ width: "100%" }} aria-label={`Profile song: ${p.music.title}`} />
+              <ProfileSong src={`/api/users/${p.id}/music?v=${encodeURIComponent(p.music.title)}`} title={p.music.title} />
             </section>
           )}
 

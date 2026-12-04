@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Coins as CoinsIcon, Music, Plus, Star, Trash2 } from "lucide-react";
+import ProfileSong from "@/components/ProfileSong";
 import { ApiError, api, type PublicProfile, type Wallet } from "@/lib/api";
 
 async function putFile(path: string, method: "POST" | "PUT", file: File, headers: Record<string, string> = {}) {
@@ -70,8 +71,7 @@ export default function ProfileMedia({ userId }: { userId: string }) {
       <input ref={song} type="file" accept="audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,audio/wav" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void run(() => putFile("/me/music", "PUT", f, { "x-title": encodeURIComponent(f.name) }), "Profile song saved ✓"); }} />
       {p?.music ? (
         <>
-          <p style={{ margin: 0 }}>🎵 {p.music.title}</p>
-          <audio controls preload="none" src={`/api/users/${userId}/music?v=${encodeURIComponent(p.music.title)}`} style={{ width: "100%" }} />
+          <ProfileSong src={`/api/users/${userId}/music?v=${encodeURIComponent(p.music.title)}`} title={p.music.title} />
           <button type="button" className="btn btn-ghost" onClick={() => run(() => api("/me/music", { method: "DELETE" }))}>
             Remove song
           </button>
