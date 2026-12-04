@@ -12,7 +12,7 @@ import { api, type Wallet } from "@/lib/api";
 type LiveItem = { id: string; title: string; host: { id: string; name: string; avatarV: number; verified: boolean }; viewers: number; startedAt: number; mine: boolean };
 type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
-type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer"; sdp: string } | { type: "ice" | "g-ice"; candidate: RTCIceCandidateInit } | { type: "bye" } };
+type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer"; sdp: string } | { type: "ice" | "g-ice"; candidate: RTCIceCandidateInit } | { type: "bye" } | { type: "g-mute"; on: boolean } };
 type State = { ended: boolean; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; likes?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
 
 /** Live rooms: go live from your camera, or watch someone live. Video goes straight from the host to each viewer (up to 8 viewers). */
@@ -58,6 +58,9 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const stageAudio = useRef<HTMLAudioElement | null>(null);
   const stageSince = useRef(0);
   const [onStage, setOnStage] = useState(false);
+  const guestGain = useRef<GainNode | null>(null);
+  const guestMutedRef = useRef(false);
+  const [guestMuted, setGuestMuted] = useState(false);
 
   const sendSig = useCallback((to: string | null, data: unknown) => api(`/lives/${id}/signal`, { body: { to, data } }).catch(() => {}), [id]);
 
@@ -142,7 +145,12 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
       void ac.resume().catch(() => {});
       const dest = ac.createMediaStreamDestination();
       if (stream.current.getAudioTracks().length) ac.createMediaStreamSource(new MediaStream(stream.current.getAudioTracks())).connect(dest);
-      if (gs.getAudioTracks().length) ac.createMediaStreamSource(new MediaStream(gs.getAudioTracks())).connect(dest);
+      if (gs.getAudioTracks().length) {
+        const gain = ac.createGain(); // the host can silence the guest here, which everyone watching hears
+        gain.gain.value = guestMutedRef.current ? 0 : 1;
+        guestGain.current = gain;
+        ac.createMediaStreamSource(new MediaStream(gs.getAudioTracks())).connect(gain).connect(dest);
+      }
       const vt = canvas.captureStream(30).getVideoTracks()[0];
       vt.contentHint = "motion";
       const composed = new MediaStream([vt, ...dest.stream.getAudioTracks()]);
@@ -164,6 +172,9 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     guestMs.current = null;
     if (!mixer.current) return;
     mixer.current.timer.terminate();
+    guestGain.current = null;
+    guestMutedRef.current = false;
+    setGuestMuted(false);
     void mixer.current.ac.close().catch(() => {});
     mixer.current = null;
     outStream.current = null;
@@ -293,6 +304,12 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   }, [sendSig]);
 
   const viewerHandle = useCallback(async (s: Sig) => {
+    if (s.data.type === "g-mute") {
+      const on = s.data.on;
+      camStream.current?.getAudioTracks().forEach((t) => (t.enabled = !on));
+      setToast(on ? "The host muted you 🔇" : "The host unmuted you 🎤");
+      return;
+    }
     const gpc = pcs.current.get("gpc");
     if (gpc && s.data.type === "g-answer") {
       if (gpc.signalingState === "have-local-offer") await gpc.setRemoteDescription({ type: "answer", sdp: s.data.sdp });
@@ -714,6 +731,20 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             {info?.guest && (
               <div className="live-person">
                 <span>🎤 On stage: {info.guest.name}</span>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  aria-pressed={guestMuted}
+                  onClick={() => {
+                    const on = !guestMuted;
+                    guestMutedRef.current = on;
+                    setGuestMuted(on);
+                    if (guestGain.current) guestGain.current.gain.value = on ? 0 : 1;
+                    if (info.guest) void sendSig(info.guest.id, { type: "g-mute", on });
+                  }}
+                >
+                  {guestMuted ? "Unmute" : "Mute"}
+                </button>
                 <button type="button" className="btn btn-secondary" onClick={() => api(`/lives/${id}`, { body: { action: "unstage" } }).catch((e) => setToast((e as Error).message))}>
                   Remove
                 </button>
