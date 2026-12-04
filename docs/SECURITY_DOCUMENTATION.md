@@ -8,3 +8,12 @@
 - **Moderation**: plaintext messages are checked against a word list/threat patterns; flagged items go to admins. Encrypted content is never scanned.
 - **Admin**: separate `is_admin` flag, every action written to `admin_log`. Not yet built: role-based admin permissions and multi-factor authentication (planned in Phase 9).
 - **Known gaps**: in-memory rate limiter (single server), no automated backups, no formal penetration test yet.
+
+## Safety Centre (2026-12-04)
+- **Private chats are never scanned by the server**, encrypted or not. Only a member's report brings a message to the admins. (An earlier version scanned unencrypted chats; that was removed.)
+- Public content (statuses, live chat, profiles, community posts, business listings) is screened by `src/lib/guardEngine.ts` using the `blocked_words` table (migration 027), editable in Admin → Safety Centre.
+- Actions: warn, flag for review, hide + escalate, urgent review (threats, self-harm talk). Repeated abuse = 1 hour pause on public posting. **No automatic bans** (auto-suspend exists but is off unless an admin turns it on).
+- Context rules: quoted words, discussion of a word, and jokes lower the severity. Threats are always escalated.
+- Common words (you, and, to, …) can never be dictionary entries (`STOP_WORDS`).
+- Tests: `node tests/guard.test.mjs` (98 cases). Run before changing the engine or seed list.
+- Not yet covered because the features do not exist yet: social posts, comments, replies, Royal Reels captions.
