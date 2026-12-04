@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, ArrowLeft, Ban, Bell, BellOff, Clock, Gift as GiftIcon, UserPlus, Check, CheckCheck, CornerUpLeft, FileText, Forward, Info, Lock, Mic, MoreHorizontal, Paperclip, Pencil, Phone, Pin, PinOff, BarChart3, Plus, Eye, LockKeyhole, FolderPlus, BellRing, Search, Send, SquarePen, Star, Timer, Trash2, Users, Video, X } from "lucide-react";
+import { Archive, ArrowLeft, Ban, Bell, BellOff, Clock, Gift as GiftIcon, UserPlus, Check, CheckCheck, CornerUpLeft, FileText, Forward, Info, Lock, Mic, MoreHorizontal, Paperclip, Pencil, Phone, Pin, PinOff, BarChart3, Plus, Eye, LockKeyhole, FolderPlus, BellRing, Languages, ScanSearch, Search, Send, SquarePen, Star, Timer, Trash2, Users, Video, X } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import ForwardDialog from "@/components/ForwardDialog";
 import FriendsPanel from "@/components/FriendsPanel";
@@ -10,6 +10,11 @@ import MemberProfile from "@/components/MemberProfile";
 import PendingFiles from "@/components/PendingFiles";
 import ProfilePanel from "@/components/ProfilePanel";
 import VerifiedBadge from "@/components/VerifiedBadge";
+import SearchAll from "@/components/SearchAll";
+import { smartReplies } from "@/lib/smartReplies";
+import { transcribe } from "@/lib/transcribe";
+import { LANGUAGES, giveTranslateConsent, hasTranslateConsent, translateText } from "@/lib/translate";
+import { isOffline, loadOutbox, newClientId, saveOutbox, uploadAny, type Queued } from "@/lib/transfer";
 import StarredPanel from "@/components/StarredPanel";
 import { enableEncryption, openFile, openMessages, safetyCode, sealFile, sealText, setupKeys, loadChat, type KeyState, type Plain } from "@/lib/e2e";
 import GroupPanel from "@/components/GroupPanel";
@@ -26,7 +31,6 @@ import {
   fileSize,
   presenceText,
   shortTime,
-  uploadFile,
   type Attachment,
   type ChatMessage,
   type Conversation,
@@ -103,6 +107,19 @@ function ViewOnce({ m }: { m: ChatMessage }) {
 function AudioPlayer({ src, label }: { src: string; label: string }) {
   const el = useRef<HTMLAudioElement>(null);
   const [rate, setRate] = useState(1);
+  const [tr, setTr] = useState<{ status: string; text: string }>({ status: "", text: "" });
+  async function doTranscribe() {
+    if (tr.status && !tr.text) return;
+    if (!localStorage.getItem("rc-stt-ok") && !window.confirm("Speech-to-text runs on your device. The first time, a small speech model (about 40 MB) is downloaded and kept. Your audio is not sent anywhere. Continue?")) return;
+    localStorage.setItem("rc-stt-ok", "1");
+    try {
+      const blob = await (await fetch(src)).blob();
+      const text = await transcribe(blob, (s) => setTr({ status: s, text: "" }));
+      setTr({ status: "", text: text || "(no speech found)" });
+    } catch (e) {
+      setTr({ status: "", text: `Couldn't transcribe: ${(e as Error).message}` });
+    }
+  }
   const next = () => {
     const r = rate === 1 ? 1.5 : rate === 1.5 ? 2 : 1;
     setRate(r);
@@ -114,6 +131,14 @@ function AudioPlayer({ src, label }: { src: string; label: string }) {
       <button type="button" className="btn btn-ghost" style={{ minHeight: 30, padding: "0 8px", fontSize: 12 }} aria-label={`Playback speed ${rate}x. Change speed`} onClick={next}>
         {rate}×
       </button>
+      <button type="button" className="btn btn-ghost" style={{ minHeight: 30, padding: "0 8px", fontSize: 12 }} onClick={doTranscribe} aria-label="Transcribe this voice note to text">
+        Aa
+      </button>
+      {(tr.status || tr.text) && (
+        <small className="text-muted" style={{ display: "block", flexBasis: "100%" }}>
+          {tr.status || `📝 ${tr.text}`}
+        </small>
+      )}
     </span>
   );
 }
@@ -168,6 +193,16 @@ export default function ChatApp() {
   const [pinned, setPinned] = useState<{ id: number; body: string } | null>(null);
   const [pollOpen, setPollOpen] = useState(false);
   const [viewOnceNext, setViewOnceNext] = useState(false);
+  const [outbox, setOutbox] = useState<Queued[]>([]);
+  const [searchAll, setSearchAll] = useState(false);
+  const [trFor, setTrFor] = useState<ChatMessage | null>(null);
+  const [trTo, setTrTo] = useState("en");
+  const [trBusy, setTrBusy] = useState(false);
+  const [trErr, setTrErr] = useState("");
+  const [trAgree, setTrAgree] = useState(false);
+  const [translations, setTranslations] = useState<Record<number, { text: string; to: string }>>({});
+  const [upPct, setUpPct] = useState(0);
+  const flushing = useRef(false);
   const [pin, setPin] = useState("");
   const [pinErr, setPinErr] = useState("");
   const [pollQ, setPollQ] = useState("");
@@ -525,16 +560,63 @@ export default function ChatApp() {
     setDraft("");
     setReplyTo(null);
     setError("");
+    const clientId = newClientId();
+    const sealed = await wire(body);
     try {
-      await api(`/conversations/${activeId}/messages`, { body: { body: await wire(body), replyTo: reply?.id } });
+      await api(`/conversations/${activeId}/messages`, { body: { body: sealed, replyTo: reply?.id, clientId } });
       await pull();
       loadConvs();
     } catch (err) {
+      if (isOffline(err)) {
+        // No internet: keep the message safely on this device and send it automatically when we're back online.
+        const q = [...loadOutbox(), { clientId, convId: activeId, body: sealed, replyTo: reply?.id, at: Date.now() }];
+        saveOutbox(q);
+        setOutbox(q);
+        return;
+      }
       setDraft(body);
       setReplyTo(reply);
       setError((err as Error).message);
     }
   }
+
+  const flushOutbox = useCallback(async () => {
+    if (flushing.current) return;
+    flushing.current = true;
+    try {
+      let q = loadOutbox();
+      for (const item of q) {
+        try {
+          await api(`/conversations/${item.convId}/messages`, { body: { body: item.body, replyTo: item.replyTo, clientId: item.clientId } });
+          q = q.filter((x) => x.clientId !== item.clientId);
+        } catch (err) {
+          if (isOffline(err)) break;
+          q = q.filter((x) => x.clientId !== item.clientId); // the server refused it for good (blocked, chat gone…)
+        }
+      }
+      saveOutbox(q);
+      setOutbox(q);
+      void pull();
+      void loadConvs();
+    } finally {
+      flushing.current = false;
+    }
+  }, [pull, loadConvs]);
+
+  useEffect(() => {
+    const t0 = setTimeout(() => {
+      setOutbox(loadOutbox());
+      if (loadOutbox().length) void flushOutbox();
+    }, 0);
+    const onOnline = () => void flushOutbox();
+    window.addEventListener("online", onOnline);
+    const iv = setInterval(() => loadOutbox().length && void flushOutbox(), 8000);
+    return () => {
+      clearTimeout(t0);
+      window.removeEventListener("online", onOnline);
+      clearInterval(iv);
+    };
+  }, [flushOutbox]);
 
   function onType(v: string) {
     setDraft(v);
@@ -561,6 +643,31 @@ export default function ChatApp() {
     await api(`/conversations/${activeId}/messages/${m.id}`, { method: "DELETE" }).catch((e) => setError((e as Error).message));
     pull();
     loadConvs();
+  }
+
+  async function runTranslate() {
+    if (!trFor) return;
+    setTrErr("");
+    if (!hasTranslateConsent()) {
+      if (!trAgree) return setTrErr("Please tick the box to agree first.");
+      giveTranslateConsent();
+    }
+    setTrBusy(true);
+    try {
+      const r = await translateText(textOf(trFor), trTo);
+      setTranslations((t) => ({ ...t, [trFor.id]: { text: r.text, to: trTo } }));
+      setTrFor(null);
+    } catch (e) {
+      setTrErr((e as Error).message);
+    } finally {
+      setTrBusy(false);
+    }
+  }
+
+  function openFromSearch(convId: string, mid: number) {
+    setSearchAll(false);
+    open(convId);
+    setTimeout(() => jumpTo(mid), 1500);
   }
 
   async function votePoll(m: ChatMessage, option: number) {
@@ -751,8 +858,8 @@ export default function ChatApp() {
   function addFiles(list: FileList | File[] | null | undefined) {
     const files = Array.from(list ?? []).filter((f) => f.size > 0);
     if (!files.length) return;
-    const big = files.find((f) => f.size > 25 * 1024 * 1024);
-    if (big) return setError(`${big.name} is over 25 MB. Files can be up to 25 MB.`);
+    const big = files.find((f) => f.size > 200 * 1024 * 1024);
+    if (big) return setError(`${big.name} is over 200 MB. Files can be up to 200 MB.`);
     setError("");
     setPending((p) => [...p, ...files].slice(0, 10));
   }
@@ -764,11 +871,11 @@ export default function ChatApp() {
     try {
       if (convs.find((c) => c.id === activeId)?.encrypted) {
         const sealed = await sealFile(activeId, file);
-        const attachment = await uploadFile(activeId, sealed.blob, "secure-file.bin", durationMs);
+        const attachment = await uploadAny(activeId, sealed.blob, "secure-file.bin", durationMs, setUpPct);
         const text = await sealText(activeId, { t: caption, a: { n: name, m: file.type || "application/octet-stream", s: file.size, d: durationMs ?? null, x: sealed.nonce } });
         await api(`/conversations/${activeId}/messages`, { body: { body: text, attachmentId: attachment.id, replyTo: replyTo?.id } });
       } else {
-        const attachment = await uploadFile(activeId, file, name, durationMs);
+        const attachment = await uploadAny(activeId, file, name, durationMs, setUpPct);
         await api(`/conversations/${activeId}/messages`, { body: { attachmentId: attachment.id, body: caption, replyTo: replyTo?.id, viewOnce: viewOnce || undefined } });
       }
       setReplyTo(null);
@@ -849,6 +956,9 @@ export default function ChatApp() {
           </button>
           <button type="button" className="btn btn-ghost btn-icon" aria-label="My profile" title="My profile" onClick={() => setShowProfile(true)}>
             <Avatar name={me?.displayName ?? "Me"} size={28} userId={me?.id} v={me?.avatarV} />
+          </button>
+          <button type="button" className="btn btn-ghost btn-icon" aria-label="Search everything" title="Search messages, photos and files in all chats" onClick={() => setSearchAll(true)}>
+            <ScanSearch size={20} strokeWidth={1.8} />
           </button>
           <button
             type="button"
@@ -1243,6 +1353,12 @@ export default function ChatApp() {
                       </div>
                     )}
                     {!m.deleted && !m.poll && !m.viewOnce && (m.enc ? (plain[m.id]?.locked ? <em>🔒 Can’t open this message on this device</em> : (plain[m.id]?.text ?? "")) : withMentions(m.body))}
+                    {translations[m.id] && (
+                      <div className="quote" style={{ marginTop: 6 }}>
+                        <small className="text-muted">🌐 {LANGUAGES.find((l) => l[0] === translations[m.id].to)?.[1] ?? translations[m.id].to}</small>
+                        <div>{translations[m.id].text}</div>
+                      </div>
+                    )}
                     {m.auto && !m.deleted && <small className="text-muted" style={{ display: "block" }}>🤖 Auto-reply</small>}
                     <div className="meta" style={{ justifyContent: m.mine ? "flex-end" : "flex-start" }}>
                       {m.starred && <Star size={12} fill="currentColor" aria-label="Starred" />}
@@ -1298,6 +1414,11 @@ export default function ChatApp() {
                               {pinned?.id === m.id ? <PinOff size={14} /> : <Pin size={14} />} {pinned?.id === m.id ? "Unpin" : "Pin to top"}
                             </button>
                           )}
+                          {textOf(m) && !m.poll && (
+                            <button type="button" role="menuitem" onClick={() => { setMenuFor(null); setTrErr(""); setTrFor(m); }}>
+                              <Languages size={14} /> Translate
+                            </button>
+                          )}
                           <button type="button" role="menuitem" onClick={() => { setMenuFor(null); setRemindMsg(""); setRemindFor(m); }}>
                             <BellRing size={14} /> Remind me
                           </button>
@@ -1328,6 +1449,16 @@ export default function ChatApp() {
                       )}
                     </div>
                   )}
+                </div>
+              ))}
+              {outbox.filter((o) => o.convId === activeId).map((o) => (
+                <div key={o.clientId} className="msg mine">
+                  <div className="bubble mine" style={{ opacity: 0.75 }}>
+                    {convs.find((c) => c.id === activeId)?.encrypted ? "🔒 Secure message" : o.body}
+                    <div className="meta" style={{ justifyContent: "flex-end" }}>
+                      <Clock size={12} aria-label="Waiting to send" /> Waiting for internet…
+                    </div>
+                  </div>
                 </div>
               ))}
               {peer?.typing && (
@@ -1374,6 +1505,20 @@ export default function ChatApp() {
                 </button>
               </div>
             )}
+            {(() => {
+              const last = messages[messages.length - 1];
+              if (!last || last.mine || last.deleted || last.poll || last.viewOnce || draft.trim() || pending.length || editing) return null;
+              const sug = smartReplies(textOf(last));
+              return sug.length ? (
+                <div className="chat-tabs" role="group" aria-label="Suggested replies" style={{ padding: "0 12px 6px" }}>
+                  {sug.map((s) => (
+                    <button key={s} type="button" onClick={() => setDraft(s)}>
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              ) : null;
+            })()}
             <PendingFiles files={pending} onRemove={(i) => setPending((p) => p.filter((_, j) => j !== i))} />
             {pending.length === 1 && pending[0].type.startsWith("image/") && !active.encrypted && (
               <label className="check-row" style={{ padding: "0 14px 6px" }}>
@@ -1451,7 +1596,7 @@ export default function ChatApp() {
                   )}
                   <input
                     className="input"
-                    placeholder={busy ? "Uploading…" : pending.length ? "Add a caption…" : `Message ${active.other.displayName.split(" ")[0]}`}
+                    placeholder={busy ? (upPct > 0 && upPct < 100 ? `Uploading… ${upPct}%` : "Uploading…") : pending.length ? "Add a caption…" : `Message ${active.other.displayName.split(" ")[0]}`}
                     aria-label="Message"
                     value={draft}
                     maxLength={4000}
@@ -1502,6 +1647,42 @@ export default function ChatApp() {
         )}
       </section>
       {showProfile && <ProfilePanel keyState={keyState} onKeyState={setKeyState} onClose={() => setShowProfile(false)} onSaved={(u) => { setMe(u); loadConvs(); }} />}
+      {searchAll && <SearchAll onOpen={openFromSearch} onClose={() => setSearchAll(false)} />}
+
+      {trFor && (
+        <div className="modal-back" role="dialog" aria-modal="true" aria-label="Translate message" onClick={() => setTrFor(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h2>Translate message</h2>
+            <p className="text-muted" style={{ margin: 0 }}>“{textOf(trFor).slice(0, 120)}”</p>
+            <label>
+              Translate into{" "}
+              <select className="input" value={trTo} onChange={(e) => setTrTo(e.target.value)} aria-label="Translate into">
+                {LANGUAGES.map(([c, n]) => (
+                  <option key={c} value={c}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {!hasTranslateConsent() && (
+              <label className="check-row">
+                <input type="checkbox" checked={trAgree} onChange={(e) => setTrAgree(e.target.checked)} />
+                <span>I agree that the text of this message is sent to the free MyMemory translation service when I tap Translate. Nothing is sent automatically.</span>
+              </label>
+            )}
+            {trErr && <p role="status">{trErr}</p>}
+            <div className="modal-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => setTrFor(null)}>
+                Cancel
+              </button>
+              <button type="button" className="btn btn-primary" disabled={trBusy} onClick={runTranslate}>
+                {trBusy ? "Translating…" : "Translate"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {remindFor && (
         <div className="modal-back" role="dialog" aria-modal="true" aria-label="Remind me" onClick={() => setRemindFor(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>

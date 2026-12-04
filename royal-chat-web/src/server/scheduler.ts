@@ -1,3 +1,5 @@
+import { unlink } from "node:fs/promises";
+import path from "node:path";
 import { pool } from "./db";
 import { isBlocked, membership, otherMembers, purgeExpired } from "./conv";
 import { moderate } from "./moderation";
@@ -5,7 +7,7 @@ import { notifyMembers, notifyUsers } from "./notify";
 
 // Sends scheduled messages when their time comes. Runs inside the server process; it is started on the first
 // request after a restart and immediately sends anything that became due while the server was down.
-const g = globalThis as unknown as { __sched?: ReturnType<typeof setInterval> };
+const g = globalThis as unknown as { __sched?: ReturnType<typeof setInterval>; __cleaned?: number };
 
 async function sendReminders() {
   const { rows } = await pool.query(
@@ -19,8 +21,18 @@ async function sendReminders() {
   }
 }
 
+async function cleanUploads() {
+  const { rows } = await pool.query("DELETE FROM upload_sessions WHERE attachment_id IS NULL AND created_at < now() - interval '24 hours' RETURNING id");
+  const dir = process.env.UPLOAD_DIR ?? path.join(process.cwd(), ".uploads");
+  for (const r of rows) await unlink(path.join(dir, `tmp-${r.id}`)).catch(() => {});
+}
+
 async function tick() {
   void sendReminders().catch(() => {});
+  if (!g.__cleaned || Date.now() - g.__cleaned > 3_600_000) {
+    g.__cleaned = Date.now();
+    void cleanUploads().catch(() => {});
+  }
   try {
     const { rows } = await pool.query("UPDATE scheduled_messages SET status = 'sent' WHERE id IN (SELECT id FROM scheduled_messages WHERE status = 'pending' AND send_at <= now() ORDER BY send_at LIMIT 20 FOR UPDATE SKIP LOCKED) RETURNING id, user_id, conversation_id, body, reply_to");
     for (const r of rows) {

@@ -149,6 +149,12 @@ export async function POST(req: Request, ctx: RouteContext<"/api/conversations/[
     if (o && (await isBlocked(me.id, o.id))) return fail("You can't message this person.", 403);
   }
   const body = await readJson(req);
+  // A retry of a message that already went through (e.g. sent while offline) must not create a duplicate.
+  const clientId = typeof body?.clientId === "string" && body.clientId.length <= 64 ? body.clientId : null;
+  if (clientId) {
+    const dup = (await pool.query("SELECT id, created_at FROM messages WHERE sender_id = $1 AND client_id = $2", [me.id, clientId])).rows[0];
+    if (dup) return json({ message: { id: Number(dup.id), at: dup.created_at }, duplicate: true }, 200);
+  }
   const text = String(body?.body ?? "").trim();
   if (text.length > 4000) return fail("Message must be at most 4000 characters.");
   // In an encrypted chat the server only ever accepts ciphertext.
@@ -187,8 +193,8 @@ export async function POST(req: Request, ctx: RouteContext<"/api/conversations/[
     replyTo = rid;
   }
   const { rows } = await pool.query(
-    "INSERT INTO messages (conversation_id, sender_id, body, reply_to, attachment_id, expires_at, enc, key_version, forwarded, view_once) VALUES ($1, $2, $3, $4, $5, CASE WHEN $6::int IS NULL THEN NULL ELSE now() + make_interval(secs => $6::int) END, $7, $8, $9, $10) RETURNING id, created_at",
-    [id, me.id, text, replyTo, attachmentId, mem.disappearSecs, enc, kv, body?.forwarded === true, viewOnce],
+    "INSERT INTO messages (conversation_id, sender_id, body, reply_to, attachment_id, expires_at, enc, key_version, forwarded, view_once, client_id) VALUES ($1, $2, $3, $4, $5, CASE WHEN $6::int IS NULL THEN NULL ELSE now() + make_interval(secs => $6::int) END, $7, $8, $9, $10, $11) RETURNING id, created_at",
+    [id, me.id, text, replyTo, attachmentId, mem.disappearSecs, enc, kv, body?.forwarded === true, viewOnce, clientId],
   );
   if (!enc && text && mem.kind === "direct") void maybeAutoReply(id, me.id, text);
   if (!enc && text) void moderate(me.id, "message", text, { conversationId: id, ref: String(rows[0].id) });
