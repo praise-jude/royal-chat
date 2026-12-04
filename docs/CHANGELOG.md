@@ -1,4 +1,5 @@
 # Changelog
+- 2026-12-04: Royal Guard (abuse screening with categories, severity, learning, auto-suspend option; migration 026); plans and billing with Paystack (025); live stage guests and split screen; large admin word box; phone sign-in; free FCM push (024).
 - 2026-12-04: Phase 1 slice – folders, reminders, delivered ticks, synced drafts, voice speed (migration 022); docs added; first database backup.
 - 2026-12-04: "Saved" toast; view-once, chat lock, broadcasts, mentions, top gifters (021); follower-unlocked features (020); polls and pins (019); phone app updates.
 - Earlier: profile/settings (018), moderation (017), business (016), admin (015), status/follow (014), gifts/profiles (013) and the rest; see `db/`.

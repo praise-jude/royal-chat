@@ -45,3 +45,10 @@ Honest scale note: each phase is weeks of work. Several modules need things I ca
 
 ## 6. Rollback
 See `DEPLOYMENT_GUIDE.md` → "Rollback".
+
+## 7. Revenue and monetisation (2026-12-04)
+Built: plan catalogue, Paystack checkout, verified webhook, entitlements, storage quota (1 GB free), Business Pro limits, Verified Business review, admin Pricing and Revenue tabs. **Not tested with real money**: needs `PAYSTACK_SECRET_KEY` and a Paystack webhook pointing to `/api/billing/webhook`.
+Sellable now: Premium (monthly, yearly), Business Pro, storage packs, Verified Business. **Coming soon (feature not built, cannot be sold):** AI credits, creator tools, event ticketing fees, API access, video meetings Pro.
+
+## 8. Royal Guard
+Rule-based, on-server screening (no outside AI): categories, severity, learns from admin decisions, optional auto-suspend (default off). It is not a neural AI model.

@@ -11,5 +11,8 @@
 | `TURN_URLS`, `TURN_USER`, `TURN_PASS` | Fixed TURN server (optional; Twilio TURN is also used) |
 | `VAPID_PUBLIC`, `VAPID_PRIVATE`, `VAPID_SUBJECT` | Web push |
 | `ANTHROPIC_API_KEY` | Real AI auto-replies (not set yet) |
+| `PAYSTACK_SECRET_KEY` | Paystack payments (`sk_live_…`). Without it, checkout says payments are not switched on |
+| `APP_URL` | Public address used for payment return links (default https://chat.royalmancloud.com) |
+| `FCM_SERVICE_ACCOUNT_FILE` | Firebase service-account file for phone push (default /etc/royal-chat/fcm-service-account.json) |
 | `EXPO_PUBLIC_API_URL` | Phone app → server URL |
 Secrets live in the server's service environment (set with `/usr/local/bin/royal-chat-set-sms` for SMS keys), not in the repository.
