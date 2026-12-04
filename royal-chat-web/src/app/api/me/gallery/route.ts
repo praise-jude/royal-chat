@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fail, getUser, json } from "@/server/auth";
+import { gateError } from "@/server/gates";
 import { pool } from "@/server/db";
 
 const DIR = path.join(process.env.UPLOAD_DIR ?? path.join(process.cwd(), ".uploads"), "gallery");
@@ -10,6 +11,8 @@ const TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 export async function POST(req: Request) {
   const me = await getUser(req);
   if (!me) return fail("Not signed in.", 401);
+  const ge = await gateError(me.id, "gallery");
+  if (ge) return fail(ge, 403);
   const type = (req.headers.get("content-type") ?? "").split(";")[0].trim();
   if (!TYPES.has(type)) return fail("Use a JPEG, PNG or WebP picture.", 415);
   const n = (await pool.query("SELECT count(*)::int AS n FROM profile_photos WHERE user_id = $1", [me.id])).rows[0].n;

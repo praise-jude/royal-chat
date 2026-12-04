@@ -1,4 +1,5 @@
 import { fail, getUser, json, readJson } from "@/server/auth";
+import { gateError } from "@/server/gates";
 import { pool } from "@/server/db";
 import { moderate } from "@/server/moderation";
 
@@ -17,6 +18,8 @@ export async function GET(req: Request) {
 export async function PUT(req: Request) {
   const me = await getUser(req);
   if (!me) return fail("Not signed in.", 401);
+  const ge = await gateError(me.id, "business");
+  if (ge) return fail(ge, 403);
   const b = await readJson(req);
   const name = String(b?.name ?? "").trim();
   if (name.length < 2 || name.length > 80) return fail("Business name must be 2-80 characters.");

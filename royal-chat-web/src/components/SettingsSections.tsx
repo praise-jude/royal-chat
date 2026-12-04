@@ -578,3 +578,50 @@ export function ScheduledList() {
     </>
   );
 }
+
+type FeatureRow = { key: string; label: string; desc: string; min: number; enabled: boolean; unlocked: boolean };
+
+/** My follower count and which features are open, with progress towards the locked ones. */
+export function FeatureProgress() {
+  const [d, setD] = useState<{ followers: number; gates: FeatureRow[] } | null>(null);
+  useEffect(() => {
+    api<NonNullable<typeof d>>("/me/features")
+      .then(setD)
+      .catch(() => {});
+  }, []);
+  if (!d) return <p className="text-muted">Loading…</p>;
+  return (
+    <>
+      <p className="text-muted">
+        You have <b>{d.followers}</b> follower{d.followers === 1 ? "" : "s"}. Some features open automatically when you reach the number of followers set by the admins.
+      </p>
+      <div style={{ display: "grid", gap: 10, maxWidth: 560 }}>
+        {d.gates.map((g) => {
+          const pct = g.min ? Math.min(100, Math.round((d.followers / g.min) * 100)) : 100;
+          return (
+            <div key={g.key} className="biz-card">
+              <strong>
+                {g.unlocked ? "✅" : g.enabled ? "🔒" : "⛔"} {g.label}
+              </strong>
+              <small className="text-muted">{g.desc}</small>
+              {g.unlocked ? (
+                <small>Unlocked</small>
+              ) : !g.enabled ? (
+                <small>Switched off by the admins right now</small>
+              ) : (
+                <>
+                  <div className="gate-bar" aria-hidden="true">
+                    <i style={{ width: `${pct}%` }} />
+                  </div>
+                  <small>
+                    {d.followers} / {g.min} followers · {g.min - d.followers} more to unlock
+                  </small>
+                </>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}

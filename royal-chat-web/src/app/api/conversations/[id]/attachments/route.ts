@@ -5,6 +5,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import path from "node:path";
 import { fail, getUser, json, tooMany } from "@/server/auth";
+import { gateError } from "@/server/gates";
 import { pool } from "@/server/db";
 import { membership } from "@/server/conv";
 
@@ -32,6 +33,10 @@ export async function POST(req: Request, ctx: RouteContext<"/api/conversations/[
   } catch {}
   const typeHeader = (req.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
   const mime = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(typeHeader) && typeHeader.length <= 100 ? typeHeader : "application/octet-stream";
+  if (mime.startsWith("audio/") && req.headers.get("x-duration-ms")) {
+    const ge = await gateError(me.id, "voice_notes");
+    if (ge) return fail(ge, 403);
+  }
   const dur = Number(req.headers.get("x-duration-ms") ?? "");
   const durationMs = Number.isFinite(dur) && dur > 0 && dur < 3_600_000 ? Math.round(dur) : null;
 

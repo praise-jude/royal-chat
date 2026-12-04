@@ -12,6 +12,8 @@ export default function StoryViewer({ group, onClose, onChanged }: { group: Stat
   const [items, setItems] = useState(group.statuses);
   const [viewers, setViewers] = useState<Viewer[] | null>(null);
   const [paused, setPaused] = useState(false);
+  const [reply, setReply] = useState("");
+  const [sent, setSent] = useState("");
   const cur = items[Math.min(i, items.length - 1)];
 
   // Mark as seen; move on by itself after 6 seconds.
@@ -24,6 +26,19 @@ export default function StoryViewer({ group, onClose, onChanged }: { group: Stat
     const t = setTimeout(() => (i < items.length - 1 ? setI(i + 1) : onClose()), 6000);
     return () => clearTimeout(t);
   }, [i, items.length, paused, onClose, cur]);
+
+  async function sendReply() {
+    const text = reply.trim();
+    if (!text) return;
+    try {
+      await api(`/updates/${cur.id}/reply`, { body: { text } });
+      setReply("");
+      setSent("Sent ✓");
+    } catch (e) {
+      setSent((e as Error).message);
+    }
+    setTimeout(() => setSent(""), 2500);
+  }
 
   async function like() {
     if (!cur) return;
@@ -85,9 +100,29 @@ export default function StoryViewer({ group, onClose, onChanged }: { group: Stat
               </button>
             </>
           ) : (
+            <>
+              <input
+                className="input"
+                style={{ flex: 1, minWidth: 0 }}
+                placeholder="Reply privately…"
+                aria-label="Reply to this status"
+                maxLength={1000}
+                value={reply}
+                onFocus={() => setPaused(true)}
+                onBlur={() => setPaused(false)}
+                onChange={(e) => setReply(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && sendReply()}
+              />
+              {reply.trim() && (
+                <button type="button" className="btn btn-primary" onClick={sendReply}>
+                  Send
+                </button>
+              )}
+              {sent && <small role="status">{sent}</small>}
             <button type="button" className={`btn ${cur.liked ? "btn-primary" : "btn-secondary"}`} aria-pressed={cur.liked} onClick={like}>
               <Heart size={16} fill={cur.liked ? "currentColor" : "none"} /> {cur.liked ? "Liked" : "Like"} {cur.likes > 0 ? `· ${cur.likes}` : ""}
             </button>
+            </>
           )}
         </div>
         {viewers && (

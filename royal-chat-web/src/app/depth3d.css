@@ -315,3 +315,5 @@
 .pinned-banner { display: flex; align-items: center; gap: 6px; padding: 4px 10px; background: rgba(111, 134, 255, 0.16); border-bottom: 1px solid rgba(160, 176, 255, 0.2); }
 .pinned-banner > button:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; background: none; border: 0; color: inherit; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .pinned-banner > button:first-child span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gate-bar { height: 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.gate-bar i { display: block; height: 100%; background: linear-gradient(90deg, #6f86ff, #b38bff); }

@@ -21,7 +21,7 @@ type Report = { id: number; reason: string; details: string | null; status: stri
 type Flag = { id: number; source: string; excerpt: string; terms: string[]; status: string; at: string; user: { id: string; username: string; name: string; suspended: boolean }; thisWeek: number };
 type ALive = { id: string; title: string; host: { id: string; name: string }; viewers: number; startedAt: number; coins: number };
 
-const TABS = ["Overview", "Members", "Flagged", "Lives", "Reports", "Announce", "Activity log"] as const;
+const TABS = ["Overview", "Members", "Flagged", "Lives", "Features", "Reports", "Announce", "Activity log"] as const;
 type Tab = (typeof TABS)[number];
 
 function Stat({ label, value, sub }: { label: string; value: number | string; sub?: string }) {
@@ -51,6 +51,7 @@ export default function AdminView() {
   const [fstatus, setFstatus] = useState("open");
   const [words, setWords] = useState<string[]>([]);
   const [newWord, setNewWord] = useState("");
+  const [feats, setFeats] = useState<{ key: string; label: string; desc: string; min: number; enabled: boolean }[]>([]);
   const [msg, setMsg] = useState("");
 
   const guard = useCallback(async <T,>(fn: () => Promise<T>): Promise<T | null> => {
@@ -92,6 +93,7 @@ export default function AdminView() {
       if (tab === "Members") void loadUsers();
       if (tab === "Lives") void loadLives();
       if (tab === "Reports") void loadReports();
+      if (tab === "Features") void guard(() => api<{ features: typeof feats }>("/admin/features")).then((r) => r && setFeats(r.features));
       if (tab === "Announce") void guard(() => api<{ announcements: typeof ann }>("/admin/announcements")).then((r) => r && setAnn(r.announcements));
       if (tab === "Activity log") void guard(() => api<{ log: typeof log }>("/admin/log")).then((r) => r && setLog(r.log));
     }, tab === "Members" ? 250 : 0);
@@ -306,6 +308,46 @@ export default function AdminView() {
               <button type="button" className="btn btn-secondary" onClick={() => act(() => api(`/admin/lives/${l.id}`, { method: "DELETE" }), "Live ended.", loadLives)}>
                 End live
               </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === "Features" && (
+        <div className="admin-table">
+          <p className="text-muted">Choose how many followers a member needs before each feature opens by itself. 0 means everyone. Admins always have every feature.</p>
+          {feats.map((f) => (
+            <div key={f.key} className="admin-user">
+              <div>
+                <strong>{f.label}</strong>
+                <small className="text-muted" style={{ display: "block" }}>
+                  {f.desc}
+                </small>
+              </div>
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <label className="text-muted" style={{ fontSize: 13 }}>
+                  Followers needed{" "}
+                  <input
+                    className="input"
+                    type="number"
+                    min={0}
+                    aria-label={`Followers needed for ${f.label}`}
+                    style={{ width: 90 }}
+                    value={f.min}
+                    onChange={(e) => setFeats(feats.map((x) => (x.key === f.key ? { ...x, min: Math.max(0, Math.floor(Number(e.target.value) || 0)) } : x)))}
+                  />
+                </label>
+                <label style={{ fontSize: 13 }}>
+                  <input type="checkbox" checked={f.enabled} onChange={(e) => setFeats(feats.map((x) => (x.key === f.key ? { ...x, enabled: e.target.checked } : x)))} /> On
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => act(() => api("/admin/features", { method: "PUT", body: { key: f.key, min: f.min, enabled: f.enabled } }), `${f.label} saved.`, async () => {})}
+                >
+                  Save
+                </button>
+              </div>
             </div>
           ))}
         </div>

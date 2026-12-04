@@ -1,4 +1,5 @@
 import { fail, getUser, json, readJson } from "@/server/auth";
+import { gateError } from "@/server/gates";
 import { pool } from "@/server/db";
 import { isBlocked, membership, otherMembers } from "@/server/conv";
 import { moderate } from "@/server/moderation";
@@ -8,6 +9,8 @@ import { notifyMembers } from "@/server/notify";
 export async function POST(req: Request, ctx: RouteContext<"/api/conversations/[id]/polls">) {
   const me = await getUser(req);
   if (!me) return fail("Not signed in.", 401);
+  const ge = await gateError(me.id, "polls");
+  if (ge) return fail(ge, 403);
   const { id } = await ctx.params;
   const mem = await membership(id, me.id);
   if (!mem) return fail("Conversation not found.", 404);

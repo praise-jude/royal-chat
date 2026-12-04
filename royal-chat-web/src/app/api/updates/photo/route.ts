@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fail, getUser, json } from "@/server/auth";
+import { gateError } from "@/server/gates";
 import { pool } from "@/server/db";
 import { moderate } from "@/server/moderation";
 
@@ -11,6 +12,8 @@ const TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 export async function POST(req: Request) {
   const me = await getUser(req);
   if (!me) return fail("Not signed in.", 401);
+  const ge = await gateError(me.id, "photo_status");
+  if (ge) return fail(ge, 403);
   const type = (req.headers.get("content-type") ?? "").split(";")[0].trim();
   if (!TYPES.has(type)) return fail("Use a JPEG, PNG or WebP picture.", 415);
   const buf = Buffer.from(await req.arrayBuffer());

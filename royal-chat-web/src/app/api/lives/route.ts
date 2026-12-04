@@ -1,4 +1,5 @@
 import { fail, getUser, json, readJson, tooMany } from "@/server/auth";
+import { gateError } from "@/server/gates";
 import { pool } from "@/server/db";
 import { moderate } from "@/server/moderation";
 import { notifyUsers } from "@/server/notify";
@@ -24,6 +25,8 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const me = await getUser(req);
   if (!me) return fail("Not signed in.", 401);
+  const ge = await gateError(me.id, "live");
+  if (ge) return fail(ge, 403);
   if (tooMany(`golive:${me.id}`, 30)) return fail("Too many tries. Wait a few minutes.", 429);
   const title = String((await readJson(req))?.title ?? "").trim().slice(0, 80) || `${me.displayName.split(" ")[0]}'s live`;
   const l = startLive({ id: me.id, name: me.displayName }, title);

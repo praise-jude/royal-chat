@@ -1,6 +1,7 @@
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fail, getUser, json } from "@/server/auth";
+import { gateError } from "@/server/gates";
 import { pool } from "@/server/db";
 
 const DIR = path.join(process.env.UPLOAD_DIR ?? path.join(process.cwd(), ".uploads"), "music");
@@ -10,6 +11,8 @@ const TYPES = new Set(["audio/mpeg", "audio/mp4", "audio/x-m4a", "audio/aac", "a
 export async function PUT(req: Request) {
   const me = await getUser(req);
   if (!me) return fail("Not signed in.", 401);
+  const ge = await gateError(me.id, "music");
+  if (ge) return fail(ge, 403);
   const type = (req.headers.get("content-type") ?? "").split(";")[0].trim();
   if (!TYPES.has(type)) return fail("Use an MP3, M4A, AAC, OGG or WAV file.", 415);
   const buf = Buffer.from(await req.arrayBuffer());
