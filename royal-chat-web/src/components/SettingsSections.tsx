@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Check, Clock, Copy, Crown, Plus, Share2, Trash2 } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import MemberProfile from "@/components/MemberProfile";
+import ProfileMedia from "@/components/ProfileMedia";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import { LANGS, setLang, useLang } from "@/lib/i18n";
 import { api, shortTime, timeLabel, type Person } from "@/lib/api";
@@ -949,6 +950,26 @@ export function EmailSettings() {
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Profile pictures and the profile song, right inside Edit info so they are easy to find. */
+export function MyProfileMedia() {
+  const [id, setId] = useState("");
+  useEffect(() => {
+    api<{ user: { id: string } }>("/me")
+      .then((r) => setId(r.user.id))
+      .catch(() => {});
+  }, []);
+  if (!id) return null;
+  return (
+    <div style={{ maxWidth: 520, marginTop: 16 }}>
+      <h3 style={{ margin: "0 0 4px" }}>Pictures &amp; profile song</h3>
+      <p className="text-muted" style={{ marginTop: 0 }}>
+        Add up to 12 pictures and one song (MP3, M4A, AAC, OGG or WAV, up to 8 MB). People who open your profile can play your song.
+      </p>
+      <ProfileMedia userId={id} />
     </div>
   );
 }
