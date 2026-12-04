@@ -23,6 +23,11 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/conversations/
     if (b.locked && !(await pool.query("SELECT 1 FROM users WHERE id = $1 AND chat_pin_hash IS NOT NULL", [me.id])).rowCount) return fail("Set a chat PIN first (Settings → Chat lock).", 400);
     await pool.query("UPDATE conversation_members SET locked = $3 WHERE conversation_id = $1 AND user_id = $2", [id, me.id, b.locked]);
   }
+  if (typeof b.draft === "string") {
+    const mem = await membership(id, me.id);
+    // Drafts are stored readable on the server, so secure (encrypted) chats keep theirs on the device only.
+    if (!mem?.encrypted) await pool.query("UPDATE conversation_members SET draft = $3 WHERE conversation_id = $1 AND user_id = $2", [id, me.id, b.draft.slice(0, 4000) || null]);
+  }
   if (typeof b.muted === "boolean") await pool.query("UPDATE conversation_members SET muted = $3 WHERE conversation_id = $1 AND user_id = $2", [id, me.id, b.muted]);
   if (typeof b.archived === "boolean")
     await pool.query("UPDATE conversation_members SET archived = $3, pinned_at = CASE WHEN $3 THEN NULL ELSE pinned_at END WHERE conversation_id = $1 AND user_id = $2", [id, me.id, b.archived]);

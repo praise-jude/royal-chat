@@ -40,12 +40,13 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
       [id, me.id],
     );
   }
+  await pool.query("UPDATE messages SET delivered_at = now() WHERE conversation_id = $1 AND sender_id <> $2 AND delivered_at IS NULL", [id, me.id]);
   await pool.query(
     "UPDATE conversation_members SET last_read_id = COALESCE((SELECT max(id) FROM messages WHERE conversation_id = $1), 0) WHERE conversation_id = $1 AND user_id = $2",
     [id, me.id],
   );
   const { rows } = await pool.query(
-    `SELECT m.id, m.sender_id, m.body, m.created_at, m.read_at, m.deleted_at, m.reply_to, m.edited_at, m.forwarded, m.expires_at, m.enc, m.key_version, m.auto, m.view_once, m.view_once_opened_at,
+    `SELECT m.id, m.sender_id, m.body, m.created_at, m.read_at, m.deleted_at, m.reply_to, m.edited_at, m.forwarded, m.expires_at, m.enc, m.key_version, m.auto, m.view_once, m.view_once_opened_at, m.delivered_at,
             EXISTS (SELECT 1 FROM message_stars st WHERE st.message_id = m.id AND st.user_id = $2) AS starred,
             u.display_name AS sender_name, u.verified AS sender_verified,
             a.id AS att_id, a.name AS att_name, a.mime AS att_mime, a.size AS att_size, a.duration_ms AS att_duration,
@@ -100,6 +101,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/conversations/[i
         deleted,
         at: r.created_at,
         read: !!r.read_at,
+        delivered: !!r.delivered_at || !!r.read_at,
         enc: !!r.enc,
         auto: !!r.auto,
         kv: r.key_version,

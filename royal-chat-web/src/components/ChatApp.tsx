@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, ArrowLeft, Ban, Bell, BellOff, Clock, Gift as GiftIcon, UserPlus, Check, CheckCheck, CornerUpLeft, FileText, Forward, Info, Lock, Mic, MoreHorizontal, Paperclip, Pencil, Phone, Pin, PinOff, BarChart3, Plus, Eye, LockKeyhole, Search, Send, SquarePen, Star, Timer, Trash2, Users, Video, X } from "lucide-react";
+import { Archive, ArrowLeft, Ban, Bell, BellOff, Clock, Gift as GiftIcon, UserPlus, Check, CheckCheck, CornerUpLeft, FileText, Forward, Info, Lock, Mic, MoreHorizontal, Paperclip, Pencil, Phone, Pin, PinOff, BarChart3, Plus, Eye, LockKeyhole, FolderPlus, BellRing, Search, Send, SquarePen, Star, Timer, Trash2, Users, Video, X } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import ForwardDialog from "@/components/ForwardDialog";
 import FriendsPanel from "@/components/FriendsPanel";
@@ -52,7 +52,7 @@ function EncAttachment({ convId, attachmentId, file }: { convId: string; attachm
     // eslint-disable-next-line @next/next/no-img-element
     <img className="att-img" src={url} alt={file.n} />
   );
-  if (file.m.startsWith("audio/")) return <audio className="att-audio" controls src={url} aria-label="Voice message" />;
+  if (file.m.startsWith("audio/")) return <AudioPlayer src={url} label="Voice message" />;
   if (/^video\/(mp4|webm|quicktime)$/.test(file.m)) return <video className="att-img" controls src={url} />;
   return (
     <a className="att-file" href={url} download={file.n}>
@@ -99,6 +99,25 @@ function ViewOnce({ m }: { m: ChatMessage }) {
   );
 }
 
+/** Voice note / audio with a playback speed button (1x, 1.5x, 2x). */
+function AudioPlayer({ src, label }: { src: string; label: string }) {
+  const el = useRef<HTMLAudioElement>(null);
+  const [rate, setRate] = useState(1);
+  const next = () => {
+    const r = rate === 1 ? 1.5 : rate === 1.5 ? 2 : 1;
+    setRate(r);
+    if (el.current) el.current.playbackRate = r;
+  };
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 6, maxWidth: "100%" }}>
+      <audio ref={el} className="att-audio" controls preload="none" src={src} aria-label={label} onPlay={() => el.current && (el.current.playbackRate = rate)} />
+      <button type="button" className="btn btn-ghost" style={{ minHeight: 30, padding: "0 8px", fontSize: 12 }} aria-label={`Playback speed ${rate}x. Change speed`} onClick={next}>
+        {rate}×
+      </button>
+    </span>
+  );
+}
+
 function AttachmentView({ a }: { a: Attachment }) {
   const src = `/api/attachments/${a.id}`;
   if (/^image\/(jpeg|png|gif|webp)$/.test(a.mime))
@@ -108,7 +127,7 @@ function AttachmentView({ a }: { a: Attachment }) {
         <img src={src} alt={a.name} loading="lazy" />
       </a>
     );
-  if (a.mime.startsWith("audio/")) return <audio className="att-audio" controls preload="none" src={src} aria-label="Voice message" />;
+  if (a.mime.startsWith("audio/")) return <AudioPlayer src={src} label="Voice message" />;
   if (/^video\/(mp4|webm|quicktime)$/.test(a.mime)) return <video className="att-img" controls preload="metadata" src={src} />;
   return (
     <a className="att-file" href={src} download={a.name}>
@@ -156,7 +175,10 @@ export default function ChatApp() {
   const [pollMulti, setPollMulti] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [followingIds, setFollowingIds] = useState<string[]>([]);
-  const [filter, setFilter] = useState<"all" | "unread" | "people" | "groups">("all");
+  const [filter, setFilter] = useState<string>("all");
+  const [folders, setFolders] = useState<{ id: string; name: string; chats: string[] }[]>([]);
+  const [remindFor, setRemindFor] = useState<ChatMessage | null>(null);
+  const [remindMsg, setRemindMsg] = useState("");
   const [schedOpen, setSchedOpen] = useState(false);
   const [schedAt, setSchedAt] = useState("");
   const [schedMsg, setSchedMsg] = useState("");
@@ -190,6 +212,49 @@ export default function ChatApp() {
   const [dragging, setDragging] = useState(false);
   const thread = useRef<HTMLDivElement>(null);
   const lastTyping = useRef(0);
+
+  const loadFolders = useCallback(() => {
+    api<{ folders: { id: string; name: string; chats: string[] }[] }>("/folders")
+      .then((r) => setFolders(r.folders))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(loadFolders, 0);
+    return () => clearTimeout(t);
+  }, [loadFolders]);
+
+  async function newFolder() {
+    const name = window.prompt("Folder name (for example Work, Family, Customers)");
+    if (!name?.trim()) return;
+    try {
+      await api("/folders", { body: { name } });
+      loadFolders();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  async function toggleInFolder(f: { id: string; chats: string[] }) {
+    if (!activeId) return;
+    setHeadMenu(false);
+    try {
+      await api(`/folders/${f.id}/chats`, { method: "PUT", body: { conversationId: activeId, add: !f.chats.includes(activeId) } });
+      loadFolders();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  async function remindAt(m: ChatMessage, when: Date) {
+    try {
+      await api("/reminders", { body: { conversationId: activeId, messageId: m.id, remindAt: when.toISOString() } });
+      setRemindMsg("Reminder set ⏰");
+      setTimeout(() => {
+        setRemindFor(null);
+        setRemindMsg("");
+      }, 1200);
+    } catch (e) {
+      setRemindMsg((e as Error).message);
+    }
+  }
 
   const loadConvs = useCallback(async () => {
     try {
@@ -306,6 +371,29 @@ export default function ChatApp() {
   useEffect(() => {
     activeRef.current = activeId;
   }, [activeId]);
+
+  // Drafts follow you between devices: load the saved draft when a chat opens, save changes shortly after typing stops.
+  const convsRef = useRef(convs);
+  useEffect(() => {
+    convsRef.current = convs;
+  }, [convs]);
+  const draftSaved = useRef<{ id: string | null; text: string }>({ id: null, text: "" });
+  useEffect(() => {
+    const c = convsRef.current.find((x) => x.id === activeId);
+    const text = c && !c.encrypted && !c.lockedNow ? (c.draft ?? "") : "";
+    draftSaved.current = { id: activeId, text };
+    setDraft(text);
+  }, [activeId]);
+  useEffect(() => {
+    if (!activeId || editing) return;
+    const c = convsRef.current.find((x) => x.id === activeId);
+    if (!c || c.encrypted || c.lockedNow || draftSaved.current.id !== activeId || draftSaved.current.text === draft) return;
+    const t = setTimeout(() => {
+      draftSaved.current = { id: activeId, text: draft };
+      api(`/conversations/${activeId}/prefs`, { method: "PATCH", body: { draft } }).catch(() => {});
+    }, 800);
+    return () => clearTimeout(t);
+  }, [draft, activeId, editing]);
   useEffect(() => {
     if (keyState !== "ready") return;
     const t = setTimeout(pull, 0);
@@ -358,9 +446,10 @@ export default function ChatApp() {
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     const pool = q ? convs : convs.filter((c) => c.archived === showArchived);
-    const byTab = pool.filter((c) => (filter === "unread" ? c.unread > 0 : filter === "people" ? c.kind === "direct" : filter === "groups" ? c.kind === "group" : true));
+    const folder = filter.startsWith("folder:") ? folders.find((f) => f.id === filter.slice(7)) : null;
+    const byTab = pool.filter((c) => (folder ? folder.chats.includes(c.id) : filter === "unread" ? c.unread > 0 : filter === "people" ? c.kind === "direct" : filter === "groups" ? c.kind === "group" : true));
     return q ? byTab.filter((c) => c.other.displayName.toLowerCase().includes(q) || c.other.username.includes(q)) : byTab;
-  }, [convs, query, showArchived, filter]);
+  }, [convs, query, showArchived, filter, folders]);
   const unreadTotal = convs.filter((c) => !c.archived).reduce((n, c) => n + (c.unread > 0 ? 1 : 0), 0);
   const shownResults = active?.encrypted
     ? searchQ.trim().length < 2
@@ -868,6 +957,14 @@ export default function ChatApp() {
                 {k === "unread" && unreadTotal > 0 && <b>{unreadTotal}</b>}
               </button>
             ))}
+            {folders.map((f) => (
+              <button key={f.id} type="button" role="tab" aria-selected={filter === `folder:${f.id}`} onClick={() => setFilter(`folder:${f.id}`)} onDoubleClick={() => window.confirm(`Delete the folder "${f.name}"? Your chats stay.`) && api(`/folders/${f.id}`, { method: "DELETE" }).then(() => { setFilter("all"); loadFolders(); })}>
+                📁 {f.name}
+              </button>
+            ))}
+            <button type="button" role="tab" aria-selected="false" aria-label="New folder" title="New folder" onClick={newFolder}>
+              +
+            </button>
           </div>
         )}
         {announcement && (
@@ -1004,6 +1101,11 @@ export default function ChatApp() {
                     <button type="button" role="menuitem" onClick={() => setPrefs({ pinned: !active.pinned })}>
                       <Pin size={14} /> {active.pinned ? "Unpin chat" : "Pin chat"}
                     </button>
+                    {folders.map((f) => (
+                      <button key={f.id} type="button" role="menuitem" onClick={() => toggleInFolder(f)}>
+                        <FolderPlus size={14} /> {f.chats.includes(active.id) ? `Remove from ${f.name}` : `Add to ${f.name}`}
+                      </button>
+                    ))}
                     <button type="button" role="menuitem" onClick={() => setPrefs({ locked: !active.locked })}>
                       <LockKeyhole size={14} /> {active.locked ? "Unlock chat" : "Lock chat"}
                     </button>
@@ -1147,7 +1249,7 @@ export default function ChatApp() {
                       {m.edited && !m.deleted && <span>edited</span>}
                       {m.expiresAt && !m.deleted && <Timer size={12} aria-label="Disappearing message" />}
                       {shortTime(m.at)}
-                      {m.mine && !m.deleted && (m.read ? <CheckCheck size={14} aria-label="Read" /> : <Check size={14} aria-label="Sent" />)}
+                      {m.mine && !m.deleted && (m.read ? <CheckCheck size={14} className="tick-read" aria-label="Read" /> : m.delivered ? <CheckCheck size={14} aria-label="Delivered" /> : <Check size={14} aria-label="Sent" />)}
                     </div>
                   </div>
                   {m.reactions.length > 0 && (
@@ -1196,6 +1298,9 @@ export default function ChatApp() {
                               {pinned?.id === m.id ? <PinOff size={14} /> : <Pin size={14} />} {pinned?.id === m.id ? "Unpin" : "Pin to top"}
                             </button>
                           )}
+                          <button type="button" role="menuitem" onClick={() => { setMenuFor(null); setRemindMsg(""); setRemindFor(m); }}>
+                            <BellRing size={14} /> Remind me
+                          </button>
                           <button type="button" role="menuitem" onClick={() => star(m)}>
                             <Star size={14} /> {m.starred ? "Unstar" : "Star"}
                           </button>
@@ -1397,6 +1502,26 @@ export default function ChatApp() {
         )}
       </section>
       {showProfile && <ProfilePanel keyState={keyState} onKeyState={setKeyState} onClose={() => setShowProfile(false)} onSaved={(u) => { setMe(u); loadConvs(); }} />}
+      {remindFor && (
+        <div className="modal-back" role="dialog" aria-modal="true" aria-label="Remind me" onClick={() => setRemindFor(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h2>Remind me about this message</h2>
+            {(() => {
+              const now = new Date();
+              const at = (d: number, h: number) => { const x = new Date(now); x.setDate(x.getDate() + d); x.setHours(h, 0, 0, 0); return x; };
+              const tonight = at(0, 20).getTime() > now.getTime() + 60_000 ? at(0, 20) : at(1, 20);
+              return ([["In 1 hour", new Date(now.getTime() + 3_600_000)], ["Tonight 8pm", tonight], ["Tomorrow 9am", at(1, 9)], ["In 3 days", at(3, 9)], ["Next week", at(7, 9)]] as const).map(([label, when]) => (
+                <button key={label} type="button" className="btn btn-secondary" style={{ justifyContent: "space-between" }} onClick={() => remindAt(remindFor, when)}>
+                  <span>{label}</span>
+                  <small className="text-muted">{when.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}</small>
+                </button>
+              ));
+            })()}
+            {remindMsg && <p role="status">{remindMsg}</p>}
+          </div>
+        </div>
+      )}
+
       {pollOpen && (
         <div className="modal-back" role="dialog" aria-modal="true" aria-label="Create a poll" onClick={() => setPollOpen(false)}>
           <div className="modal poll-modal" onClick={(e) => e.stopPropagation()}>

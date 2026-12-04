@@ -7,7 +7,7 @@ export async function GET(req: Request) {
   const me = await getUser(req);
   if (!me) return fail("Not signed in.", 401);
   const { rows } = await pool.query(
-    `SELECT c.id, c.kind, c.title, c.disappear_secs, c.encrypted, me.pinned_at, me.muted, me.archived, me.locked, o.id AS other_id, o.username, o.display_name, o.last_seen, o.about, o.avatar_v, o.show_last_seen, o.verified,
+    `SELECT c.id, c.kind, c.title, c.disappear_secs, c.encrypted, me.pinned_at, me.muted, me.archived, me.locked, me.draft, o.id AS other_id, o.username, o.display_name, o.last_seen, o.about, o.avatar_v, o.show_last_seen, o.verified,
             (SELECT count(*) FROM conversation_members WHERE conversation_id = c.id)::int AS member_count,
             lm.body AS last_body, lm.created_at AS last_at, lm.sender_id AS last_sender, lm.deleted_at AS last_deleted,
             lm.mime AS last_mime, lm.enc AS last_enc, lm.sender_name AS last_sender_name,
@@ -29,6 +29,8 @@ export async function GET(req: Request) {
     [me.id],
   );
   const unlocked = await sessionUnlocked(req);
+  // Having the chat list open means new messages have reached this device: mark them delivered.
+  void pool.query("UPDATE messages m SET delivered_at = now() FROM conversation_members cm WHERE cm.user_id = $1 AND cm.conversation_id = m.conversation_id AND m.delivered_at IS NULL AND m.sender_id <> $1", [me.id]).catch(() => {});
   const label = (body: string, mime: string | null) =>
     body || (!mime ? "" : mime.startsWith("image/") ? "📷 Photo" : mime.startsWith("audio/") ? "🎤 Voice message" : mime.startsWith("video/") ? "🎬 Video" : "📎 File");
   return json({
@@ -45,6 +47,7 @@ export async function GET(req: Request) {
         muted: r.muted,
         archived: r.archived,
         locked: !!r.locked,
+        draft: r.encrypted || r.locked ? "" : (r.draft ?? ""),
         lockedNow: !!r.locked && !unlocked,
         disappearSecs: r.disappear_secs,
         encrypted: r.encrypted,

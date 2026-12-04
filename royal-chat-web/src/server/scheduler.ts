@@ -1,13 +1,26 @@
 import { pool } from "./db";
 import { isBlocked, membership, otherMembers, purgeExpired } from "./conv";
 import { moderate } from "./moderation";
-import { notifyMembers } from "./notify";
+import { notifyMembers, notifyUsers } from "./notify";
 
 // Sends scheduled messages when their time comes. Runs inside the server process; it is started on the first
 // request after a restart and immediately sends anything that became due while the server was down.
 const g = globalThis as unknown as { __sched?: ReturnType<typeof setInterval> };
 
+async function sendReminders() {
+  const { rows } = await pool.query(
+    `UPDATE message_reminders SET status = 'sent'
+     WHERE id IN (SELECT id FROM message_reminders WHERE status = 'pending' AND remind_at <= now() ORDER BY remind_at LIMIT 50 FOR UPDATE SKIP LOCKED)
+     RETURNING user_id, conversation_id, message_id`,
+  );
+  for (const r of rows) {
+    const m = (await pool.query("SELECT enc, left(body, 100) AS body FROM messages WHERE id = $1 AND deleted_at IS NULL", [r.message_id])).rows[0];
+    await notifyUsers([r.user_id], "⏰ Reminder", m ? (m.enc ? "A message you wanted to come back to" : m.body || "A message you wanted to come back to") : "A message you wanted to come back to (it was deleted)", r.conversation_id, false).catch(() => {});
+  }
+}
+
 async function tick() {
+  void sendReminders().catch(() => {});
   try {
     const { rows } = await pool.query("UPDATE scheduled_messages SET status = 'sent' WHERE id IN (SELECT id FROM scheduled_messages WHERE status = 'pending' AND send_at <= now() ORDER BY send_at LIMIT 20 FOR UPDATE SKIP LOCKED) RETURNING id, user_id, conversation_id, body, reply_to");
     for (const r of rows) {

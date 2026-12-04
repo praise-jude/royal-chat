@@ -15,6 +15,7 @@ export type Conversation = {
   encrypted: boolean;
   locked?: boolean;
   lockedNow?: boolean;
+  draft?: string;
 };
 export type Attachment = { id: string; name: string; mime: string; size: number; durationMs: number | null };
 export type Poll = { question: string; multi: boolean; voters: number; options: { text: string; votes: number; mine: boolean }[] };
@@ -29,6 +30,7 @@ export type ChatMessage = {
   deleted: boolean;
   at: string;
   read: boolean;
+  delivered?: boolean;
   enc: boolean;
   auto?: boolean;
   kv: number | null;
