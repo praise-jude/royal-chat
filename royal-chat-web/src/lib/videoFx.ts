@@ -199,6 +199,33 @@ export function presetBackgrounds(): { id: string; name: string; url: string }[]
     c.fillStyle = g;
     c.fillRect(0, 0, 960, 540);
   };
+  const stars = (c: CanvasRenderingContext2D, w: number, h: number, n: number, seed: number) => {
+    for (let i = 0; i < n; i++) {
+      const x = ((i * 7919 + seed * 131) % 1000) / 1000 * w;
+      const y = ((i * 104729 + seed * 977) % 1000) / 1000 * h * 0.85;
+      c.fillStyle = `rgba(255,255,255,${0.35 + ((i * 31) % 65) / 100})`;
+      c.fillRect(x, y, 1 + (i % 3 === 0 ? 1 : 0), 1 + (i % 3 === 0 ? 1 : 0));
+    }
+  };
+  const ridge = (c: CanvasRenderingContext2D, w: number, h: number, col: string, base: number, waves: number) => {
+    c.fillStyle = col;
+    c.beginPath();
+    c.moveTo(0, h);
+    for (let x = 0; x <= w; x += 12) c.lineTo(x, h * base - Math.abs(Math.sin(x / w * waves * Math.PI + base * 5)) * h * 0.16 - Math.sin(x / 61) * 6);
+    c.lineTo(w, h);
+    c.closePath();
+    c.fill();
+  };
+  const towers = (c: CanvasRenderingContext2D, w: number, h: number, col: string, n: number, seed: number, lit: string) => {
+    for (let i = 0; i < n; i++) {
+      const bw = w / n;
+      const bh = h * (0.28 + ((i * 53 + seed * 29) % 40) / 100);
+      c.fillStyle = col;
+      c.fillRect(i * bw, h - bh, bw - 4, bh);
+      c.fillStyle = lit;
+      for (let y = h - bh + 12; y < h - 10; y += 22) for (let x = i * bw + 8; x < i * bw + bw - 14; x += 18) if (((x * 7 + y * 13) % 5) < 2) c.fillRect(x, y, 6, 9);
+    }
+  };
   return [
     make("royal", "Royal night", (c, w, h) => {
       grad([[0, "#0b1030"], [1, "#3b2a8c"]])(c, w, h);
@@ -228,6 +255,74 @@ export function presetBackgrounds(): { id: string; name: string; url: string }[]
     make("gold", "Gold", (c, w, h) => {
       grad([[0, "#fff1b8"], [0.5, "#e0a82e"], [1, "#6b4510"]], 0.4)(c, w, h);
       glow(c, 500, 200, 300, "rgba(255,255,255,.4)");
+    }),
+    make("aurora", "Aurora", (c, w, h) => {
+      grad([[0, "#020617"], [1, "#0b2a4a"]], 0.1)(c, w, h);
+      stars(c, w, h, 90, 7);
+      glow(c, 260, 200, 330, "rgba(60,255,170,.5)");
+      glow(c, 620, 150, 300, "rgba(120,90,255,.5)");
+      glow(c, 860, 260, 220, "rgba(60,220,255,.4)");
+      ridge(c, w, h, "#04101c", 0.82, 3);
+    }),
+    make("neon", "Neon city", (c, w, h) => {
+      grad([[0, "#12002b"], [0.6, "#4a0e6b"], [1, "#ff4fa3"]], 0.1)(c, w, h);
+      glow(c, 480, 400, 330, "rgba(255,120,200,.5)");
+      towers(c, w, h, "#0a0518", 11, 5, "rgba(255,230,120,.8)");
+    }),
+    make("galaxy", "Galaxy", (c, w, h) => {
+      grad([[0, "#05030f"], [1, "#1a0b3d"]], 0.5)(c, w, h);
+      glow(c, 300, 260, 380, "rgba(150,80,255,.5)");
+      glow(c, 680, 200, 300, "rgba(60,140,255,.4)");
+      glow(c, 520, 300, 160, "rgba(255,180,230,.3)");
+      stars(c, w, h, 220, 3);
+    }),
+    make("rose", "Rose gold", (c, w, h) => {
+      grad([[0, "#ffe3e3"], [0.5, "#f4a6a6"], [1, "#b76e79"]], 0.35)(c, w, h);
+      glow(c, 700, 120, 260, "rgba(255,255,255,.6)");
+      glow(c, 150, 440, 240, "rgba(255,210,180,.5)");
+    }),
+    make("tropical", "Tropical", (c, w, h) => {
+      grad([[0, "#9bf1ff"], [0.5, "#35c4b0"], [1, "#0b6e5a"]], 0.15)(c, w, h);
+      glow(c, 780, 110, 190, "rgba(255,245,170,.85)");
+      c.fillStyle = "rgba(250,230,160,.9)";
+      c.fillRect(0, h * 0.82, w, h * 0.18);
+      ridge(c, w, h, "rgba(10,90,70,.7)", 0.7, 2);
+    }),
+    make("blossom", "Cherry blossom", (c, w, h) => {
+      grad([[0, "#fff0f5"], [1, "#f7b6cf"]], 0.2)(c, w, h);
+      for (let i = 0; i < 70; i++) {
+        c.fillStyle = `rgba(255,${150 + ((i * 37) % 70)},${190 + ((i * 53) % 50)},${0.35 + ((i * 17) % 50) / 100})`;
+        c.beginPath();
+        c.arc(((i * 211) % 960), ((i * 97) % 540), 6 + ((i * 13) % 14), 0, Math.PI * 2);
+        c.fill();
+      }
+      glow(c, 480, 100, 300, "rgba(255,255,255,.55)");
+    }),
+    make("studio", "Dark studio", (c, w, h) => {
+      grad([[0, "#1b1d28"], [1, "#07080d"]], 0.2)(c, w, h);
+      glow(c, 480, 60, 420, "rgba(150,170,255,.35)");
+      c.fillStyle = "rgba(255,255,255,.04)";
+      c.fillRect(0, h * 0.78, w, h * 0.22);
+    }),
+    make("mountain", "Mountain dawn", (c, w, h) => {
+      grad([[0, "#ffd9a0"], [0.45, "#ff9a8b"], [1, "#4b3a7a"]], 0.1)(c, w, h);
+      glow(c, 480, 330, 240, "rgba(255,240,190,.8)");
+      ridge(c, w, h, "rgba(90,70,140,.75)", 0.62, 4);
+      ridge(c, w, h, "rgba(40,30,80,.95)", 0.8, 6);
+    }),
+    make("candy", "Candy", (c, w, h) => {
+      grad([[0, "#ffd1ff"], [0.5, "#a6c1ff"], [1, "#7de3ff"]], 0.5)(c, w, h);
+      glow(c, 200, 120, 260, "rgba(255,255,255,.6)");
+      glow(c, 800, 440, 260, "rgba(255,150,230,.5)");
+    }),
+    make("cozy", "Cozy room", (c, w, h) => {
+      grad([[0, "#3a2418"], [1, "#1a0f0a"]], 0.2)(c, w, h);
+      glow(c, 220, 190, 230, "rgba(255,190,100,.6)");
+      glow(c, 760, 170, 200, "rgba(255,170,80,.4)");
+      c.fillStyle = "rgba(255,255,255,.07)";
+      c.fillRect(w * 0.55, h * 0.18, w * 0.3, h * 0.36);
+      c.fillStyle = "rgba(0,0,0,.35)";
+      c.fillRect(0, h * 0.8, w, h * 0.2);
     }),
   ];
 }

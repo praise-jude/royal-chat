@@ -8,6 +8,7 @@ import GiftTray from "@/components/GiftTray";
 import MemberProfile from "@/components/MemberProfile";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import { api, type Wallet } from "@/lib/api";
+import { FxPipeline, NO_FX, fxActive, presetBackgrounds, type Fx } from "@/lib/videoFx";
 
 type LiveItem = { id: string; title: string; host: { id: string; name: string; avatarV: number; verified: boolean }; viewers: number; startedAt: number; mine: boolean };
 type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number };
@@ -59,6 +60,14 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const stageSince = useRef(0);
   const [onStage, setOnStage] = useState(false);
   const guestGain = useRef<GainNode | null>(null);
+  // Picture effects for the host: blur or a background picture behind me, touch up, low-light boost (all on this device).
+  const fxPipe = useRef<FxPipeline | null>(null);
+  const fxRef = useRef<Fx>(NO_FX);
+  const hostVideo = useRef<MediaStreamTrack | null>(null);
+  const compHostEl = useRef<HTMLVideoElement | null>(null);
+  const [fx, setFx] = useState<Fx>(NO_FX);
+  const [fxOpen, setFxOpen] = useState(false);
+  const [presets, setPresets] = useState<{ id: string; name: string; url: string }[]>([]);
   // Background music: one mixer carries my voice and the song to everybody watching.
   const eng = useRef<{ ac: AudioContext; dest: MediaStreamAudioDestinationNode; gain: GainNode; el: HTMLAudioElement | null; src: MediaElementAudioSourceNode | null } | null>(null);
   const [musicOpen, setMusicOpen] = useState(false);
@@ -110,7 +119,8 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
         await v.play().catch(() => {});
         return v;
       };
-      const hv = await mk(new MediaStream(stream.current.getVideoTracks()));
+      const hv = await mk(new MediaStream([hostVideo.current ?? stream.current.getVideoTracks()[0]]));
+      compHostEl.current = hv;
       const gv = await mk(new MediaStream(gs.getVideoTracks()));
       const W = 960;
       const H = 540;
@@ -190,8 +200,9 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     const s = stream.current;
     if (s) {
       const a = eng.current ? eng.current.dest.stream.getAudioTracks()[0] : s.getAudioTracks()[0];
-      if (eng.current) outStream.current = new MediaStream([...s.getVideoTracks(), a]);
-      swapTracks(s.getVideoTracks()[0], a);
+      const vt0 = hostVideo.current ?? s.getVideoTracks()[0];
+      if (eng.current || hostVideo.current) outStream.current = new MediaStream([vt0, a]);
+      swapTracks(vt0, a);
       if (video.current) {
         video.current.srcObject = s;
         video.current.muted = true;
@@ -216,7 +227,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     eng.current = { ac, dest, gain, el: null, src: null };
     if (!mixer.current) {
       const a = dest.stream.getAudioTracks()[0];
-      outStream.current = new MediaStream([...(stream.current?.getVideoTracks() ?? []), a]);
+      outStream.current = new MediaStream([...(hostVideo.current ? [hostVideo.current] : (stream.current?.getVideoTracks() ?? [])), a]);
       swapTracks(undefined, a);
     }
     return eng.current;
@@ -247,6 +258,40 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
       setMusicTitle(t.title);
     },
     [ensureEngine, stopMusic],
+  );
+
+  const applyFx = useCallback(
+    (next: Partial<Fx>, presetOnly = false) => {
+      void presetOnly;
+      const f: Fx = { ...fxRef.current, ...next };
+      fxRef.current = f;
+      setFx(f);
+      const cam = stream.current?.getVideoTracks()[0];
+      if (!cam) return;
+      if (fxActive(f) && !fxPipe.current) fxPipe.current = new FxPipeline(cam, () => fxRef.current);
+      if (!fxActive(f) && fxPipe.current) {
+        fxPipe.current.stop();
+        fxPipe.current = null;
+      }
+      const vt = fxPipe.current ? fxPipe.current.track : cam;
+      hostVideo.current = fxPipe.current ? vt : null;
+      if (mixer.current) {
+        if (compHostEl.current) {
+          compHostEl.current.srcObject = new MediaStream([vt]);
+          void compHostEl.current.play().catch(() => {});
+        }
+        return;
+      }
+      const a = eng.current ? eng.current.dest.stream.getAudioTracks()[0] : stream.current?.getAudioTracks()[0];
+      outStream.current = fxPipe.current || eng.current ? new MediaStream([vt, ...(a ? [a] : [])]) : null;
+      swapTracks(vt, undefined);
+      if (video.current) {
+        video.current.srcObject = new MediaStream([vt]);
+        video.current.muted = true;
+        void video.current.play().catch(() => {});
+      }
+    },
+    [swapTracks],
   );
 
   // Viewer on stage: stop sending my camera.
@@ -431,6 +476,8 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     return () => {
       dead = true;
       stopComposite();
+      fxPipe.current?.stop();
+      fxPipe.current = null;
       eng.current?.el?.pause();
       void eng.current?.ac.close().catch(() => {});
       eng.current = null;
@@ -759,6 +806,24 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             <small>{f.who}</small>
           </span>
         ))}
+        {host && fxOpen && (
+          <div role="dialog" aria-label="Video effects" style={{ position: "absolute", left: 12, bottom: 64, width: "min(420px, calc(100% - 24px))", maxHeight: "60%", overflowY: "auto", padding: 12, borderRadius: 16, background: "rgba(10,10,40,.95)", display: "grid", gap: 8, zIndex: 5 }}>
+            <strong>✨ Your look</strong>
+            <div className="meet-bgs">
+              <button type="button" className={`meet-bg ${fx.bg === "none" ? "sel" : ""}`} onClick={() => applyFx({ bg: "none", image: null })}>None</button>
+              <button type="button" className={`meet-bg ${fx.bg === "blur" ? "sel" : ""}`} onClick={() => applyFx({ bg: "blur", image: null })}>Blur</button>
+              <button type="button" className={`meet-bg ${fx.bg === "blur-strong" ? "sel" : ""}`} onClick={() => applyFx({ bg: "blur-strong", image: null })}>Strong blur</button>
+              {presets.map((b) => (
+                <button key={b.id} type="button" className={`meet-bg ${fx.bg === "image" && fx.image === b.url ? "sel" : ""}`} style={{ backgroundImage: `url(${b.url})` }} aria-label={`Background: ${b.name}`} onClick={() => applyFx({ bg: "image", image: b.url })}>
+                  <span>{b.name}</span>
+                </button>
+              ))}
+            </div>
+            <small className="text-muted">The first time, a small model downloads (about 250 KB plus the engine). Your video stays on your device for this.</small>
+            <label className="check-row"><input type="checkbox" checked={fx.touchUp} onChange={(e) => applyFx({ touchUp: e.target.checked })} /> Touch up my appearance</label>
+            <label className="check-row"><input type="checkbox" checked={fx.light} onChange={(e) => applyFx({ light: e.target.checked })} /> Brighten (low light)</label>
+          </div>
+        )}
         {host && musicOpen && (
           <div role="dialog" aria-label="Background music" style={{ position: "absolute", left: 12, bottom: 64, width: "min(340px, calc(100% - 24px))", maxHeight: "50%", overflowY: "auto", padding: 12, borderRadius: 16, background: "rgba(10,10,40,.95)", display: "grid", gap: 8, zIndex: 5 }}>
             <strong>🎵 Music for your live</strong>
@@ -787,7 +852,10 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
               <button type="button" className="btn btn-secondary btn-icon" aria-label={muted ? "Unmute" : "Mute"} onClick={() => { stream.current?.getAudioTracks().forEach((t) => (t.enabled = muted)); setMuted(!muted); }}>
                 {muted ? <MicOff size={18} /> : <Mic size={18} />}
               </button>
-              <button type="button" className="btn btn-secondary btn-icon" aria-label="Background music" aria-pressed={!!musicTitle} onClick={() => { setMusicOpen((o) => !o); api<{ tracks: { id: string; title: string; artist: string }[] }>("/music").then((r) => setSongs(r.tracks)).catch(() => {}); }} style={musicTitle ? { background: "var(--accent, #6f6cff)" } : undefined}>
+              <button type="button" className="btn btn-secondary btn-icon" aria-label="Video effects" aria-pressed={fxActive(fx)} onClick={() => { setFxOpen((o) => !o); setMusicOpen(false); if (!presets.length) setPresets(presetBackgrounds()); }} style={fxActive(fx) ? { background: "var(--accent, #6f6cff)" } : undefined}>
+                ✨
+              </button>
+              <button type="button" className="btn btn-secondary btn-icon" aria-label="Background music" aria-pressed={!!musicTitle} onClick={() => { setMusicOpen((o) => !o); setFxOpen(false); api<{ tracks: { id: string; title: string; artist: string }[] }>("/music").then((r) => setSongs(r.tracks)).catch(() => {}); }} style={musicTitle ? { background: "var(--accent, #6f6cff)" } : undefined}>
                 🎵
               </button>
               <button type="button" className="btn btn-secondary btn-icon" aria-label={camOff ? "Camera on" : "Camera off"} onClick={() => { stream.current?.getVideoTracks().forEach((t) => (t.enabled = camOff)); setCamOff(!camOff); }}>
