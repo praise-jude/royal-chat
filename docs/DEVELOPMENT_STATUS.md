@@ -52,3 +52,13 @@ Sellable now: Premium (monthly, yearly), Business Pro, storage packs, Verified B
 
 ## 8. Royal Guard
 Rule-based, on-server screening (no outside AI): categories, severity, learns from admin decisions, optional auto-suspend (default off). It is not a neural AI model.
+
+## 9. Sign-up and sign-in (2026-12-04)
+| Path | Status |
+|---|---|
+| Sign up with email + emailed code | Built and tested end to end. **Needs a mail key** (`royal-chat-set-mail`) before real members can use it. Until then it says "isn't switched on yet". |
+| Sign in with email + password | Works |
+| Sign in with an emailed code | Built and tested; needs the mail key |
+| Password reset by email | Built and tested; needs the mail key |
+| Sign up / in with phone number + text code | Built, but the Twilio account is a trial that only texts approved numbers. Needs a paid SMS sender (Twilio upgrade, or Termii) |
+| Sign in with phone number + password | Works |
