@@ -75,6 +75,7 @@ export const chats: Chat[] = [
 export const settingsNav = [
   "Edit info",
   "Followers & features",
+  "Plans & billing",
   "Broadcast lists",
   "Chat lock",
   "Contacts",

@@ -770,3 +770,110 @@ export function ChatLockSettings() {
     </>
   );
 }
+
+type Plan = { key: string; name: string; description: string; kind: string; price: number; periodDays: number | null; buyable: boolean };
+type Billing = {
+  paymentsEnabled: boolean;
+  products: Plan[];
+  mine: { key: string; until: string | null }[];
+  storage: { used: number; quota: number };
+  business: { items: number; replies: number; pro: boolean };
+  orders: { reference: string; name: string; amount: number; status: string; at: string; approved: boolean }[];
+};
+const naira = (n: number) => `₦${n.toLocaleString()}`;
+const gb = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GB` : `${Math.round(b / 1024 ** 2)} MB`);
+
+/** Plans & billing: buy Premium, Business Pro, storage and verification; see what you have. Paid through Paystack. */
+export function BillingSettings() {
+  const [d, setD] = useState<Billing | null>(null);
+  const [msg, setMsg] = useState("");
+  const [email, setEmail] = useState("");
+  const load = useCallback(() => {
+    api<Billing>("/billing")
+      .then(setD)
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(load, 0);
+    // Coming back from Paystack: confirm the payment and unlock the plan.
+    const ref = new URLSearchParams(location.search).get("paid");
+    if (ref) {
+      api<{ status: string }>(`/billing/verify?reference=${encodeURIComponent(ref)}`)
+        .then((r) => {
+          setMsg(r.status === "paid" ? "Payment received. Your plan is active. Thank you! 🎉" : r.status === "pending" ? "Your payment is still processing. Refresh in a minute." : "The payment didn't go through. You weren't charged.");
+          load();
+        })
+        .catch((e) => setMsg((e as Error).message));
+      history.replaceState(null, "", location.pathname);
+    }
+    return () => clearTimeout(t);
+  }, [load]);
+
+  async function buy(p: Plan) {
+    setMsg("");
+    try {
+      const r = await api<{ url: string }>("/billing/checkout", { body: { product: p.key, email: email || undefined } });
+      location.href = r.url;
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  }
+  if (!d) return <p className="text-muted">Loading…</p>;
+  const has = (k: string) => d.mine.find((m) => m.key === k);
+  const pct = Math.min(100, Math.round((d.storage.used / d.storage.quota) * 100));
+  return (
+    <>
+      <p className="text-muted">Everything essential (chats, calls, privacy) is free. Paid plans add extras. Payments are handled by Paystack; we never see your card.</p>
+      {!d.paymentsEnabled && <p className="biz-card">Online payments aren&apos;t switched on yet, so plans can&apos;t be bought for now.</p>}
+      {msg && <p role="status">{msg}</p>}
+
+      <div className="biz-card" style={{ maxWidth: 560 }}>
+        <strong>Cloud storage</strong>
+        <div className="gate-bar" aria-hidden="true">
+          <i style={{ width: `${pct}%` }} />
+        </div>
+        <small className="text-muted">
+          {gb(d.storage.used)} of {gb(d.storage.quota)} used
+        </small>
+        <small className="text-muted">
+          Royal Business: {d.business.items} catalogue items and {d.business.replies} quick replies{d.business.pro ? " (Pro)" : " (free)"}
+        </small>
+      </div>
+
+      <div style={{ display: "grid", gap: 10, maxWidth: 560, marginTop: 12 }}>
+        {d.paymentsEnabled && d.products.some((p) => p.buyable) && !d.orders.length && <input className="input" type="email" placeholder="Email for your receipt (only if your account has none)" aria-label="Email for receipt" value={email} onChange={(e) => setEmail(e.target.value)} />}
+        {d.products.map((p) => {
+          const active = has(p.key);
+          return (
+            <div key={p.key} className="biz-card" style={{ opacity: p.buyable || active ? 1 : 0.65 }}>
+              <strong>
+                {p.name} {p.buyable && <span className="text-muted">· {naira(p.price)}{p.periodDays ? (p.periodDays >= 365 ? " / year" : " / month") : " one-time"}</span>}
+              </strong>
+              <small className="text-muted">{p.description}</small>
+              {active && <small>✅ Active{active.until ? ` until ${new Date(active.until).toLocaleDateString()}` : ""}</small>}
+              {p.buyable ? (
+                <button type="button" className="btn btn-primary" disabled={!d.paymentsEnabled} onClick={() => buy(p)}>
+                  {active && p.kind === "subscription" ? "Renew" : "Buy"} {naira(p.price)}
+                </button>
+              ) : (
+                <small className="text-muted">Coming soon</small>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {d.orders.length > 0 && (
+        <>
+          <h3 style={{ marginTop: 20 }}>Recent payments</h3>
+          {d.orders.map((o) => (
+            <p key={o.reference} className="text-muted" style={{ margin: "2px 0" }}>
+              {shortTime(o.at)} · {o.name} · {naira(o.amount)} · {o.status}
+              {o.name === "Verified Business" && o.status === "paid" ? (o.approved ? " (verified ✔)" : " (under review)") : ""}
+            </p>
+          ))}
+        </>
+      )}
+    </>
+  );
+}

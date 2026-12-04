@@ -3,7 +3,7 @@
 import { useState } from "react";
 import AccountSettings from "@/components/AccountSettings";
 import BusinessSettings from "@/components/BusinessSettings";
-import { AccountsSettings, AutoReplySettings, ChatSettings, ContactsList, InviteSettings, LanguageSettings, NotificationSettings, PremiumSettings, ProfileInfo, ScheduledList, FeatureProgress, BroadcastLists, ChatLockSettings } from "@/components/SettingsSections";
+import { AccountsSettings, AutoReplySettings, ChatSettings, ContactsList, InviteSettings, LanguageSettings, NotificationSettings, PremiumSettings, ProfileInfo, ScheduledList, FeatureProgress, BroadcastLists, ChatLockSettings, BillingSettings } from "@/components/SettingsSections";
 import { useT } from "@/lib/i18n";
 import { settingsNav } from "@/lib/data";
 import { WALLPAPERS, setWallpaper, useWallpaper } from "@/lib/wallpaper";
@@ -87,6 +87,7 @@ export default function PrivacySettings() {
         {section === "Invite friends" && <InviteSettings />}
         {section === "Scheduled" && <ScheduledList />}
         {section === "Followers & features" && <FeatureProgress />}
+        {section === "Plans & billing" && <BillingSettings />}
         {section === "Broadcast lists" && <BroadcastLists />}
         {section === "Chat lock" && <ChatLockSettings />}
 

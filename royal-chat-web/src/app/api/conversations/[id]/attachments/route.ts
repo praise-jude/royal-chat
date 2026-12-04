@@ -8,6 +8,7 @@ import { lockedResponse } from "@/server/chatlock";
 import { fail, getUser, json, tooMany } from "@/server/auth";
 import { gateError } from "@/server/gates";
 import { pool } from "@/server/db";
+import { storage } from "@/server/billing";
 import { membership } from "@/server/conv";
 
 const UPLOAD_DIR = process.env.UPLOAD_DIR ?? path.join(process.cwd(), ".uploads");
@@ -31,6 +32,10 @@ export async function POST(req: Request, ctx: RouteContext<"/api/conversations/[
   if (!rawName || !req.body) return fail("Missing file.");
   const declared = Number(req.headers.get("content-length") ?? 0);
   if (declared > MAX_BYTES) return fail("Files can be up to 25 MB.", 413);
+  {
+    const sp = await storage(me.id);
+    if (sp.used + declared > sp.quota) return fail("Your cloud storage is full. Free some space or get more in Settings → Plans & billing.", 413);
+  }
 
   let name = "file";
   try {

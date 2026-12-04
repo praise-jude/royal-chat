@@ -1,5 +1,6 @@
 import { fail, getUser, json, readJson } from "@/server/auth";
 import { pool } from "@/server/db";
+import { businessLimits } from "@/server/billing";
 
 export async function GET(req: Request) {
   const me = await getUser(req);
@@ -18,7 +19,8 @@ export async function POST(req: Request) {
   if (!/^[a-z0-9_]{1,20}$/.test(shortcut)) return fail("Shortcut: 1-20 letters, numbers or underscores.");
   if (!text || text.length > 1000) return fail("Write the message (up to 1000 characters).");
   const n = (await pool.query("SELECT count(*)::int AS n FROM quick_replies WHERE user_id = $1", [me.id])).rows[0].n;
-  if (n >= 30) return fail("You can save up to 30 quick replies.", 409);
+  const lim = await businessLimits(me.id);
+  if (n >= lim.replies) return fail(lim.pro ? `You can save up to ${lim.replies} quick replies.` : `Free accounts can save ${lim.replies} quick replies. Royal Business Pro (Settings → Plans & billing) raises this to 100.`, 409);
   const r = await pool.query("INSERT INTO quick_replies (user_id, shortcut, text) VALUES ($1, $2, $3) ON CONFLICT (user_id, shortcut) DO UPDATE SET text = $3 RETURNING id", [me.id, shortcut, text]);
   return json({ id: Number(r.rows[0].id) }, 201);
 }

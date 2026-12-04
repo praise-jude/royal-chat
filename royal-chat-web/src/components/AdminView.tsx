@@ -21,7 +21,7 @@ type Report = { id: number; reason: string; details: string | null; status: stri
 type Flag = { id: number; source: string; excerpt: string; terms: string[]; status: string; at: string; user: { id: string; username: string; name: string; suspended: boolean }; thisWeek: number };
 type ALive = { id: string; title: string; host: { id: string; name: string }; viewers: number; startedAt: number; coins: number };
 
-const TABS = ["Overview", "Members", "Flagged", "Lives", "Features", "Reports", "Announce", "Activity log"] as const;
+const TABS = ["Overview", "Members", "Flagged", "Lives", "Features", "Pricing", "Revenue", "Reports", "Announce", "Activity log"] as const;
 type Tab = (typeof TABS)[number];
 
 function Stat({ label, value, sub }: { label: string; value: number | string; sub?: string }) {
@@ -52,6 +52,8 @@ export default function AdminView() {
   const [words, setWords] = useState<string[]>([]);
   const [newWord, setNewWord] = useState("");
   const [feats, setFeats] = useState<{ key: string; label: string; desc: string; min: number; enabled: boolean }[]>([]);
+  const [prods, setProds] = useState<{ key: string; name: string; kind: string; price: number; enabled: boolean; available: boolean }[]>([]);
+  const [rev, setRev] = useState<{ totals: { allTime: number; last30: number; pending: number; failed: number }; byProduct: { name: string; orders: number; naira: number }[]; recent: { id: string; naira: number; at: string; product: string; user: string }[]; verifications: { orderId: string; user: string; at: string }[] } | null>(null);
   const [msg, setMsg] = useState("");
 
   const guard = useCallback(async <T,>(fn: () => Promise<T>): Promise<T | null> => {
@@ -93,6 +95,8 @@ export default function AdminView() {
       if (tab === "Members") void loadUsers();
       if (tab === "Lives") void loadLives();
       if (tab === "Reports") void loadReports();
+      if (tab === "Pricing") void guard(() => api<{ products: typeof prods }>("/admin/products")).then((r) => r && setProds(r.products));
+      if (tab === "Revenue") void guard(() => api<NonNullable<typeof rev>>("/admin/revenue")).then((r) => r && setRev(r));
       if (tab === "Features") void guard(() => api<{ features: typeof feats }>("/admin/features")).then((r) => r && setFeats(r.features));
       if (tab === "Announce") void guard(() => api<{ announcements: typeof ann }>("/admin/announcements")).then((r) => r && setAnn(r.announcements));
       if (tab === "Activity log") void guard(() => api<{ log: typeof log }>("/admin/log")).then((r) => r && setLog(r.log));
@@ -351,6 +355,83 @@ export default function AdminView() {
             </div>
           ))}
         </div>
+      )}
+
+      {tab === "Pricing" && (
+        <div className="admin-table">
+          <p className="text-muted">Prices are in naira. Plans marked &quot;not built yet&quot; can&apos;t be switched on until their feature exists. Payments need the Paystack key on the server.</p>
+          {prods.map((p) => (
+            <div key={p.key} className="admin-user">
+              <div>
+                <strong>{p.name}</strong>
+                <small className="text-muted" style={{ display: "block" }}>
+                  {p.kind}{p.available ? "" : " · not built yet"}
+                </small>
+              </div>
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <label className="text-muted" style={{ fontSize: 13 }}>
+                  ₦{" "}
+                  <input className="input" type="number" min={0} aria-label={`Price of ${p.name}`} style={{ width: 110 }} value={p.price} onChange={(e) => setProds(prods.map((x) => (x.key === p.key ? { ...x, price: Math.max(0, Math.floor(Number(e.target.value) || 0)) } : x)))} />
+                </label>
+                <label style={{ fontSize: 13 }}>
+                  <input type="checkbox" checked={p.enabled} disabled={!p.available} onChange={(e) => setProds(prods.map((x) => (x.key === p.key ? { ...x, enabled: e.target.checked } : x)))} /> On sale
+                </label>
+                <button type="button" className="btn btn-primary" onClick={() => act(() => api("/admin/products", { method: "PUT", body: { key: p.key, price: p.price, enabled: p.enabled } }), `${p.name} saved.`, async () => {})}>
+                  Save
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === "Revenue" && rev && (
+        <>
+          <div className="admin-stats">
+            <Stat label="All time" value={`₦${rev.totals.allTime.toLocaleString()}`} />
+            <Stat label="Last 30 days" value={`₦${rev.totals.last30.toLocaleString()}`} />
+            <Stat label="Pending" value={rev.totals.pending} />
+            <Stat label="Failed" value={rev.totals.failed} />
+          </div>
+          <h3>Verified Business requests</h3>
+          <div className="admin-table">
+            {rev.verifications.length === 0 && <p className="text-muted">Nothing waiting.</p>}
+            {rev.verifications.map((v) => (
+              <div key={v.orderId} className="admin-user">
+                <div>
+                  <strong>{v.user}</strong>
+                  <small className="text-muted" style={{ display: "block" }}>paid {shortTime(v.at)}</small>
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button type="button" className="btn btn-primary" onClick={() => act(() => api(`/admin/orders/${v.orderId}`, { body: { approve: true } }), "Verified ✔", async () => setRev(await api("/admin/revenue")))}>Approve</button>
+                  <button type="button" className="btn btn-ghost" onClick={() => act(() => api(`/admin/orders/${v.orderId}`, { body: { approve: false } }), "Rejected (refund in Paystack).", async () => setRev(await api("/admin/revenue")))}>Reject</button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <h3>By plan</h3>
+          <div className="admin-table">
+            {rev.byProduct.length === 0 && <p className="text-muted">No payments yet.</p>}
+            {rev.byProduct.map((r) => (
+              <div key={r.name} className="admin-user">
+                <strong>{r.name}</strong>
+                <span>{r.orders} orders · ₦{r.naira.toLocaleString()}</span>
+              </div>
+            ))}
+          </div>
+          <h3>Recent payments</h3>
+          <div className="admin-table">
+            {rev.recent.map((r) => (
+              <div key={r.id} className="admin-user">
+                <div>
+                  <strong>{r.product}</strong>
+                  <small className="text-muted" style={{ display: "block" }}>{r.user} · {shortTime(r.at)}</small>
+                </div>
+                <span>₦{r.naira.toLocaleString()}</span>
+              </div>
+            ))}
+          </div>
+        </>
       )}
 
       {tab === "Reports" && (

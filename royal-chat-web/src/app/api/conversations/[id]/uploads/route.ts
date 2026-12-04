@@ -1,6 +1,7 @@
 import { fail, getUser, json, readJson, tooMany } from "@/server/auth";
 import { lockedResponse } from "@/server/chatlock";
 import { pool } from "@/server/db";
+import { storage } from "@/server/billing";
 import { membership } from "@/server/conv";
 
 const LARGE_MAX = 200 * 1024 * 1024;
@@ -19,6 +20,10 @@ export async function POST(req: Request, ctx: RouteContext<"/api/conversations/[
   const size = Number(b?.size);
   if (!Number.isSafeInteger(size) || size <= 0) return fail("Missing file size.");
   if (size > LARGE_MAX) return fail("Files can be up to 200 MB.", 413);
+  {
+    const sp = await storage(me.id);
+    if (sp.used + size > sp.quota) return fail("Your cloud storage is full. Free some space or get more in Settings → Plans & billing.", 413);
+  }
   const name = String(b?.name ?? "file").replace(/[\\/\0\r\n]/g, "_").slice(0, 120) || "file";
   const mime = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(String(b?.mime ?? "")) ? String(b?.mime).toLowerCase().slice(0, 100) : "application/octet-stream";
   const dur = Number(b?.durationMs);

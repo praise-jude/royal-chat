@@ -1,5 +1,6 @@
 import { fail, getUser, json, readJson } from "@/server/auth";
 import { pool } from "@/server/db";
+import { businessLimits } from "@/server/billing";
 import { moderate } from "@/server/moderation";
 
 const CURRENCIES = ["NGN", "USD", "GBP", "EUR", "GHS", "KES", "ZAR"];
@@ -18,7 +19,8 @@ export async function POST(req: Request) {
   if (!me) return fail("Not signed in.", 401);
   if (!(await pool.query("SELECT 1 FROM business_profiles WHERE user_id = $1", [me.id])).rowCount) return fail("Set up your business profile first.", 409);
   const n = (await pool.query("SELECT count(*)::int AS n FROM catalog_items WHERE user_id = $1", [me.id])).rows[0].n;
-  if (n >= 60) return fail("A catalogue can hold up to 60 items.", 409);
+  const lim = await businessLimits(me.id);
+  if (n >= lim.items) return fail(lim.pro ? `A catalogue can hold up to ${lim.items} items.` : `Free accounts can list ${lim.items} items. Royal Business Pro (Settings → Plans & billing) raises this to 500.`, 409);
   const b = await readJson(req);
   const name = String(b?.name ?? "").trim();
   if (!name || name.length > 80) return fail("Give the item a name (up to 80 characters).");
