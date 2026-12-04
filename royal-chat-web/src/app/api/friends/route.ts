@@ -10,15 +10,16 @@ const person = (r: Record<string, unknown>): Person => ({ id: r.id as string, us
 export async function GET(req: Request) {
   const me = await getUser(req);
   if (!me) return fail("Not signed in.", 401);
-  const q = (where: string) =>
+  // Requests waiting for me show who SENT them; requests I sent show who I asked.
+  const q = (where: string, other: "f.from_user" | "f.to_user") =>
     pool.query(
       `SELECT u.id, u.username, u.display_name, u.avatar_v, u.verified FROM friend_requests f
-       JOIN users u ON u.id = ${where.includes("from") ? "f.from_user" : "f.to_user"} WHERE ${where} ORDER BY f.created_at DESC`,
+       JOIN users u ON u.id = ${other} WHERE ${where} ORDER BY f.created_at DESC`,
       [me.id],
     );
   const [incoming, outgoing, friends] = await Promise.all([
-    q("f.to_user = $1 AND f.status = 'pending'"),
-    q("f.from_user = $1 AND f.status = 'pending'"),
+    q("f.to_user = $1 AND f.status = 'pending'", "f.from_user"),
+    q("f.from_user = $1 AND f.status = 'pending'", "f.to_user"),
     pool.query(
       `SELECT u.id, u.username, u.display_name, u.avatar_v, u.verified FROM friend_requests f
        JOIN users u ON u.id = CASE WHEN f.from_user = $1 THEN f.to_user ELSE f.from_user END
