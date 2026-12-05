@@ -2,7 +2,7 @@ import { fail, getUser, json, readJson, tooMany } from "@/server/auth";
 import { pool } from "@/server/db";
 import { iceServers } from "@/server/calls";
 import { moderate, postingBlock } from "@/server/moderation";
-import { MAX_GUESTS, MAX_VIEWERS, addChat, canWatch, endLive, getLive } from "@/server/lives";
+import { MAX_GUESTS, MAX_VIEWERS, addChat, canWatch, endLive, endedInfo, getLive } from "@/server/lives";
 import { notifyUsers } from "@/server/notify";
 import { trackById } from "@/server/radio";
 import { UUID } from "@/server/conv";
@@ -13,7 +13,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
   if (!me) return fail("Not signed in.", 401);
   const { id } = await ctx.params;
   const l = getLive(id);
-  if (!l) return json({ ended: true });
+  if (!l) return json({ ended: true, outro: endedInfo(id)?.outro ?? "" });
   const host = l.host.id === me.id;
   if (!host && l.kicked.has(me.id)) return json({ ended: true, kicked: true });
   const now = Date.now();
@@ -37,6 +37,8 @@ export async function GET(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     guests: l.guests,
     music: l.music ? { ...l.music, serverTime: now } : null,
     recording: l.recording,
+    settings: l.settings,
+    pinned: l.pinned,
     invite: !host && (l.invites.get(me.id) ?? 0) > now - 90_000,
     raised: l.raised.has(me.id),
     viewerList: host ? [...l.viewers.entries()].map(([vid, v]) => ({ id: vid, name: v.name, raised: l.raised.has(vid) })).sort((a, b) => Number(b.raised) - Number(a.raised)) : undefined,
@@ -61,7 +63,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     if (host) return json({ ok: true });
     if (l.kicked.has(me.id)) return fail("The host removed you from this live.", 403);
     if (!(await canWatch(l, me.id))) return fail(l.visibility === "private" ? "This is a private live. You need an invitation from the host." : "This live is for the host's followers. Follow them to watch.", 403);
-    if (!l.viewers.has(me.id) && l.viewers.size >= MAX_VIEWERS) return fail(`This live is full (${MAX_VIEWERS} viewers). Try again in a moment.`, 409);
+    if (!l.viewers.has(me.id) && l.viewers.size >= Math.min(MAX_VIEWERS, l.settings.maxViewers)) return fail(`This live is full (${Math.min(MAX_VIEWERS, l.settings.maxViewers)} viewers). Try again in a moment.`, 409);
     if (!l.viewers.has(me.id)) addChat(l, { kind: "join", user: me.id, name: me.displayName, text: "joined" });
     if (!l.viewers.has(me.id)) l.total++;
     l.viewers.set(me.id, { name: me.displayName, seen: Date.now() });
@@ -116,6 +118,36 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     }
     return json({ ok: true });
   }
+  if (action === "settings") {
+    // Host controls for this live. Only known fields with valid values are kept.
+    if (!host) return fail("Only the host can change these.", 403);
+    const s = l.settings;
+    const bd: Record<string, unknown> = b ?? {};
+    for (const k of ["comments", "reactions", "gifts", "guestInvites"] as const) if (typeof bd[k] === "boolean") s[k] = bd[k] as boolean;
+    if ([0, 5, 10, 30].includes(Number(bd.slowSec))) s.slowSec = Number(bd.slowSec);
+    if (bd.maxViewers !== undefined && Number.isFinite(Number(bd.maxViewers))) s.maxViewers = Math.min(MAX_VIEWERS, Math.max(1, Math.round(Number(bd.maxViewers))));
+    if (typeof bd.welcome === "string") s.welcome = bd.welcome.trim().slice(0, 140);
+    if (typeof bd.outro === "string") s.outro = bd.outro.trim().slice(0, 140);
+    for (const t of [s.welcome, s.outro]) if (t) void moderate(me.id, "live", t, { ref: `${id}:settings` });
+    return json({ ok: true, settings: s });
+  }
+  if (action === "pin") {
+    // Pin an important message at the top of the live (or clear it).
+    if (!host) return fail("Only the host can pin messages.", 403);
+    l.pinned = String(b?.text ?? "").trim().slice(0, 200);
+    if (l.pinned) void moderate(me.id, "live", l.pinned, { ref: `${id}:pin` });
+    return json({ ok: true });
+  }
+  if (action === "sfx") {
+    // The host plays a sound effect for the whole live (viewers can mute sound effects on their side).
+    if (!host) return fail("Only the host can play sound effects.", 403);
+    const sfx = String(b?.id ?? "");
+    if (!/^[a-z0-9-]{2,24}$/.test(sfx)) return fail("Unknown sound.");
+    if (Date.now() - l.sfxAt < 1200) return json({ ok: true, skipped: true });
+    l.sfxAt = Date.now();
+    addChat(l, { kind: "sfx", user: me.id, name: me.displayName, text: sfx });
+    return json({ ok: true });
+  }
   if (action === "music") {
     // Background music for the live: the host picks a song from the library (or null to stop). Viewers' phones and browsers play it in step.
     if (!host) return fail("Only the host can choose the music.", 403);
@@ -138,6 +170,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     if (!host) return fail("Only the host can invite people on stage.", 403);
     const to = String(b?.userId ?? "");
     if (!l.viewers.has(to)) return fail("That person isn't watching right now.", 404);
+    if (!l.settings.guestInvites) return fail("Guest invitations are turned off for this live.", 403);
     if (!l.guests.some((x) => x.id === to) && l.guests.length >= MAX_GUESTS) return fail(`The stage is full (${MAX_GUESTS} guests). Remove someone first.`, 409);
     l.invites.set(to, Date.now());
     return json({ ok: true });
@@ -186,6 +219,17 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     if (tooMany(`livechat:${me.id}`, 200)) return fail("Slow down a little.", 429);
     const text = String(b?.text ?? "").trim().slice(0, 300);
     if (!text) return fail("Type a message.");
+    if (!host) {
+      // The host's rules: comments on/off, reactions on/off, slow mode.
+      const emojiOnly = /^(?:\p{Extended_Pictographic}️?){1,3}$/u.test(text);
+      if (emojiOnly && !l.settings.reactions) return fail("The host turned off reactions for this live.", 403);
+      if (!emojiOnly && !l.settings.comments) return fail("Comments are off for this live.", 403);
+      if (!emojiOnly && l.settings.slowSec > 0) {
+        const wait = (l.chatSeen.get(me.id) ?? 0) + l.settings.slowSec * 1000 - Date.now();
+        if (wait > 0) return fail(`Slow mode is on. Wait ${Math.ceil(wait / 1000)}s to comment again.`, 429);
+        l.chatSeen.set(me.id, Date.now());
+      }
+    }
     const blocked = await postingBlock(me.id);
     if (blocked) return fail(blocked, 403);
     const g = await moderate(me.id, "live", text, { ref: `${id}:${l.n + 1}` });

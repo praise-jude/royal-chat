@@ -34,6 +34,10 @@ export async function POST(req: Request, ctx: RouteContext<"/api/calls/[id]">) {
         ? `📞 Declined ${kind} call`
         : `📞 Missed ${kind} call`;
     await pool.query("INSERT INTO messages (conversation_id, sender_id, body) VALUES ($1, $2, $3)", [c.convId, c.caller.id, text]);
+    // Keep it for the Calls page (call history).
+    await pool
+      .query("INSERT INTO video_calls (id, caller_id, callee_id, conversation_id, video, duration_secs, outcome) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING", [c.id, c.caller.id, c.callee.id, c.convId, c.video, secs, c.answeredAt ? "answered" : c.reason === "declined" ? "declined" : "missed"])
+      .catch(() => {});
   }
   publish([c.caller.id, c.callee.id], { type: "call" });
   return json({ ok: true, state: c.state });

@@ -33,6 +33,7 @@ export async function POST(req: Request) {
   } else if (b?.liveId) {
     live = getLive(String(b.liveId));
     if (!live || live.host.id !== to) return fail("That live has ended.", 404);
+    if (!live.settings.gifts) return fail("The host turned off gifts for this live.", 403);
     context = "live";
   }
 

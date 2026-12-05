@@ -1,37 +1,60 @@
-import { Phone, PhoneMissed, Video } from "lucide-react";
-import { calls } from "@/lib/data";
-import Avatar from "./Avatar";
+"use client";
 
+import { useEffect, useState } from "react";
+import { Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Video } from "lucide-react";
+import Avatar from "@/components/Avatar";
+import { useCall } from "@/components/CallProvider";
+import { api, shortTime } from "@/lib/api";
+
+type Item = { id: string; conversationId: string | null; video: boolean; at: string; secs: number; outcome: "answered" | "missed" | "declined"; outgoing: boolean; peer: { id: string; name: string; avatarV: number } };
+
+/** Your real call history. Tap a row to call that person back. */
 export default function CallsView() {
+  const calls = useCall();
+  const [items, setItems] = useState<Item[] | null>(null);
+  useEffect(() => {
+    const load = () => api<{ calls: Item[] }>("/calls/history").then((r) => setItems(r.calls)).catch(() => setItems((x) => x ?? []));
+    const t0 = setTimeout(load, 0);
+    const iv = setInterval(load, 15000);
+    return () => {
+      clearTimeout(t0);
+      clearInterval(iv);
+    };
+  }, []);
+  const detail = (c: Item) => {
+    const kind = c.video ? "video" : "voice";
+    if (c.outcome === "missed") return c.outgoing ? `No answer (${kind})` : `Missed ${kind} call`;
+    if (c.outcome === "declined") return c.outgoing ? `Declined (${kind})` : `You declined (${kind})`;
+    return `${c.outgoing ? "Outgoing" : "Incoming"} ${kind} · ${Math.floor(c.secs / 60)}:${String(c.secs % 60).padStart(2, "0")}`;
+  };
   return (
     <section className="page" aria-labelledby="calls-title">
       <div className="pane-head">
         <h2 id="calls-title">Calls</h2>
-        <button type="button" className="btn btn-ghost btn-icon" aria-label="New call (coming soon)" disabled>
-          <Phone size={20} strokeWidth={1.8} />
-        </button>
       </div>
       <div className="rows">
-        {calls.map((c) => (
-          <div key={c.id} className="row" style={{ cursor: "default" }}>
-            <Avatar initials={c.initials} tone={c.tone} size={46} />
-            <div className="row-main">
-              <div className="row-top">
-                <span>{c.name}</span>
+        {items === null && <p className="text-muted" style={{ padding: 16 }}>Loading…</p>}
+        {items?.length === 0 && <p className="text-muted" style={{ padding: 16 }}>No calls yet. Open a chat and tap the phone or video button to call someone.</p>}
+        {items?.map((c) => {
+          const missed = c.outcome === "missed" && !c.outgoing;
+          return (
+            <div key={c.id} className="row">
+              <Avatar name={c.peer.name} size={46} userId={c.peer.id} v={c.peer.avatarV} />
+              <div className="row-main">
+                <div className="row-top">
+                  <span>{c.peer.name}</span>
+                </div>
+                <div className={`row-preview ${missed ? "" : "text-muted"}`} style={missed ? { color: "var(--danger, #ff6b7a)" } : undefined}>
+                  {missed ? <PhoneMissed size={13} aria-hidden style={{ verticalAlign: -2, marginRight: 4 }} /> : c.outgoing ? <PhoneOutgoing size={13} aria-hidden style={{ verticalAlign: -2, marginRight: 4 }} /> : <PhoneIncoming size={13} aria-hidden style={{ verticalAlign: -2, marginRight: 4 }} />}
+                  {detail(c)} · {shortTime(c.at)}
+                </div>
               </div>
-              <div
-                className={`row-preview ${c.missed ? "" : "text-muted"}`}
-                style={c.missed ? { color: "var(--color-accent-text)" } : undefined}
-              >
-                {c.missed && <PhoneMissed size={13} aria-hidden style={{ verticalAlign: -2, marginRight: 4 }} />}
-                {c.detail} · {c.when}
-              </div>
+              <button type="button" className="btn btn-ghost btn-icon" aria-label={`Call ${c.peer.name} back`} disabled={!c.conversationId || !!calls?.inCall} onClick={() => c.conversationId && void calls?.startCall(c.conversationId, c.video)}>
+                {c.video ? <Video size={20} strokeWidth={1.8} /> : <Phone size={20} strokeWidth={1.8} />}
+              </button>
             </div>
-            <span className="text-muted" title={c.video ? "Video" : "Voice"}>
-              {c.video ? <Video size={20} strokeWidth={1.8} /> : <Phone size={20} strokeWidth={1.8} />}
-            </span>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </section>
   );
