@@ -14,7 +14,7 @@ type LiveItem = { id: string; title: string; host: { id: string; name: string; a
 type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
 type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer"; sdp: string } | { type: "ice" | "g-ice"; candidate: RTCIceCandidateInit } | { type: "bye" } | { type: "g-mute"; on: boolean } | { type: "g-rec-req" | "g-rec-ok" | "g-rec-no" } };
-type State = { ended: boolean; kicked?: boolean; recording?: boolean; visibility?: "public" | "followers" | "private"; description?: string; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; likes?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
+type State = { ended: boolean; kicked?: boolean; guests?: { id: string; name: string }[]; recording?: boolean; visibility?: "public" | "followers" | "private"; description?: string; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; likes?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
 
 /** Live rooms: go live from your camera, or watch someone live. Video goes straight from the host to each viewer (up to 8 viewers). */
 function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExit: (msg?: string) => void; onSwitch: (id: string) => void }) {
@@ -53,13 +53,16 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const polling = useRef(false);
   const outStream = useRef<MediaStream | null>(null);
   const mixer = useRef<{ timer: { terminate: () => void }; ac: AudioContext; dest: MediaStreamAudioDestinationNode } | null>(null);
-  const guestMs = useRef<MediaStream | null>(null);
-  const guestId = useRef<string | null>(null);
+  const guestMs = useRef(new Map<string, MediaStream>());
+  const guestIds = useRef(new Set<string>());
+  const tiles = useRef(new Map<string, HTMLVideoElement>());
+  const compStarting = useRef<Promise<void> | null>(null);
+  const recPending = useRef(new Set<string>());
   const camStream = useRef<MediaStream | null>(null);
   const stageAudio = useRef<HTMLAudioElement | null>(null);
   const stageSince = useRef(0);
   const [onStage, setOnStage] = useState(false);
-  const guestGain = useRef<GainNode | null>(null);
+  const guestGain = useRef(new Map<string, GainNode>());
   // Recording the live (host only, saved on the host's own device). A guest on stage must agree first.
   const liveRec = useRef<{ mr: MediaRecorder; chunks: Blob[] } | null>(null);
   const rebindRec = useRef<() => void>(() => {});
@@ -82,11 +85,11 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const [musicTitle, setMusicTitle] = useState("");
   const [musicVol, setMusicVol] = useState(0.35);
   const [songs, setSongs] = useState<{ id: string; title: string; artist: string }[]>([]);
-  const guestMutedRef = useRef(false);
+  const guestMutedRef = useRef(new Set<string>());
   const hostMuted = useRef(false);
   const selfMutedRef = useRef(false);
   const [selfMuted, setSelfMuted] = useState(false);
-  const [guestMuted, setGuestMuted] = useState(false);
+  const [mutedGuests, setMutedGuests] = useState<string[]>([]);
 
   const sendSig = useCallback((to: string | null, data: unknown) => api(`/lives/${id}/signal`, { body: { to, data } }).catch(() => {}), [id]);
 
@@ -107,7 +110,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   // Swap what every viewer receives (the host's camera, or the split screen with a guest).
   const swapTracks = useCallback((v?: MediaStreamTrack, a?: MediaStreamTrack) => {
     pcs.current.forEach((pc, key) => {
-      if (key === "guest") return;
+      if (key.startsWith("guest:")) return;
       pc.getSenders().forEach((snd) => {
         if (snd.track?.kind === "video" && v) void snd.replaceTrack(v);
         if (snd.track?.kind === "audio" && a) void snd.replaceTrack(a);
@@ -116,10 +119,11 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     rebindRec.current(); // what viewers see just changed: continue the recording with the new picture and sound
   }, []);
 
-  // Host: draw my camera and the guest side by side on a canvas, mix both voices, and send that to everybody.
+  // Host: draw my camera and every guest (up to 3) in a grid of rounded tiles on a canvas, mix all voices, and send that to everybody.
   const startComposite = useCallback(
-    async (gs: MediaStream) => {
-      if (mixer.current || !stream.current) return;
+    async (gs: MediaStream, gid: string) => {
+      if (!stream.current) return;
+      if (compStarting.current) await compStarting.current;
       const mk = async (ms: MediaStream) => {
         const v = document.createElement("video");
         v.srcObject = ms;
@@ -128,42 +132,65 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
         await v.play().catch(() => {});
         return v;
       };
+      const connectAudio = (ac: AudioContext, dest: MediaStreamAudioDestinationNode) => {
+        if (!gs.getAudioTracks().length || guestGain.current.has(gid)) return;
+        const gain = ac.createGain(); // the host can silence any guest here, which everyone watching hears
+        gain.gain.value = guestMutedRef.current.has(gid) ? 0 : 1;
+        guestGain.current.set(gid, gain);
+        ac.createMediaStreamSource(new MediaStream(gs.getAudioTracks())).connect(gain).connect(dest);
+      };
+      if (mixer.current) {
+        // The picture is already running: add this guest as another tile.
+        tiles.current.set(gid, await mk(new MediaStream(gs.getVideoTracks())));
+        connectAudio(mixer.current.ac, mixer.current.dest);
+        return;
+      }
+      let done: () => void = () => {};
+      compStarting.current = new Promise<void>((r) => (done = r));
       const hv = await mk(new MediaStream([hostVideo.current ?? stream.current.getVideoTracks()[0]]));
       compHostEl.current = hv;
-      const gv = await mk(new MediaStream(gs.getVideoTracks()));
+      tiles.current.set(gid, await mk(new MediaStream(gs.getVideoTracks())));
       const W = 1280;
       const H = 720;
       const canvas = document.createElement("canvas");
       canvas.width = W;
       canvas.height = H;
       const ctx = canvas.getContext("2d")!;
-      // Two rounded tiles side by side with a slim pill line between them, like a TikTok guest live.
       const PAD = 10;
       const GAP = 14;
-      const pw = (W - PAD * 2 - GAP) / 2;
-      const ph = H - PAD * 2;
-      const cover = (v: HTMLVideoElement, x: number) => {
+      const cover = (v: HTMLVideoElement, x: number, y: number, w: number, h: number) => {
         const vw = v.videoWidth || 640;
         const vh = v.videoHeight || 480;
-        const sc = Math.max(pw / vw, ph / vh);
-        const sw = pw / sc;
-        const sh = ph / sc;
+        const sc = Math.max(w / vw, h / vh);
+        const sw = w / sc;
+        const sh = h / sc;
         ctx.save();
         ctx.beginPath();
-        ctx.roundRect(x, PAD, pw, ph, 26);
+        ctx.roundRect(x, y, w, h, 26);
         ctx.clip();
-        ctx.drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, x, PAD, pw, ph);
+        ctx.drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, x, y, w, h);
         ctx.restore();
       };
       const draw = () => {
         ctx.fillStyle = "#02021a";
         ctx.fillRect(0, 0, W, H);
-        cover(hv, PAD);
-        cover(gv, PAD + pw + GAP);
-        ctx.fillStyle = "rgba(255,255,255,.85)";
-        ctx.beginPath();
-        ctx.roundRect(W / 2 - 2, H / 2 - 40, 4, 80, 2);
-        ctx.fill();
+        const vids = [hv, ...tiles.current.values()];
+        const n = vids.length;
+        if (n <= 3) {
+          // one row: two people get a pill line between them, three share the width
+          const w = (W - PAD * 2 - GAP * (n - 1)) / n;
+          vids.forEach((v, i) => cover(v, PAD + i * (w + GAP), PAD, w, H - PAD * 2));
+          if (n === 2) {
+            ctx.fillStyle = "rgba(255,255,255,.85)";
+            ctx.beginPath();
+            ctx.roundRect(W / 2 - 2, H / 2 - 40, 4, 80, 2);
+            ctx.fill();
+          }
+        } else {
+          const w = (W - PAD * 2 - GAP) / 2;
+          const h = (H - PAD * 2 - GAP) / 2;
+          vids.slice(0, 4).forEach((v, i) => cover(v, PAD + (i % 2) * (w + GAP), PAD + Math.floor(i / 2) * (h + GAP), w, h));
+        }
       };
       // A worker keeps the clock ticking at a steady 30 frames a second even when this tab is in the background (normal timers get slowed to 1 a second there).
       const worker = new Worker(URL.createObjectURL(new Blob(["setInterval(()=>postMessage(0),1000/30)"], { type: "text/javascript" })));
@@ -173,12 +200,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
       void ac.resume().catch(() => {});
       const dest = eng.current?.dest ?? ac.createMediaStreamDestination();
       if (!eng.current && stream.current.getAudioTracks().length) ac.createMediaStreamSource(new MediaStream(stream.current.getAudioTracks())).connect(dest);
-      if (gs.getAudioTracks().length) {
-        const gain = ac.createGain(); // the host can silence the guest here, which everyone watching hears
-        gain.gain.value = guestMutedRef.current ? 0 : 1;
-        guestGain.current = gain;
-        ac.createMediaStreamSource(new MediaStream(gs.getAudioTracks())).connect(gain).connect(dest);
-      }
+      connectAudio(ac, dest);
       const vt = canvas.captureStream(30).getVideoTracks()[0];
       vt.contentHint = "motion";
       const composed = new MediaStream([vt, ...dest.stream.getAudioTracks()]);
@@ -190,19 +212,35 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
         video.current.muted = true;
         void video.current.play().catch(() => {});
       }
+      done();
+      compStarting.current = null;
     },
     [swapTracks],
   );
 
+  /** One guest left (or was removed): take their tile and sound out of the picture. */
+  const dropGuest = useCallback((gid: string) => {
+    pcs.current.get(`guest:${gid}`)?.close();
+    pcs.current.delete(`guest:${gid}`);
+    guestMs.current.delete(gid);
+    tiles.current.delete(gid);
+    guestGain.current.get(gid)?.disconnect();
+    guestGain.current.delete(gid);
+    guestMutedRef.current.delete(gid);
+    setMutedGuests((m) => m.filter((x) => x !== gid));
+  }, []);
+
   const stopComposite = useCallback(() => {
-    pcs.current.get("guest")?.close();
-    pcs.current.delete("guest");
-    guestMs.current = null;
+    for (const gid of [...guestMs.current.keys(), ...tiles.current.keys()]) dropGuest(gid);
+    for (const key of [...pcs.current.keys()]) if (key.startsWith("guest:")) {
+      pcs.current.get(key)?.close();
+      pcs.current.delete(key);
+    }
     if (!mixer.current) return;
     mixer.current.timer.terminate();
-    guestGain.current = null;
-    guestMutedRef.current = false;
-    setGuestMuted(false);
+    guestGain.current.clear();
+    guestMutedRef.current.clear();
+    setMutedGuests([]);
     if (!eng.current) void mixer.current.ac.close().catch(() => {});
     mixer.current = null;
     outStream.current = null;
@@ -218,7 +256,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
         void video.current.play().catch(() => {});
       }
     }
-  }, [swapTracks]);
+  }, [swapTracks, dropGuest]);
 
   const ensureEngine = useCallback(() => {
     if (eng.current) return eng.current;
@@ -382,9 +420,10 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   }, [saveRec, id]);
   const askRec = useCallback(() => {
     // With a guest on stage they must say yes first.
-    if (guestId.current) {
-      void sendSig(guestId.current, { type: "g-rec-req" });
-      setToast("Asking your guest for permission to record…");
+    if (guestIds.current.size) {
+      recPending.current = new Set(guestIds.current);
+      for (const gid of guestIds.current) void sendSig(gid, { type: "g-rec-req" });
+      setToast("Asking your guests for permission to record…");
     } else startLiveRec();
   }, [sendSig, startLiveRec]);
 
@@ -437,37 +476,39 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     async (s: Sig) => {
       const v = s.from;
       // A viewer who was invited on stage sends their camera to me.
-      if (s.data.type === "g-rec-ok" && v === guestId.current) {
-        startLiveRec();
+      if (s.data.type === "g-rec-ok" && guestIds.current.has(v)) {
+        recPending.current.delete(v);
+        if (recPending.current.size === 0) startLiveRec();
         return;
       }
-      if (s.data.type === "g-rec-no" && v === guestId.current) {
-        setToast("Your guest didn't agree to be recorded.");
+      if (s.data.type === "g-rec-no" && guestIds.current.has(v)) {
+        recPending.current.clear();
+        setToast("A guest didn't agree to be recorded, so recording did not start.");
         return;
       }
-      if (s.data.type === "g-offer" && v === guestId.current) {
-        pcs.current.get("guest")?.close();
+      if (s.data.type === "g-offer" && guestIds.current.has(v)) {
+        pcs.current.get(`guest:${v}`)?.close();
         const pc = new RTCPeerConnection({ iceServers: ice.current });
-        pcs.current.set("guest", pc);
+        pcs.current.set(`guest:${v}`, pc);
         stream.current?.getAudioTracks().forEach((t) => pc.addTrack(t, stream.current!)); // the guest hears me directly
         pc.ontrack = (e) => {
           const ms = e.streams[0] ?? new MediaStream([e.track]);
-          guestMs.current = ms;
-          if (ms.getVideoTracks().length && ms.getAudioTracks().length) void startComposite(ms);
-          else setTimeout(() => guestMs.current && void startComposite(guestMs.current), 1500);
+          guestMs.current.set(v, ms);
+          if (ms.getVideoTracks().length && ms.getAudioTracks().length) void startComposite(ms, v);
+          else setTimeout(() => guestMs.current.get(v) && !tiles.current.has(v) && void startComposite(guestMs.current.get(v)!, v), 1500);
         };
         pc.onicecandidate = (e) => e.candidate && sendSig(v, { type: "g-ice", candidate: e.candidate.toJSON() });
         await pc.setRemoteDescription({ type: "offer", sdp: s.data.sdp });
-        for (const c of pendingIce.current.get("guest")?.splice(0) ?? []) await pc.addIceCandidate(c).catch(() => {});
+        for (const c of pendingIce.current.get(`guest:${v}`)?.splice(0) ?? []) await pc.addIceCandidate(c).catch(() => {});
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         await sendSig(v, { type: "g-answer", sdp: answer.sdp });
         return;
       }
       if (s.data.type === "g-ice") {
-        const pc = pcs.current.get("guest");
+        const pc = pcs.current.get(`guest:${v}`);
         if (pc?.remoteDescription) await pc.addIceCandidate(s.data.candidate).catch(() => {});
-        else pendingIce.current.set("guest", [...(pendingIce.current.get("guest") ?? []), s.data.candidate]);
+        else pendingIce.current.set(`guest:${v}`, [...(pendingIce.current.get(`guest:${v}`) ?? []), s.data.candidate]);
         return;
       }
       if (s.data.type === "offer") {
@@ -609,9 +650,13 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
         if (st.ended) return onExit(host ? "Your live has ended." : st.kicked ? "The host removed you from this live." : "This live has ended.");
         if (st.music) syncSkew.current = st.music.serverTime - Date.now();
         setInfo((old) => ({ ...(old ?? {}), ...st, chat: undefined }));
-        guestId.current = st.guest?.id ?? null;
-        if (host && !st.guest && (mixer.current || pcs.current.has("guest"))) stopComposite();
-        if (!host && stageSince.current && Date.now() - stageSince.current > 4000 && st.guest?.id !== meId.current) leaveStageLocal();
+        const gl = st.guests ?? (st.guest ? [st.guest] : []);
+        guestIds.current = new Set(gl.map((x) => x.id));
+        if (host) {
+          for (const gid of [...tiles.current.keys(), ...guestMs.current.keys()]) if (!guestIds.current.has(gid)) dropGuest(gid);
+          if (gl.length === 0 && (mixer.current || [...pcs.current.keys()].some((k) => k.startsWith("guest:")))) stopComposite();
+        }
+        if (!host && stageSince.current && Date.now() - stageSince.current > 4000 && !gl.some((x) => x.id === meId.current)) leaveStageLocal();
         if (st.chat?.length) {
           lastChat.current = st.chat[st.chat.length - 1].n;
           setChat((c) => {
@@ -642,7 +687,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const viewerCount = info?.viewers;
   useEffect(() => {
     if (!host || viewerCount === undefined) return;
-    pcs.current.forEach((pc, key) => key !== "guest" && tune(pc, Math.max(1, viewerCount)));
+    pcs.current.forEach((pc, key) => !key.startsWith("guest:") && tune(pc, Math.max(1, viewerCount)));
   }, [host, viewerCount, tune]);
 
   // Viewers: do I follow the host already, and how many coins do I have?
@@ -876,7 +921,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             </div>
           </div>
         )}
-        {info?.guest && <span className="chip-glass live-likes" style={{ top: 92 }}>🎤 {info.guest.name.split(" ")[0]} is on stage</span>}
+        {(info?.guests?.length ?? 0) > 0 && <span className="chip-glass live-likes" style={{ top: 92 }}>🎤 {info!.guests!.map((g) => g.name.split(" ")[0]).join(", ")} on stage</span>}
         <div className="live-rail">
           {!host && !onStage && (
             <button type="button" aria-label={info?.raised ? "Lower hand" : "Ask to join the stage"} aria-pressed={!!info?.raised} onClick={() => api(`/lives/${id}`, { body: { action: "raise", on: !info?.raised } }).then(() => setToast(info?.raised ? "Hand lowered" : "Hand raised ✋ The host can bring you on stage")).catch(() => {})}>
@@ -1020,28 +1065,30 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             <b>
               <Users size={14} style={{ verticalAlign: "-2px" }} /> Watching ({info?.viewerList?.length ?? 0})
             </b>
-            {info?.guest && (
-              <div className="live-person">
-                <span>🎤 On stage: {info.guest.name}</span>
+            {info?.guests?.map((g) => (
+              <div key={g.id} className="live-person">
+                <span>🎤 On stage: {g.name}</span>
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  aria-pressed={guestMuted}
+                  aria-pressed={mutedGuests.includes(g.id)}
                   onClick={() => {
-                    const on = !guestMuted;
-                    guestMutedRef.current = on;
-                    setGuestMuted(on);
-                    if (guestGain.current) guestGain.current.gain.value = on ? 0 : 1;
-                    if (info.guest) void sendSig(info.guest.id, { type: "g-mute", on });
+                    const on = !mutedGuests.includes(g.id);
+                    if (on) guestMutedRef.current.add(g.id);
+                    else guestMutedRef.current.delete(g.id);
+                    setMutedGuests((m) => (on ? [...m, g.id] : m.filter((x) => x !== g.id)));
+                    const gn = guestGain.current.get(g.id);
+                    if (gn) gn.gain.value = on ? 0 : 1;
+                    void sendSig(g.id, { type: "g-mute", on });
                   }}
                 >
-                  {guestMuted ? "Unmute" : "Mute"}
+                  {mutedGuests.includes(g.id) ? "Unmute" : "Mute"}
                 </button>
-                <button type="button" className="btn btn-secondary" onClick={() => api(`/lives/${id}`, { body: { action: "unstage" } }).catch((e) => setToast((e as Error).message))}>
+                <button type="button" className="btn btn-secondary" onClick={() => api(`/lives/${id}`, { body: { action: "unstage", userId: g.id } }).catch((e) => setToast((e as Error).message))}>
                   Remove
                 </button>
               </div>
-            )}
+            ))}
             {info?.visibility === "private" && (
               <div className="live-person" style={{ display: "grid", gap: 6 }}>
                 <strong>🔒 Private live: invite people</strong>
@@ -1063,7 +1110,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
                   {v.raised ? "✋ " : ""}
                   {v.name}
                 </span>
-                {info.guest?.id !== v.id && (
+                {!info.guests?.some((g) => g.id === v.id) && (
                   <button type="button" className="btn btn-secondary" onClick={() => api(`/lives/${id}`, { body: { action: "invite", userId: v.id } }).then(() => setToast(`Invited ${v.name.split(" ")[0]} on stage`)).catch((e) => setToast((e as Error).message))}>
                     Bring on stage
                   </button>

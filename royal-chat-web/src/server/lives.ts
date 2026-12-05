@@ -4,6 +4,7 @@ import { pool } from "./db";
 // Live rooms are kept in memory (they only exist while someone is streaming). The host sends video straight to each
 // viewer over WebRTC, so a room is limited to a handful of viewers until a media server is added.
 export const MAX_VIEWERS = 8;
+export const MAX_GUESTS = 3;
 
 export type LiveChat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number; at: number };
 type Signal = { n: number; from: string; to: string; data: unknown };
@@ -24,7 +25,7 @@ export type Live = {
   n: number;
   sn: number;
   coins: number;
-  guest: { id: string; name: string } | null;
+  guests: { id: string; name: string }[]; // up to MAX_GUESTS people on stage with the host
   invites: Map<string, number>;
   raised: Set<string>;
   kicked: Set<string>;
@@ -57,7 +58,7 @@ export function sweep() {
       if (now - s.seen > 20_000) {
         l.viewers.delete(v);
         l.raised.delete(v);
-        if (l.guest?.id === v) l.guest = null;
+        l.guests = l.guests.filter((x) => x.id !== v);
       }
   }
 }
@@ -67,7 +68,7 @@ export const getLive = (id: string) => (sweep(), lives.get(id) ?? null);
 
 export function startLive(host: { id: string; name: string }, title: string, opts: { description?: string; visibility?: "public" | "followers" | "private" } = {}): Live {
   for (const l of lives.values()) if (l.host.id === host.id) endLive(l.id);
-  const l: Live = { id: randomUUID(), host, title, description: opts.description ?? "", visibility: opts.visibility ?? "public", invitedWatchers: new Set(), peak: 0, total: 0, startedAt: Date.now(), hostSeen: Date.now(), viewers: new Map(), chat: [], signals: [], n: 0, sn: 0, coins: 0, guest: null, invites: new Map(), raised: new Set(), kicked: new Set(), recording: false, music: null, likes: 0, likeSeen: new Map(), gifters: new Map(), ended: false };
+  const l: Live = { id: randomUUID(), host, title, description: opts.description ?? "", visibility: opts.visibility ?? "public", invitedWatchers: new Set(), peak: 0, total: 0, startedAt: Date.now(), hostSeen: Date.now(), viewers: new Map(), chat: [], signals: [], n: 0, sn: 0, coins: 0, guests: [], invites: new Map(), raised: new Set(), kicked: new Set(), recording: false, music: null, likes: 0, likeSeen: new Map(), gifters: new Map(), ended: false };
   lives.set(l.id, l);
   void pool.query("INSERT INTO live_sessions (id, host_id, title, description, visibility) VALUES ($1, $2, $3, $4, $5)", [l.id, host.id, title, l.description || null, l.visibility]).catch(() => {});
   return l;

@@ -2,7 +2,7 @@ import { fail, getUser, json, readJson, tooMany } from "@/server/auth";
 import { pool } from "@/server/db";
 import { iceServers } from "@/server/calls";
 import { moderate, postingBlock } from "@/server/moderation";
-import { MAX_VIEWERS, addChat, canWatch, endLive, getLive } from "@/server/lives";
+import { MAX_GUESTS, MAX_VIEWERS, addChat, canWatch, endLive, getLive } from "@/server/lives";
 import { notifyUsers } from "@/server/notify";
 import { trackById } from "@/server/radio";
 import { UUID } from "@/server/conv";
@@ -33,7 +33,8 @@ export async function GET(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     viewers: l.viewers.size,
     coins: l.coins,
     likes: l.likes,
-    guest: l.guest,
+    guest: l.guests[0] ?? null,
+    guests: l.guests,
     music: l.music ? { ...l.music, serverTime: now } : null,
     recording: l.recording,
     invite: !host && (l.invites.get(me.id) ?? 0) > now - 90_000,
@@ -70,7 +71,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
   if (action === "leave") {
     l.viewers.delete(me.id);
     l.raised.delete(me.id);
-    if (l.guest?.id === me.id) l.guest = null;
+    l.guests = l.guests.filter((x) => x.id !== me.id);
     return json({ ok: true });
   }
   if (action === "kick") {
@@ -82,7 +83,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     l.viewers.delete(to);
     l.raised.delete(to);
     l.invites.delete(to);
-    if (l.guest?.id === to) l.guest = null;
+    l.guests = l.guests.filter((x) => x.id !== to);
     l.kicked.add(to);
     addChat(l, { kind: "join", user: to, name: who.name, text: "was removed by the host" });
     return json({ ok: true });
@@ -137,7 +138,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     if (!host) return fail("Only the host can invite people on stage.", 403);
     const to = String(b?.userId ?? "");
     if (!l.viewers.has(to)) return fail("That person isn't watching right now.", 404);
-    if (l.guest && l.guest.id !== to) return fail("Someone is already on stage. Remove them first.", 409);
+    if (!l.guests.some((x) => x.id === to) && l.guests.length >= MAX_GUESTS) return fail(`The stage is full (${MAX_GUESTS} guests). Remove someone first.`, 409);
     l.invites.set(to, Date.now());
     return json({ ok: true });
   }
@@ -149,10 +150,10 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
   }
   if (action === "accept") {
     if (host || (l.invites.get(me.id) ?? 0) < Date.now() - 90_000) return fail("That invitation has expired.", 410);
-    if (l.guest && l.guest.id !== me.id) return fail("Someone else is already on stage.", 409);
+    if (!l.guests.some((x) => x.id === me.id) && l.guests.length >= MAX_GUESTS) return fail("The stage is full right now.", 409);
     l.invites.delete(me.id);
     l.raised.delete(me.id);
-    l.guest = { id: me.id, name: me.displayName };
+    if (!l.guests.some((x) => x.id === me.id)) l.guests.push({ id: me.id, name: me.displayName });
     addChat(l, { kind: "join", user: me.id, name: me.displayName, text: "joined the stage" });
     return json({ ok: true });
   }
@@ -161,10 +162,12 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     return json({ ok: true });
   }
   if (action === "unstage") {
-    // The host can remove the guest; the guest can leave.
-    if (!host && l.guest?.id !== me.id) return json({ ok: true });
-    if (l.guest) addChat(l, { kind: "join", user: l.guest.id, name: l.guest.name, text: "left the stage" });
-    l.guest = null;
+    // A guest can leave; the host can remove one guest (body.userId) or everyone.
+    const who = host ? String(b?.userId ?? "") : me.id;
+    const going = l.guests.filter((x) => !who || x.id === who);
+    if (!host && !going.length) return json({ ok: true });
+    for (const x of going) addChat(l, { kind: "join", user: x.id, name: x.name, text: "left the stage" });
+    l.guests = l.guests.filter((x) => !going.includes(x));
     return json({ ok: true });
   }
   if (action === "like") {
