@@ -74,6 +74,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const stageSince = useRef(0);
   const [onStage, setOnStage] = useState(false);
   const guestGain = useRef(new Map<string, GainNode>());
+  const guestEls = useRef(new Map<string, HTMLAudioElement>()); // Chrome only feeds a remote voice into the audio mixer while the stream is also attached to a media element
   // Recording the live (host only, saved on the host's own device). A guest on stage must agree first.
   const liveRec = useRef<{ mr: MediaRecorder; chunks: Blob[] } | null>(null);
   const rebindRec = useRef<() => void>(() => {});
@@ -151,6 +152,12 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
       };
       const connectAudio = (ac: AudioContext, dest: MediaStreamAudioDestinationNode) => {
         if (!gs.getAudioTracks().length || guestGain.current.has(gid)) return;
+        // Without this, Chrome hands the mixer silence for a voice that arrives over the internet (a known quirk), so nobody would hear the guest.
+        const hold = new Audio();
+        hold.srcObject = new MediaStream(gs.getAudioTracks());
+        hold.muted = true;
+        void hold.play().catch(() => {});
+        guestEls.current.set(gid, hold);
         const gain = ac.createGain(); // the host can silence any guest here, which everyone watching hears
         gain.gain.value = guestMutedRef.current.has(gid) ? 0 : 1;
         guestGain.current.set(gid, gain);
@@ -244,6 +251,9 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     tiles.current.delete(gid);
     guestGain.current.get(gid)?.disconnect();
     guestGain.current.delete(gid);
+    const hold = guestEls.current.get(gid);
+    if (hold) hold.srcObject = null;
+    guestEls.current.delete(gid);
     guestMutedRef.current.delete(gid);
     setMutedGuests((m) => m.filter((x) => x !== gid));
   }, []);
