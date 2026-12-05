@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ChevronDown, ChevronUp, Coins, Gift, Mic, MicOff, Radio, Send, Users, Video, VideoOff, X } from "lucide-react";
 import Avatar from "@/components/Avatar";
@@ -8,13 +8,15 @@ import GiftTray from "@/components/GiftTray";
 import MemberProfile from "@/components/MemberProfile";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import { api, type Wallet } from "@/lib/api";
-import { FxPipeline, NO_FX, fxActive, presetBackgrounds, type Fx } from "@/lib/videoFx";
+import LiveSettingsPanel, { type HostSettings, type LivePrefs } from "@/components/LiveSettingsPanel";
+import { DEFAULT_SFX, giftSfx, loadSfxPrefs, playSfx, saveSfxPrefs, setSfxEnabled, sfxCat, type SfxPrefs } from "@/lib/sfx";
+import { FxPipeline, NO_FX, NO_TUNE, fxActive, presetBackgrounds, type Fx } from "@/lib/videoFx";
 
 type LiveItem = { id: string; title: string; host: { id: string; name: string; avatarV: number; verified: boolean }; viewers: number; startedAt: number; mine: boolean; description?: string; visibility?: "public" | "followers" | "private"; following?: boolean; friend?: boolean };
-type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number };
+type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow" | "sfx"; user: string; name: string; text: string; emoji?: string; qty?: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
 type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer" | "gv-offer" | "gv-answer"; sdp: string; gid?: string } | { type: "gv-ice" | "gv-ice-v"; gid?: string; candidate: RTCIceCandidateInit } | { type: "ice" | "g-ice"; candidate: RTCIceCandidateInit } | { type: "bye" } | { type: "g-mute"; on: boolean } | { type: "g-rec-req" | "g-rec-ok" | "g-rec-no" } };
-type State = { ended: boolean; kicked?: boolean; guests?: { id: string; name: string }[]; recording?: boolean; visibility?: "public" | "followers" | "private"; description?: string; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; likes?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
+type State = { ended: boolean; kicked?: boolean; settings?: HostSettings; pinned?: string; outro?: string; guests?: { id: string; name: string }[]; recording?: boolean; visibility?: "public" | "followers" | "private"; description?: string; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; likes?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
 
 /** Live rooms: go live from your camera, or watch someone live. Video goes straight from the host to each viewer (up to 8 viewers). */
 function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExit: (msg?: string) => void; onSwitch: (id: string) => void }) {
@@ -28,6 +30,15 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const meId = useRef("");
   const hostId = useRef("");
   const [info, setInfo] = useState<State | null>(null);
+  // How I like to watch (saved on my account) and my sound volumes (saved on this device)
+  const DEFAULT_PREFS: LivePrefs = { liveSfx: true, liveMusic: true, liveEmojiAnim: true, liveGiftAnim: true, liveReduceMotion: false, liveHideChat: false, liveSaver: false };
+  const [prefs, setPrefs] = useState<LivePrefs>(DEFAULT_PREFS);
+  const [sfxPrefs, setSfxPrefs] = useState<SfxPrefs>(DEFAULT_SFX);
+  const [setOpen, setSetOpen] = useState(false);
+  const [welcomeOpen, setWelcomeOpen] = useState(true);
+  const prefsRef = useRef<LivePrefs>(DEFAULT_PREFS);
+  const sfxRef = useRef<SfxPrefs>(DEFAULT_SFX);
+  const firstPoll = useRef(true);
   const [chat, setChat] = useState<Chat[]>([]);
   const [text, setText] = useState("");
   const [err, setErr] = useState("");
@@ -82,7 +93,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const [friendsToInvite, setFriendsToInvite] = useState<{ id: string; displayName: string }[]>([]);
   const [presets, setPresets] = useState<{ id: string; name: string; url: string }[]>([]);
   // Background music: one mixer carries my voice and the song to everybody watching.
-  const eng = useRef<{ ac: AudioContext; dest: MediaStreamAudioDestinationNode; gain: GainNode; el: HTMLAudioElement | null; src: MediaElementAudioSourceNode | null } | null>(null);
+  const eng = useRef<{ ac: AudioContext; dest: MediaStreamAudioDestinationNode; gain: GainNode; duck: GainNode; iv: ReturnType<typeof setInterval>; el: HTMLAudioElement | null; src: MediaElementAudioSourceNode | null } | null>(null);
   const [musicOpen, setMusicOpen] = useState(false);
   // Viewers: when a phone host picks music for the live, play it here in step (a web host mixes it into the video instead).
   const synced = useRef<{ key: string; el: HTMLAudioElement } | null>(null);
@@ -273,10 +284,26 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     const gain = ac.createGain();
     gain.gain.value = musicVol;
     gain.connect(dest);
+    // Music ducking: when I speak, the music steps back so people can hear me, then comes back up.
+    const duck = ac.createGain();
+    duck.connect(gain);
+    let iv: ReturnType<typeof setInterval> = 0 as unknown as ReturnType<typeof setInterval>;
+    if (mic) {
+      const an = ac.createAnalyser();
+      an.fftSize = 512;
+      mic.connect(an);
+      const buf = new Uint8Array(an.fftSize);
+      iv = setInterval(() => {
+        an.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (const v of buf) sum += ((v - 128) / 128) ** 2;
+        duck.gain.setTargetAtTime(Math.sqrt(sum / buf.length) > 0.035 ? 0.3 : 1, ac.currentTime, 0.2);
+      }, 120);
+    }
     const mon = ac.createGain(); // so I can hear the song too (headphones avoid an echo)
     mon.gain.value = 0.6;
     gain.connect(mon).connect(ac.destination);
-    eng.current = { ac, dest, gain, el: null, src: null };
+    eng.current = { ac, dest, gain, duck, iv, el: null, src: null };
     if (!mixer.current) {
       const a = dest.stream.getAudioTracks()[0];
       outStream.current = new MediaStream([...(hostVideo.current ? [hostVideo.current] : (stream.current?.getVideoTracks() ?? [])), a]);
@@ -302,7 +329,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
       el.src = `/api/music/${t.id}/stream`;
       el.loop = true;
       const src = e.ac.createMediaElementSource(el);
-      src.connect(e.gain);
+      src.connect(e.duck);
       void e.ac.resume().catch(() => {});
       el.play().catch(() => setToast("Couldn't play that song."));
       e.el = el;
@@ -399,7 +426,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     const t = setInterval(() => ids.forEach(attempt), 4000);
     return () => clearInterval(t);
   }, [host, guestsKey, onStage, connectGv]);
-  const syncedMusic = info?.music ?? null;
+  const syncedMusic = prefs.liveMusic ? (info?.music ?? null) : null;
   useEffect(() => {
     if (host) return;
     const m = syncedMusic;
@@ -712,6 +739,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
       fxPipe.current?.stop();
       fxPipe.current = null;
       eng.current?.el?.pause();
+      if (eng.current) clearInterval(eng.current.iv);
       void eng.current?.ac.close().catch(() => {});
       eng.current = null;
       camStream.current?.getTracks().forEach((t) => t.stop());
@@ -730,7 +758,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
       polling.current = true;
       try {
         const st = await api<State>(`/lives/${id}?after=${lastChat.current}`);
-        if (st.ended) return onExit(host ? "Your live has ended." : st.kicked ? "The host removed you from this live." : "This live has ended.");
+        if (st.ended) return onExit(host ? "Your live has ended." : st.kicked ? "The host removed you from this live." : st.outro ? `${st.outro}` : "This live has ended.");
         if (st.music) syncSkew.current = st.music.serverTime - Date.now();
         setInfo((old) => ({ ...(old ?? {}), ...st, chat: undefined }));
         const gl = st.guests ?? (st.guest ? [st.guest] : []);
@@ -746,10 +774,20 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             const seen = new Set(c.map((x) => x.n));
             return [...c, ...st.chat!.filter((x) => !seen.has(x.n))].slice(-150);
           });
+          // Sound effects for what just happened (never for the history we get when joining).
+          if (!firstPoll.current && prefsRef.current.liveSfx) {
+            const say = (id: string, soft = 1) => playSfx(id, sfxRef.current.master * sfxRef.current[sfxCat(id)] * soft);
+            for (const c of st.chat) {
+              if (c.kind === "sfx" && c.user !== meId.current) say(c.text);
+              else if (c.kind === "gift") say(giftSfx(c.text.toLowerCase()));
+              else if (c.kind === "follow" && host) say("follower");
+            }
+          }
+          firstPoll.current = false;
           const reacts = st.chat.filter((c) => c.kind === "chat" && c.user !== meId.current && /^(?:\p{Extended_Pictographic}\uFE0F?){1,3}$/u.test(c.text.trim()));
           if (reacts.length) reacts.slice(-4).forEach((r) => spawnHearts(1, r.text.trim().slice(0, 8)));
           const gs = st.chat.filter((c) => c.kind === "gift");
-          if (gs.length) setFloats((f) => [...f, ...gs.map((g) => ({ k: g.n, emoji: g.emoji ?? "🎁", who: g.name }))]);
+          if (gs.length && prefsRef.current.liveGiftAnim && !prefsRef.current.liveSaver) setFloats((f) => [...f, ...gs.map((g) => ({ k: g.n, emoji: g.emoji ?? "🎁", who: g.name }))]);
         }
         const { signals } = await api<{ signals: Sig[] }>(`/lives/${id}/signal?after=${lastSig.current}`);
         for (const s of signals) {
@@ -825,7 +863,48 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     }
   }
 
+  // load my saved preferences once, and keep them saved
+  useEffect(() => {
+    const sp = loadSfxPrefs();
+    sfxRef.current = sp;
+    const t0 = setTimeout(() => setSfxPrefs(sp), 0);
+    api<{ user: { settings?: Partial<LivePrefs> } }>("/me")
+      .then((r) => {
+        const st = r.user.settings ?? {};
+        const next = { ...DEFAULT_PREFS };
+        for (const k of Object.keys(DEFAULT_PREFS) as (keyof LivePrefs)[]) if (typeof st[k] === "boolean") next[k] = st[k] as boolean;
+        setPrefs(next);
+        prefsRef.current = next;
+        setSfxEnabled(next.liveSfx);
+      })
+      .catch(() => {});
+    return () => clearTimeout(t0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const savePrefs = (patch: Partial<LivePrefs>) => {
+    const n = { ...prefs, ...patch };
+    setPrefs(n);
+    prefsRef.current = n;
+    setSfxEnabled(n.liveSfx);
+    void api("/me", { method: "PATCH", body: { settings: patch } }).catch(() => {});
+  };
+  const saveSfx = (n: SfxPrefs) => {
+    setSfxPrefs(n);
+    sfxRef.current = n;
+    saveSfxPrefs(n);
+  };
+  const reactCounts = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const c of chat) if (c.kind === "chat" && /^(?:\p{Extended_Pictographic}️?){1,3}$/u.test(c.text.trim())) m[c.text.trim()] = (m[c.text.trim()] ?? 0) + 1;
+    return m;
+  }, [chat]);
+  useEffect(() => {
+    const t = setTimeout(() => setWelcomeOpen(false), 12000);
+    return () => clearTimeout(t);
+  }, []);
+
   function spawnHearts(n: number, e = "❤️") {
+    if (!prefsRef.current.liveEmojiAnim || prefsRef.current.liveReduceMotion || prefsRef.current.liveSaver) return;
     const add = Array.from({ length: Math.min(n, 8) }, () => ({ k: ++heartKey.current, x: 10 + Math.random() * 70, e }));
     setHearts((h) => [...h, ...add].slice(-40));
     setTimeout(() => setHearts((h) => h.filter((x) => !add.some((a) => a.k === x.k))), 2600);
@@ -1062,6 +1141,11 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
               🚪
             </button>
           )}
+          {!host && (
+            <button type="button" aria-label="Live settings" aria-pressed={setOpen} onClick={() => setSetOpen((o) => !o)}>
+              ⚙
+            </button>
+          )}
           <button type="button" aria-label="Like" onClick={tapLike}>
             ❤️
           </button>
@@ -1075,6 +1159,12 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             <small>{f.who}</small>
           </span>
         ))}
+        {setOpen && <LiveSettingsPanel host={host} liveId={id} settings={info?.settings} pinned={info?.pinned ?? ""} prefs={prefs} onPrefs={savePrefs} sfx={sfxPrefs} onSfx={saveSfx} onToast={setToast} onClose={() => setSetOpen(false)} />}
+        {!host && welcomeOpen && info?.settings?.welcome && (
+          <div role="status" style={{ position: "absolute", top: 64, left: "50%", transform: "translateX(-50%)", zIndex: 4, padding: "8px 16px", borderRadius: 999, background: "rgba(10,10,40,.85)", border: "1px solid rgba(255,255,255,.2)", maxWidth: "90%", textAlign: "center" }}>
+            👋 {info.settings.welcome}
+          </div>
+        )}
         {host && fxOpen && (
           <div role="dialog" aria-label="Video effects" style={{ position: "absolute", left: 12, bottom: 64, width: "min(420px, calc(100% - 24px))", maxHeight: "60%", overflowY: "auto", padding: 12, borderRadius: 16, background: "rgba(10,10,40,.95)", display: "grid", gap: 8, zIndex: 5 }}>
             <strong>✨ Your look</strong>
@@ -1091,6 +1181,15 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             <small className="text-muted">The first time, a small model downloads (about 250 KB plus the engine). Your video stays on your device for this.</small>
             <label className="check-row"><input type="checkbox" checked={fx.touchUp} onChange={(e) => applyFx({ touchUp: e.target.checked })} /> Touch up my appearance</label>
             <label className="check-row"><input type="checkbox" checked={fx.light} onChange={(e) => applyFx({ light: e.target.checked })} /> Brighten (low light)</label>
+            {([["bright", "Brightness", 60, 150], ["contrast", "Contrast", 60, 150], ["sat", "Color", 0, 200], ["warm", "Warmth", -50, 50]] as const).map(([k, label, min, max]) => (
+              <label key={k} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <span style={{ width: 84 }}>{label}</span>
+                <input type="range" min={min} max={max} value={(fx.tune ?? NO_TUNE)[k]} aria-label={label} style={{ flex: 1 }} onChange={(e) => applyFx({ tune: { ...(fxRef.current.tune ?? NO_TUNE), [k]: Number(e.target.value) } })} />
+              </label>
+            ))}
+            <button type="button" className="btn btn-ghost" onClick={() => applyFx({ bg: "none", image: null, touchUp: false, light: false, tune: NO_TUNE })}>
+              Reset all
+            </button>
           </div>
         )}
         {host && musicOpen && (
@@ -1120,6 +1219,9 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             <>
               <button type="button" className="btn btn-secondary btn-icon" aria-label={muted ? "Unmute" : "Mute"} onClick={() => { stream.current?.getAudioTracks().forEach((t) => (t.enabled = muted)); setMuted(!muted); }}>
                 {muted ? <MicOff size={18} /> : <Mic size={18} />}
+              </button>
+              <button type="button" className="btn btn-secondary btn-icon" aria-label="Live settings" aria-pressed={setOpen} onClick={() => { setSetOpen((o) => !o); setFxOpen(false); setMusicOpen(false); }}>
+                ⚙
               </button>
               <button type="button" className="btn btn-secondary btn-icon" aria-label={recording ? "Stop recording" : "Record this live"} aria-pressed={recording} onClick={recording ? stopLiveRec : askRec} style={recording ? { background: "#e5162f" } : undefined}>
                 {recording ? "⏹" : "⏺"}
@@ -1235,9 +1337,14 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             ))}
           </div>
         )}
-        <div className="live-chat" ref={chatBox} aria-live="polite">
+        {info?.pinned && !prefs.liveHideChat && (
+          <div role="note" style={{ padding: "6px 12px", borderRadius: 12, background: "rgba(255,211,107,.15)", fontSize: 14 }}>
+            📌 {info.pinned}
+          </div>
+        )}
+        <div className="live-chat" ref={chatBox} aria-live="polite" style={prefs.liveHideChat ? { display: "none" } : undefined}>
           {chat.length === 0 && <p className="text-muted">No messages yet. Say hi 👋</p>}
-          {chat.map((c) => (
+          {chat.filter((c) => c.kind !== "sfx").map((c) => (
             <p key={c.n} className={c.kind === "gift" ? "gift-line" : c.kind === "join" ? "join-line" : c.kind === "follow" ? "gift-line" : undefined}>
               {c.kind === "gift" ? (
                 <>
@@ -1294,9 +1401,10 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
           </div>
         )}
         <div className="live-react" role="group" aria-label="Reactions">
-          {["😂", "😮", "🔥", "👏", "😍", "🙏", "🎉", "😢", "💯", "🥳"].map((e) => (
-            <button key={e} type="button" aria-label={`React ${e}`} onClick={() => react(e)}>
+          {["❤️", "😂", "🔥", "👏", "😍", "😮", "👍", "🎉", "😢", "🚀", "💯", "👑"].map((e) => (
+            <button key={e} type="button" aria-label={`React ${e}`} disabled={!host && info?.settings?.reactions === false} title={!host && info?.settings?.reactions === false ? "The host turned off reactions" : undefined} onClick={() => react(e)} style={{ position: "relative" }}>
               {e}
+              {(reactCounts[e] ?? 0) > 0 && <small style={{ position: "absolute", top: -6, right: -4, fontSize: 10, background: "rgba(0,0,0,.6)", borderRadius: 8, padding: "0 4px" }}>{reactCounts[e]}</small>}
             </button>
           ))}
         </div>

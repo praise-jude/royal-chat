@@ -1,8 +1,11 @@
 // Video effects for calls, all done on the person's own device: background blur or picture, "touch up" and low-light boost.
 // The segmentation model (about 250 KB) and its engine are downloaded once from Google's public CDN; no video leaves the device.
-export type Fx = { bg: "none" | "blur" | "blur-strong" | "image"; image: string | null; touchUp: boolean; light: boolean };
+export type Tune = { bright: number; contrast: number; sat: number; warm: number }; // percent (warmth: -50 cool .. +50 warm)
+export const NO_TUNE: Tune = { bright: 100, contrast: 100, sat: 100, warm: 0 };
+export type Fx = { bg: "none" | "blur" | "blur-strong" | "image"; image: string | null; touchUp: boolean; light: boolean; tune?: Tune };
+export const hasTune = (f: Fx) => !!f.tune && (f.tune.bright !== 100 || f.tune.contrast !== 100 || f.tune.sat !== 100 || f.tune.warm !== 0);
 export const NO_FX: Fx = { bg: "none", image: null, touchUp: false, light: false };
-export const fxActive = (f: Fx) => f.bg !== "none" || f.touchUp || f.light;
+export const fxActive = (f: Fx) => f.bg !== "none" || f.touchUp || f.light || hasTune(f);
 
 const VER = "1.3.0";
 const MODEL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite";
@@ -58,8 +61,11 @@ export class FxPipeline {
   }
 
   private filterString(f: Fx) {
-    if (!f.touchUp && !f.light) return "none";
-    return `brightness(${f.light ? 1.28 : 1.03}) contrast(${f.light ? 1.08 : 1.04}) saturate(1.08)${f.touchUp ? " blur(0.7px)" : ""}`;
+    if (!f.touchUp && !f.light && !hasTune(f)) return "none";
+    const t = f.tune ?? NO_TUNE;
+    const base = f.touchUp || f.light ? { b: f.light ? 1.28 : 1.03, c: f.light ? 1.08 : 1.04, s: 1.08 } : { b: 1, c: 1, s: 1 };
+    const warm = t.warm > 0 ? ` sepia(${(t.warm / 100).toFixed(2)})` : t.warm < 0 ? ` hue-rotate(${Math.round(-t.warm * 0.5)}deg)` : "";
+    return `brightness(${(base.b * t.bright / 100).toFixed(2)}) contrast(${(base.c * t.contrast / 100).toFixed(2)}) saturate(${(base.s * t.sat / 100).toFixed(2)})${warm}${f.touchUp ? " blur(0.7px)" : ""}`;
   }
 
   private tick() {
@@ -314,6 +320,41 @@ export function presetBackgrounds(): { id: string; name: string; url: string }[]
       grad([[0, "#ffd1ff"], [0.5, "#a6c1ff"], [1, "#7de3ff"]], 0.5)(c, w, h);
       glow(c, 200, 120, 260, "rgba(255,255,255,.6)");
       glow(c, 800, 440, 260, "rgba(255,150,230,.5)");
+    }),
+    make("luxury", "Luxury room", (c, w, h) => {
+      grad([[0, "#2b1a0a"], [0.6, "#6b4a1e"], [1, "#150b04"]], 0.2)(c, w, h);
+      glow(c, 480, 120, 380, "rgba(255,214,130,.55)");
+      glow(c, 150, 200, 160, "rgba(255,230,170,.45)");
+      glow(c, 810, 200, 160, "rgba(255,230,170,.45)");
+      c.fillStyle = "rgba(255,215,140,.12)";
+      for (let i = 0; i < 6; i++) c.fillRect(60 + i * 150, h * 0.18, 80, h * 0.5);
+      c.fillStyle = "rgba(0,0,0,.35)";
+      c.fillRect(0, h * 0.78, w, h * 0.22);
+    }),
+    make("gaming", "Gaming", (c, w, h) => {
+      grad([[0, "#05010f"], [1, "#12063a"]], 0.4)(c, w, h);
+      glow(c, 200, 420, 300, "rgba(0,255,200,.4)");
+      glow(c, 780, 140, 320, "rgba(255,0,170,.4)");
+      c.strokeStyle = "rgba(120,255,230,.18)";
+      c.lineWidth = 1;
+      for (let x = 0; x < w; x += 48) {
+        c.beginPath();
+        c.moveTo(x, h * 0.62);
+        c.lineTo(w / 2 + (x - w / 2) * 2.6, h);
+        c.stroke();
+      }
+      for (let y = h * 0.62; y < h; y += 28 + (y - h * 0.62) * 0.2) {
+        c.beginPath();
+        c.moveTo(0, y);
+        c.lineTo(w, y);
+        c.stroke();
+      }
+    }),
+    make("beach", "Beach", (c, w, h) => {
+      grad([[0, "#8fe3ff"], [0.5, "#e9fbff"], [0.52, "#2bb7d6"], [0.72, "#0e86b4"], [0.73, "#f3dfa8"], [1, "#e0c27a"]], 0.02)(c, w, h);
+      glow(c, 760, 100, 170, "rgba(255,248,190,.9)");
+      c.fillStyle = "rgba(255,255,255,.55)";
+      for (let i = 0; i < 4; i++) c.fillRect(30 + i * 230, h * 0.7 + (i % 2) * 6, 170, 5);
     }),
     make("cozy", "Cozy room", (c, w, h) => {
       grad([[0, "#3a2418"], [1, "#1a0f0a"]], 0.2)(c, w, h);
