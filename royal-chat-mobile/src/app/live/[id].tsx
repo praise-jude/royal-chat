@@ -1,5 +1,6 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
+import { createAudioPlayer, useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
+import LiveSettingsSheet, { type HostSettings, type LivePrefs, type Sound } from "@/components/LiveSettingsSheet";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, FlatList, PermissionsAndroid, Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
@@ -12,10 +13,10 @@ import { API_URL, api, type Wallet } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { fixed, useTheme } from "@/lib/theme";
 
-type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number };
+type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow" | "sfx"; user: string; name: string; text: string; emoji?: string; qty?: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
 type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer" | "gv-offer" | "gv-answer"; sdp: string; gid?: string } | { type: "g-mute"; on: boolean } | { type: "g-ice" | "gv-ice" | "gv-ice-v"; gid?: string; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } | { type: "ice"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } };
-type State = { ended: boolean; guests?: { id: string; name: string }[]; visibility?: "public" | "followers" | "private"; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; kicked?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; title?: string; host?: { id: string; name: string }; viewers?: number; coins?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
+type State = { ended: boolean; settings?: HostSettings; pinned?: string; outro?: string; guests?: { id: string; name: string }[]; visibility?: "public" | "followers" | "private"; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; kicked?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; title?: string; host?: { id: string; name: string }; viewers?: number; coins?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
 type LiveItem = { id: string; host: { id: string; name: string }; viewers: number };
 
 /** A live room: the host streams their camera; viewers watch, chat, follow, send gifts and can hop to the next live. */
@@ -49,6 +50,16 @@ export default function LiveRoom() {
   const [others, setOthers] = useState<LiveItem[]>([]);
   const [onStage, setOnStage] = useState(false);
   const [people, setPeople] = useState(false);
+  // Live settings and sound effects (the same ones as on the website)
+  const [setSheet, setSetSheet] = useState(false);
+  const [lprefs, setLprefs] = useState<LivePrefs>({ liveSfx: true, liveMusic: true, liveEmojiAnim: true, liveGiftAnim: true, liveReduceMotion: false, liveHideChat: false, liveSaver: false });
+  const lprefsRef = useRef(lprefs);
+  const [sounds, setSounds] = useState<Sound[]>([]);
+  const soundsRef = useRef<Sound[]>([]);
+  const [sfxVol, setSfxVol] = useState(0.6);
+  const sfxVolRef = useRef(0.6);
+  const sfxBusy = useRef(0);
+  const firstPoll = useRef(true);
   const [friends, setFriends] = useState<{ id: string; displayName: string }[]>([]);
   // Music for the live: the host picks a song and every phone and browser plays it in step (the phone can't mix it into the video).
   const [musicPanel, setMusicPanel] = useState(false);
@@ -354,7 +365,7 @@ export default function LiveRoom() {
     return () => clearInterval(t);
   }, [host, guestsKey, onStage, connectGv]);
 
-  const music = info?.music ?? null;
+  const music = (lprefs.liveMusic ? info?.music : null) ?? null;
   const musicKey = music ? `${music.id}:${music.startedAt}` : "";
   useEffect(() => {
     if (!music) {
@@ -379,6 +390,52 @@ export default function LiveRoom() {
     void mPlayer.seekTo(Math.max(0, at)).then(() => mPlayer.play());
   }, [mStatus.isLoaded, musicKey, music, mPlayer, host]);
 
+  // load my viewing preferences and the sound list once
+  useEffect(() => {
+    api<{ user: { settings?: Partial<LivePrefs> } }>("/me", { token })
+      .then((r) => {
+        const st = r.user.settings ?? {};
+        const next = { ...lprefsRef.current };
+        for (const k of Object.keys(next) as (keyof LivePrefs)[]) if (typeof st[k] === "boolean") next[k] = st[k] as boolean;
+        lprefsRef.current = next;
+        setLprefs(next);
+      })
+      .catch(() => {});
+    api<{ sounds: Sound[] }>("/live-assets", { token })
+      .then((r) => {
+        soundsRef.current = r.sounds;
+        setSounds(r.sounds);
+      })
+      .catch(() => {});
+  }, [token]);
+  const saveLprefs = (patch: Partial<LivePrefs>) => {
+    const n = { ...lprefs, ...patch };
+    lprefsRef.current = n;
+    setLprefs(n);
+    void api("/me", { token, method: "PATCH", body: { settings: patch } }).catch(() => {});
+  };
+  /** Plays one sound effect (a short audio file from the server), never two at once. */
+  const playSound = useCallback(
+    (idOrSlug: string, force = false) => {
+      if (!force && !lprefsRef.current.liveSfx) return;
+      if (Date.now() < sfxBusy.current) return;
+      const snd = soundsRef.current.find((x) => x.id === idOrSlug || x.slug === idOrSlug);
+      if (!snd) return;
+      try {
+        sfxBusy.current = Date.now() + 1200;
+        const pl = createAudioPlayer({ uri: `${API_URL}/api/live-assets/${snd.id}/file`, headers: { authorization: `Bearer ${token}` } });
+        pl.volume = sfxVolRef.current;
+        pl.play();
+        setTimeout(() => {
+          try {
+            pl.remove();
+          } catch {}
+        }, 6000);
+      } catch {}
+    },
+    [token],
+  );
+
   // poll room state and hand-shake messages (one check at a time)
   useEffect(() => {
     const t = setInterval(async () => {
@@ -388,6 +445,7 @@ export default function LiveRoom() {
         const st = await api<State>(`/lives/${id}?after=${lastChat.current}`, { token });
         if (st.ended) {
           if (st.kicked) Alert.alert("Removed from the live", "The host removed you from this live.");
+          else if (!host && st.outro) Alert.alert("The live has ended", st.outro);
           exit();
           return;
         }
@@ -419,8 +477,16 @@ export default function LiveRoom() {
             const seen = new Set(c.map((x) => x.n));
             return [...c, ...st.chat!.filter((x) => !seen.has(x.n))].slice(-120);
           });
+          if (!firstPoll.current) {
+            for (const c of st.chat) {
+              if (c.kind === "sfx" && c.user !== me?.id) playSound(c.text);
+              else if (c.kind === "gift") playSound(/^(heart|rose|diamond|crown)$/i.test(c.text) ? `gift-${c.text.toLowerCase()}` : "gift-premium");
+              else if (c.kind === "follow" && host) playSound("follower");
+            }
+          }
+          firstPoll.current = false;
           const gs = st.chat.filter((c) => c.kind === "gift");
-          if (gs.length) setFloats((f) => [...f, ...gs.map((g) => ({ k: g.n, emoji: g.emoji ?? "🎁", who: g.name }))]);
+          if (gs.length && lprefsRef.current.liveGiftAnim && !lprefsRef.current.liveSaver) setFloats((f) => [...f, ...gs.map((g) => ({ k: g.n, emoji: g.emoji ?? "🎁", who: g.name }))]);
         }
         const { signals } = await api<{ signals: Sig[] }>(`/lives/${id}/signal?after=${lastSig.current}`, { token });
         for (const s of signals) {
@@ -604,6 +670,7 @@ export default function LiveRoom() {
         </View>
       </View>
 
+      {setSheet ? <LiveSettingsSheet host={host} liveId={id} token={token} settings={info?.settings} prefs={lprefs} onPrefs={saveLprefs} volume={sfxVol} onVolume={(v) => { sfxVolRef.current = v; setSfxVol(v); }} sounds={sounds} onPlay={(sid) => playSound(sid, true)} onToast={setToast} onClose={() => setSetSheet(false)} /> : null}
       {host && musicPanel ? (
         <View style={{ position: "absolute", left: 12, right: 12, bottom: 90, maxHeight: "45%", padding: 12, borderRadius: 18, backgroundColor: "rgba(10,10,40,0.94)", gap: 6 }}>
           <T heavy style={{ color: "#fff" }}>🎵 Music for your live</T>
@@ -747,7 +814,7 @@ export default function LiveRoom() {
 
       <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, paddingBottom: Math.max(insets.bottom, 40) + 14, paddingHorizontal: 12, gap: 8 }}>
         <FlatList
-          data={chat.slice(-5)}
+          data={lprefs.liveHideChat ? [] : chat.filter((c) => c.kind !== "sfx").slice(-5)}
           keyExtractor={(c) => String(c.n)}
           style={{ maxHeight: 150 }}
           scrollEnabled={false}
@@ -791,6 +858,9 @@ export default function LiveRoom() {
           </View>
         ) : null}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Live settings" onPress={() => { setSetSheet((o) => !o); setMusicPanel(false); setPeople(false); }} style={{ padding: 10, borderRadius: 24, backgroundColor: setSheet ? "#6f6cff" : "rgba(0,0,0,0.55)" }}>
+            <T size={18}>⚙</T>
+          </Pressable>
           {host ? (
             <>
               <Pressable accessibilityRole="button" accessibilityLabel="Music for the live" onPress={() => { setMusicPanel((o) => !o); setPeople(false); api<{ tracks: { id: string; title: string; artist: string }[] }>("/music", { token }).then((r) => setSongs(r.tracks)).catch(() => {}); }} style={{ padding: 10, borderRadius: 24, backgroundColor: music ? "#6f6cff" : "rgba(0,0,0,0.55)" }}>

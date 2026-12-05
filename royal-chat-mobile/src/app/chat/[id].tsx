@@ -5,7 +5,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder } from "expo-audio";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
-import { Archive, ArrowLeft, BarChart3, Eye, LockKeyhole, Ban, PinOff, BellOff, Camera, Clock, Check, CheckCheck, CornerUpLeft, Ellipsis, FileText, Forward, Image as ImageIcon, Info, Lock, Mic, Paperclip, Pencil, Phone, Pin, Search, Send, Star, Timer, Trash2, Video, X } from "lucide-react-native";
+import { Archive, ArrowLeft, BarChart3, Eye, LockKeyhole, Ban, PinOff, BellOff, Camera, Clock, Check, CheckCheck, CornerUpLeft, Ellipsis, FileText, Forward, Image as ImageIcon, Info, Lock, Mic, Paperclip, Pencil, Phone, Pin, Search, Send, Star, Timer, Trash2, UserCheck, UserPlus, Video, X } from "lucide-react-native";
 import { AttachmentView } from "@/components/attachments";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import { useCall } from "@/components/CallProvider";
@@ -639,10 +639,14 @@ export default function Conversation_() {
         right={
           <>
             {!group && conv ? (
-              <Pressable accessibilityRole="button" accessibilityState={{ selected: followingIds.includes(conv.other.id) }} onPress={toggleFollowChat} style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, backgroundColor: followingIds.includes(conv.other.id) ? "rgba(255,255,255,0.15)" : "#6f6cff" }}>
-                <T heavy size={12} style={{ color: "#fff" }}>
-                  {followingIds.includes(conv.other.id) ? "Following ✓" : "+ Follow"}
-                </T>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={followingIds.includes(conv.other.id) ? "Following. Tap to unfollow" : "Follow"}
+                accessibilityState={{ selected: followingIds.includes(conv.other.id) }}
+                onPress={toggleFollowChat}
+                style={{ width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center", backgroundColor: followingIds.includes(conv.other.id) ? "rgba(255,255,255,0.15)" : "#6f6cff" }}
+              >
+                {followingIds.includes(conv.other.id) ? <UserCheck size={17} color="#fff" /> : <UserPlus size={17} color="#fff" />}
               </Pressable>
             ) : null}
             <IconButton label="Search in chat" onPress={() => setSearching((v) => !v)}>
@@ -828,6 +832,16 @@ export default function Conversation_() {
               { label: "Photo library", icon: ImageIcon, run: () => pickPhoto(false) },
               { label: "Camera", icon: Camera, run: () => pickPhoto(true) },
               { label: "File", icon: FileText, run: pickFile },
+              {
+                label: "Poll",
+                icon: BarChart3,
+                run: () => {
+                  setAttachSheet(false);
+                  if (conv?.encrypted) return Alert.alert("Polls aren't available here", "This chat is end-to-end encrypted, so the server can't count votes. Polls work in groups and chats that aren't encrypted.");
+                  setPollErr("");
+                  setPollOpen(true);
+                },
+              },
             ].map(({ label, icon: Icon, run }) => (
               <Pressable key={label} accessibilityRole="button" onPress={run} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14 }}>
                 <Icon size={20} color={colors.text} />
