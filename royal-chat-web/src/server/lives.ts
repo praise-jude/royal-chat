@@ -8,8 +8,8 @@ export const MAX_GUESTS = 3;
 
 export type LiveChat = { n: number; kind: "chat" | "gift" | "join" | "follow" | "sfx"; user: string; name: string; text: string; emoji?: string; qty?: number; at: number };
 /** What the host allows in this live (everything on by default). */
-export type LiveSettings = { comments: boolean; reactions: boolean; gifts: boolean; guestInvites: boolean; slowSec: number; maxViewers: number; welcome: string; outro: string };
-export const DEFAULT_SETTINGS: LiveSettings = { comments: true, reactions: true, gifts: true, guestInvites: true, slowSec: 0, maxViewers: 8, welcome: "", outro: "" };
+export type LiveSettings = { pack: string; comments: boolean; reactions: boolean; gifts: boolean; guestInvites: boolean; slowSec: number; maxViewers: number; welcome: string; outro: string };
+export const DEFAULT_SETTINGS: LiveSettings = { pack: "", comments: true, reactions: true, gifts: true, guestInvites: true, slowSec: 0, maxViewers: 8, welcome: "", outro: "" };
 type Signal = { n: number; from: string; to: string; data: unknown };
 export type Live = {
   id: string;
@@ -34,6 +34,8 @@ export type Live = {
   kicked: Set<string>;
   recording: boolean;
   settings: LiveSettings;
+  mods: Set<string>; // viewers the host trusts to remove and mute people
+  muted: Set<string>; // viewers who may not write in this live's chat
   pinned: string;
   chatSeen: Map<string, number>;
   sfxAt: number;
@@ -75,7 +77,7 @@ export const getLive = (id: string) => (sweep(), lives.get(id) ?? null);
 
 export function startLive(host: { id: string; name: string }, title: string, opts: { description?: string; visibility?: "public" | "followers" | "private" } = {}): Live {
   for (const l of lives.values()) if (l.host.id === host.id) endLive(l.id);
-  const l: Live = { id: randomUUID(), host, title, description: opts.description ?? "", visibility: opts.visibility ?? "public", invitedWatchers: new Set(), peak: 0, total: 0, startedAt: Date.now(), hostSeen: Date.now(), viewers: new Map(), chat: [], signals: [], n: 0, sn: 0, coins: 0, guests: [], invites: new Map(), raised: new Set(), kicked: new Set(), recording: false, settings: { ...DEFAULT_SETTINGS }, pinned: "", chatSeen: new Map(), sfxAt: 0, music: null, likes: 0, likeSeen: new Map(), gifters: new Map(), ended: false };
+  const l: Live = { id: randomUUID(), host, title, description: opts.description ?? "", visibility: opts.visibility ?? "public", invitedWatchers: new Set(), peak: 0, total: 0, startedAt: Date.now(), hostSeen: Date.now(), viewers: new Map(), chat: [], signals: [], n: 0, sn: 0, coins: 0, guests: [], invites: new Map(), raised: new Set(), kicked: new Set(), recording: false, settings: { ...DEFAULT_SETTINGS }, mods: new Set(), muted: new Set(), pinned: "", chatSeen: new Map(), sfxAt: 0, music: null, likes: 0, likeSeen: new Map(), gifters: new Map(), ended: false };
   lives.set(l.id, l);
   void pool.query("INSERT INTO live_sessions (id, host_id, title, description, visibility) VALUES ($1, $2, $3, $4, $5)", [l.id, host.id, title, l.description || null, l.visibility]).catch(() => {});
   return l;

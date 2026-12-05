@@ -154,6 +154,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
         gain.gain.value = guestMutedRef.current.has(gid) ? 0 : 1;
         guestGain.current.set(gid, gain);
         ac.createMediaStreamSource(new MediaStream(gs.getAudioTracks())).connect(gain).connect(dest);
+        gain.connect(ac.destination); // and I hear my guest myself (the picture I see is muted so my own voice doesn't echo back)
       };
       if (mixer.current) {
         // The picture is already running: add this guest as another tile.

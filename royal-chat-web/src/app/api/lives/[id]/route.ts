@@ -29,7 +29,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     description: l.description,
     visibility: l.visibility,
     host: l.host,
-    role: host ? "host" : "viewer",
+    role: host ? "host" : l.mods.has(me.id) ? "mod" : "viewer",
     viewers: l.viewers.size,
     coins: l.coins,
     likes: l.likes,
@@ -41,7 +41,8 @@ export async function GET(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     pinned: l.pinned,
     invite: !host && (l.invites.get(me.id) ?? 0) > now - 90_000,
     raised: l.raised.has(me.id),
-    viewerList: host ? [...l.viewers.entries()].map(([vid, v]) => ({ id: vid, name: v.name, raised: l.raised.has(vid) })).sort((a, b) => Number(b.raised) - Number(a.raised)) : undefined,
+    viewerList: host || l.mods.has(me.id) ? [...l.viewers.entries()].map(([vid, v]) => ({ id: vid, name: v.name, raised: l.raised.has(vid), mod: l.mods.has(vid), muted: l.muted.has(vid) })).sort((a, b) => Number(b.raised) - Number(a.raised)) : undefined,
+    packEmojis: l.settings.pack ? ((await pool.query("SELECT emojis FROM live_packs WHERE id = $1 AND active", [l.settings.pack])).rows[0]?.emojis ?? "").split(" ").filter(Boolean) : [],
     top: [...l.gifters.entries()].sort((a, b) => b[1].coins - a[1].coins).slice(0, 5).map(([id, g]) => ({ id, name: g.name, coins: g.coins })),
     startedAt: l.startedAt,
     chat: l.chat.filter((c) => c.n > after),
@@ -77,17 +78,40 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     return json({ ok: true });
   }
   if (action === "kick") {
-    // The host can remove anyone from the live; they can't rejoin this live.
-    if (!host) return fail("Only the host can remove people.", 403);
+    // The host (and moderators the host appointed) can remove viewers; they can't rejoin this live.
+    if (!host && !l.mods.has(me.id)) return fail("Only the host or a moderator can remove people.", 403);
     const to = String(b?.userId ?? "");
+    if (!host && l.mods.has(to)) return fail("Only the host can remove a moderator.", 403);
     const who = l.viewers.get(to);
     if (!who) return json({ ok: true });
+    l.mods.delete(to);
+    l.muted.delete(to);
     l.viewers.delete(to);
     l.raised.delete(to);
     l.invites.delete(to);
     l.guests = l.guests.filter((x) => x.id !== to);
     l.kicked.add(to);
     addChat(l, { kind: "join", user: to, name: who.name, text: "was removed by the host" });
+    return json({ ok: true });
+  }
+  if (action === "mod") {
+    // The host appoints (or removes) a moderator from the people watching.
+    if (!host) return fail("Only the host can appoint moderators.", 403);
+    const to = String(b?.userId ?? "");
+    if (!l.viewers.has(to)) return fail("That person isn't watching right now.", 404);
+    if (b?.on === false) l.mods.delete(to);
+    else if (l.mods.size >= 5 && !l.mods.has(to)) return fail("You can have up to 5 moderators.", 409);
+    else l.mods.add(to);
+    addChat(l, { kind: "join", user: to, name: l.viewers.get(to)!.name, text: l.mods.has(to) ? "is now a moderator" : "is no longer a moderator" });
+    return json({ ok: true });
+  }
+  if (action === "mutechat") {
+    // Stop (or allow again) one viewer from writing in the chat. The host and moderators can do this.
+    if (!host && !l.mods.has(me.id)) return fail("Only the host or a moderator can mute people.", 403);
+    const to = String(b?.userId ?? "");
+    if (to === l.host.id || (!host && l.mods.has(to))) return fail("You can't mute that person.", 403);
+    if (b?.on === false) l.muted.delete(to);
+    else l.muted.add(to);
     return json({ ok: true });
   }
   if (action === "invite_watch") {
@@ -128,6 +152,10 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     if (bd.maxViewers !== undefined && Number.isFinite(Number(bd.maxViewers))) s.maxViewers = Math.min(MAX_VIEWERS, Math.max(1, Math.round(Number(bd.maxViewers))));
     if (typeof bd.welcome === "string") s.welcome = bd.welcome.trim().slice(0, 140);
     if (typeof bd.outro === "string") s.outro = bd.outro.trim().slice(0, 140);
+    if (typeof bd.pack === "string") {
+      if (bd.pack === "") s.pack = "";
+      else if (UUID.test(bd.pack) && (await pool.query("SELECT 1 FROM live_packs WHERE id = $1 AND active", [bd.pack])).rowCount) s.pack = bd.pack;
+    }
     for (const t of [s.welcome, s.outro]) if (t) void moderate(me.id, "live", t, { ref: `${id}:settings` });
     return json({ ok: true, settings: s });
   }
@@ -219,6 +247,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     if (tooMany(`livechat:${me.id}`, 200)) return fail("Slow down a little.", 429);
     const text = String(b?.text ?? "").trim().slice(0, 300);
     if (!text) return fail("Type a message.");
+    if (!host && l.muted.has(me.id)) return fail("The host muted you in this live.", 403);
     if (!host) {
       // The host's rules: comments on/off, reactions on/off, slow mode.
       const emojiOnly = /^(?:\p{Extended_Pictographic}️?){1,3}$/u.test(text);
