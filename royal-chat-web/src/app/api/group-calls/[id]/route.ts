@@ -16,6 +16,8 @@ export async function GET(req: Request, ctx: RouteContext<"/api/group-calls/[id]
     video: r.video,
     startedAt: r.startedAt,
     participants: publicParts(r),
+    // Recording needs everyone's permission: who is recording and who has said yes so far.
+    rec: r.rec ? { by: r.rec.by, byName: r.parts.get(r.rec.by)?.name ?? "Someone", ok: [...r.rec.ok] } : null,
     signals: r.signals.filter((s) => s.n > after && s.to === me.id).map((s) => ({ n: s.n, from: s.from, data: s.data })),
   });
 }

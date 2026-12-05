@@ -4,7 +4,7 @@
 export const MAX_PEOPLE = 6;
 type Part = { name: string; joinedAt: number; seen: number };
 type Msg = { n: number; from: string; to: string; data: unknown };
-export type Room = { id: string; title: string; video: boolean; startedAt: number; parts: Map<string, Part>; signals: Msg[]; sn: number };
+export type Room = { id: string; title: string; video: boolean; startedAt: number; parts: Map<string, Part>; signals: Msg[]; sn: number; rec: { by: string; ok: Set<string> } | null };
 
 const g = globalThis as unknown as { __grooms?: Map<string, Room> };
 const rooms = (g.__grooms ??= new Map<string, Room>());
@@ -13,6 +13,7 @@ function sweep() {
   const now = Date.now();
   for (const [id, r] of rooms) {
     for (const [u, p] of r.parts) if (now - p.seen > 20_000) r.parts.delete(u);
+    if (r.rec && !r.parts.has(r.rec.by)) r.rec = null; // the person recording left
     if (r.parts.size === 0) rooms.delete(id);
   }
 }
@@ -24,7 +25,7 @@ export function joinRoom(id: string, user: { id: string; name: string }, title: 
   let r = rooms.get(id);
   let started = false;
   if (!r) {
-    r = { id, title, video, startedAt: Date.now(), parts: new Map(), signals: [], sn: 0 };
+    r = { id, title, video, startedAt: Date.now(), parts: new Map(), signals: [], sn: 0, rec: null };
     rooms.set(id, r);
     started = true;
   }
@@ -39,6 +40,8 @@ export function leaveRoom(id: string, userId: string) {
   const r = rooms.get(id);
   if (!r) return;
   r.parts.delete(userId);
+  r.rec?.ok.delete(userId);
+  if (r.rec?.by === userId) r.rec = null;
   r.signals = r.signals.filter((s) => s.from !== userId && s.to !== userId);
   if (r.parts.size === 0) rooms.delete(id);
 }

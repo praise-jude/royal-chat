@@ -1,7 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Phone, PhoneOff, Video, X } from "lucide-react";
+import { Maximize2, Mic, MicOff, Phone, PhoneOff, Video, X } from "lucide-react";
+import GroupCall from "@/components/GroupCall";
 import { CallPanel, CallToolbar, QualityBars, type CallPrefs, type Devices, type Quality } from "@/components/CallToolbar";
 import { FxPipeline, NO_FX, fxActive, presetBackgrounds, type Fx } from "@/lib/videoFx";
 import { api } from "@/lib/api";
@@ -25,7 +26,7 @@ const BITRATE: Record<Quality, number> = { auto: 2_500_000, hd: 4_000_000, saver
 const PIPE_W: Record<Quality, number> = { auto: 1280, hd: 1920, saver: 480 };
 const DEFAULT_PREFS: CallPrefs = { fx: NO_FX, presetId: null, quality: "auto", mirror: true };
 
-const Ctx = createContext<{ startCall: (conversationId: string, video: boolean) => Promise<void>; inCall: boolean } | null>(null);
+const Ctx = createContext<{ startCall: (conversationId: string, video: boolean) => Promise<void>; inCall: boolean; startGroupCall: (conversationId: string, title: string, video: boolean) => void; inGroupCall: boolean } | null>(null);
 export const useCall = () => useContext(Ctx);
 
 /** One-to-one voice/video calls over WebRTC. Signaling goes through the server; media flows directly between the two browsers. */
@@ -60,6 +61,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const [panel, setPanel] = useState<"effects" | "settings" | null>(null);
   const [sharing, setSharing] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [mini, setMini] = useState(false); // minimized into a small floating window so you can keep using the app
+  const [groupCall, setGroupCall] = useState<{ convId: string; title: string; video: boolean } | null>(null);
   // Recording needs the other person's permission. "mine" = I am recording (they agreed); "theirs" = they are recording me.
   const [rec, setRec] = useState<"off" | "asking" | "mine" | "theirs">("off");
   const [recPrompt, setRecPrompt] = useState(false);
@@ -137,6 +140,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     recCtl.current.stop();
     setRec("off");
     setRecPrompt(false);
+    setMini(false);
     fxPipe.current?.stop();
     fxPipe.current = null;
     shareTrack.current?.stop();
@@ -736,7 +740,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     }
   }, [netQ, callVideo, callActive]);
 
-  const value = useMemo(() => ({ startCall, inCall: live }), [startCall, live]);
+  const startGroupCall = useCallback((convId: string, title: string, video: boolean) => setGroupCall((g) => g ?? { convId, title, video }), []);
+  const value = useMemo(() => ({ startCall, inCall: live || !!groupCall, startGroupCall, inGroupCall: !!groupCall }), [startCall, live, groupCall, startGroupCall]);
   const ringing = call?.state === "ringing";
   const label = !call ? "" : call.state === "active" ? (mediaUp ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}` : "Connecting…") : call.incoming ? `Incoming ${call.video ? "video" : "voice"} call` : "Calling…";
   return (
@@ -748,8 +753,9 @@ export default function CallProvider({ children }: { children: ReactNode }) {
           {error}
         </div>
       )}
+      {groupCall && <GroupCall key={groupCall.convId} convId={groupCall.convId} title={groupCall.title} video={groupCall.video} onClose={() => setGroupCall(null)} />}
       {live && call && (
-        <div ref={overlayEl} className={`call-overlay ${call.video ? "meet" : ""} ${swap ? "swap" : ""}`} role="dialog" aria-label="Call">
+        <div ref={overlayEl} className={`call-overlay ${call.video ? "meet" : ""} ${swap ? "swap" : ""} ${mini && !(ringing && call.incoming) ? "mini" : ""}`} role="dialog" aria-label="Call">
           <video ref={remoteEl} className="call-remote" autoPlay playsInline muted onClick={() => swap && setSwap(false)} />
           {call.video && call.state === "active" && !remoteCam && (
             <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", pointerEvents: "none", color: "#fff", textAlign: "center", padding: 24 }}>
@@ -793,6 +799,11 @@ export default function CallProvider({ children }: { children: ReactNode }) {
           )}
           {call.video && <video ref={localEl} className={`call-local ${prefs.mirror && !sharing ? "" : "nomirror"}`} autoPlay playsInline muted onClick={() => !swap && mediaUp && setSwap(true)} title="Tap to swap views" />}
           {!call.video && <video ref={localEl} hidden muted />}
+          <div className="mini-bar">
+            <button type="button" className="btn btn-secondary btn-icon" aria-label="Expand call" onClick={() => setMini(false)}><Maximize2 size={16} /></button>
+            <button type="button" className="btn btn-secondary btn-icon" aria-label={muted ? "Unmute" : "Mute"} onClick={toggleMute}>{muted ? <MicOff size={16} /> : <Mic size={16} />}</button>
+            <button type="button" className="btn btn-icon" aria-label="End call" onClick={() => hangUp("end")} style={{ background: "#e5162f", color: "#fff" }}><PhoneOff size={16} /></button>
+          </div>
           <div className="call-actions">
             {ringing && call.incoming ? (
               <>
@@ -810,7 +821,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
               {panel && (
                 <CallPanel kind={panel} prefs={prefs} devices={devices} video={call.video} onFx={changeFx} onQuality={changeQuality} onMirror={(m) => savePrefs({ ...prefsRef.current, mirror: m })} onCamera={pickCamera} onMic={pickMic} onClose={() => setPanel(null)} onCustomBg={customBackground} />
               )}
-              <CallToolbar video={call.video} muted={muted} camOff={camOff} sharing={sharing} panel={panel} fullscreen={fullscreen} canFlip={devices.cams.length > 1} canShare={canShare} onMute={toggleMute} onCam={toggleCam} onShare={toggleShare} onFlip={flipCamera} onPanel={setPanel} onFullscreen={toggleFullscreen} onEnd={() => hangUp("end")} rec={rec} onRecord={onRecord} onPip={popOut} />
+              <CallToolbar video={call.video} muted={muted} camOff={camOff} sharing={sharing} panel={panel} fullscreen={fullscreen} canFlip={devices.cams.length > 1} canShare={canShare} onMute={toggleMute} onCam={toggleCam} onShare={toggleShare} onFlip={flipCamera} onPanel={setPanel} onFullscreen={toggleFullscreen} onEnd={() => hangUp("end")} rec={rec} onRecord={onRecord} onPip={popOut} onMinimize={() => setMini(true)} />
             </>
           )}
         </div>
