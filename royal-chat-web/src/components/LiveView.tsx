@@ -74,6 +74,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const compHostEl = useRef<HTMLVideoElement | null>(null);
   const [fx, setFx] = useState<Fx>(NO_FX);
   const [fxOpen, setFxOpen] = useState(false);
+  const [camWait, setCamWait] = useState(false); // the camera is taking suspiciously long to start
   // A phone host can't merge pictures, so it relays each guest separately: I ask for each guest's picture and show them as small tiles.
   const [gvStreams, setGvStreams] = useState<Record<string, MediaStream>>({});
   const gvRef = useRef<Record<string, MediaStream>>({});
@@ -661,7 +662,18 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
         const me = await api<{ user: { id: string } }>("/me");
         meId.current = me.user.id;
         if (host) {
-          const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } }, audio: { echoCancellation: true, noiseSuppression: true } });
+          const waitTimer = setTimeout(() => !stream.current && setCamWait(true), 6000);
+          let s: MediaStream;
+          try {
+            s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } }, audio: { echoCancellation: true, noiseSuppression: true } });
+          } catch (e1) {
+            // Some cameras refuse HD or a front-camera hint: try the plainest request before giving up.
+            if (!/Overconstrained|Constraint/i.test(`${(e1 as Error).name} ${(e1 as Error).message}`)) throw e1;
+            s = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+          } finally {
+            clearTimeout(waitTimer);
+          }
+          setCamWait(false);
           s.getVideoTracks().forEach((t) => (t.contentHint = "motion"));
           if (dead) return s.getTracks().forEach((t) => t.stop());
           stream.current = s;
@@ -679,7 +691,17 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
         if (!host && !dead) await connectViewer();
       } catch (e) {
         const m = (e as Error).message;
-        if (!dead) setErr(host && /Permission|NotAllowed|denied/i.test(m) ? "Allow camera and microphone access to go live." : m);
+        const nm = `${(e as Error).name} ${m}`;
+        if (!dead)
+          setErr(
+            host && /Permission|NotAllowed|denied/i.test(nm)
+              ? "Allow camera and microphone access to go live."
+              : host && /NotReadable|TrackStart|in use|Could not start/i.test(nm)
+                ? "Your camera is being used by another app or browser tab (Zoom, Meet, another Royal Chat tab…). Close it, then refresh this page and go live again."
+                : host && /NotFound|DevicesNotFound/i.test(nm)
+                  ? "No camera or microphone was found. Plug one in, then refresh and go live again."
+                  : m,
+          );
       }
     })();
     return () => {
@@ -940,6 +962,18 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             <X size={18} />
           </button>
         </div>
+        {host && camWait && !err && (
+          <p role="status" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", margin: 0, padding: 20, textAlign: "center", zIndex: 3 }}>
+            <span>
+              Your camera is taking a long time to start.
+              <br />
+              <small className="text-muted">Another app or tab may be using it (Zoom, Meet, another Royal Chat tab). Close it, or allow the camera in the address bar, then </small>
+              <button type="button" className="btn btn-secondary" onClick={() => window.location.reload()} style={{ marginTop: 10 }}>
+                Try again
+              </button>
+            </span>
+          </p>
+        )}
         {!connected && !err && <p style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", margin: 0 }}>Connecting to the live…</p>}
         {err && (
           <p role="alert" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", margin: 0, padding: 20, textAlign: "center", color: "#ffb3bd" }}>
