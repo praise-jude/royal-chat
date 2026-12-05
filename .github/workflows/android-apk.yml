@@ -1,0 +1,38 @@
+name: Android APK
+
+# Builds the phone app on GitHub's own computers, so it does not need Expo's cloud build credits.
+# Run it from the Actions tab (or with: gh workflow run android-apk.yml). The finished app file is attached to the run.
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: royal-chat-mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Accept Android SDK licences
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Install packages
+        working-directory: royal-chat-mobile
+        run: npm ci
+      - name: Create the Android project
+        working-directory: royal-chat-mobile
+        run: npx expo prebuild --platform android --no-install
+      - name: Build the app
+        working-directory: royal-chat-mobile/android
+        run: ./gradlew assembleRelease --no-daemon --console=plain -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: royal-chat-apk
+          path: royal-chat-mobile/android/app/build/outputs/apk/release/*.apk
+          retention-days: 14
