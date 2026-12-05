@@ -1310,6 +1310,16 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             <b>
               <Users size={14} style={{ verticalAlign: "-2px" }} /> Watching ({info?.viewerList?.length ?? 0})
             </b>
+            {host && (info?.guests?.length ?? 0) === 0 && (info?.viewerList?.length ?? 0) > 0 && (
+              <small className="text-muted" style={{ display: "block", padding: "4px 0" }}>
+                🎤 Viewers can listen but not speak. To talk with someone, tap <b>Bring on stage</b> next to their name. Then you will hear them.
+              </small>
+            )}
+            {host && (info?.guests?.length ?? 0) > 0 && (
+              <small className="text-muted" style={{ display: "block", padding: "4px 0" }}>
+                🎧 Use headphones while someone is on stage. Without them your speakers feed their voice back into your microphone and they hear an echo.
+              </small>
+            )}
             {host && info?.guests?.map((g) => (
               <div key={g.id} className="live-person">
                 <span>🎤 On stage: {g.name}</span>
