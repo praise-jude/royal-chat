@@ -68,6 +68,13 @@ export default function CallProvider({ children }: { children: ReactNode }) {
           const r = await PermissionsAndroid.requestMultiple(need);
           if (need.some((p) => r[p] !== "granted")) throw new Error("denied");
         }
+        // Put the phone into "call mode" BEFORE the microphone is opened. On many Android phones (Xiaomi especially) a microphone opened
+        // first goes silent when the call mode starts afterwards, which is exactly "they can hear me but I can't hear them" from the other side.
+        try {
+          InCallManager.start({ media: c.video ? "video" : "audio" });
+          InCallManager.setForceSpeakerphoneOn(c.video);
+          InCallManager.setKeepScreenOn(true);
+        } catch {}
         local.current = (await mediaDevices.getUserMedia({ audio: true, video: c.video ? { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } } : false })) as MediaStream;
       } catch {
         setError(c.video ? "Allow camera and microphone access to make video calls." : "Allow microphone access to make calls.");
@@ -75,12 +82,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         teardown();
         return;
       }
-      // Route sound like a phone call: loudspeaker for video calls, earpiece for voice (with a speaker button).
-      try {
-        InCallManager.start({ media: c.video ? "video" : "audio" });
-        InCallManager.setForceSpeakerphoneOn(c.video);
-        InCallManager.setKeepScreenOn(true);
-      } catch {}
+      local.current.getAudioTracks().forEach((t) => (t.enabled = true)); // the microphone must be live
       setSpeaker(c.video);
       setLocalUrl(local.current.toURL());
       const conn = new RTCPeerConnection({ iceServers: ice.current });

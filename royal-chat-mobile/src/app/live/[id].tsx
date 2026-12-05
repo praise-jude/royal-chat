@@ -305,6 +305,12 @@ export default function LiveRoom() {
             const r = await PermissionsAndroid.requestMultiple(need);
             if (need.some((p) => r[p] !== "granted")) throw new Error("Allow camera and microphone access to go live.");
           }
+          // Call audio mode first, microphone second: many Android phones silence a microphone that was opened before the mode changed.
+          try {
+            InCallManager.start({ media: "video" });
+            InCallManager.setForceSpeakerphoneOn(true);
+            InCallManager.setKeepScreenOn(true);
+          } catch {}
           const s = (await mediaDevices.getUserMedia({ audio: true, video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } } })) as MediaStream;
           if (dead) return s.getTracks().forEach((t) => t.stop());
           stream.current = s;
