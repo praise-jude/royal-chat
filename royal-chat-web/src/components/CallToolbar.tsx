@@ -6,7 +6,7 @@ import { presetBackgrounds, type Fx } from "@/lib/videoFx";
 
 export type Quality = "auto" | "hd" | "saver";
 export type CallPrefs = { fx: Fx; presetId: string | null; quality: Quality; mirror: boolean };
-export type Devices = { cams: { id: string; label: string }[]; mics: { id: string; label: string }[]; camId: string; micId: string };
+export type Devices = { cams: { id: string; label: string }[]; mics: { id: string; label: string }[]; speakers?: { id: string; label: string }[]; camId: string; micId: string; speakerId?: string };
 
 function Btn({ label, icon, on, off, bad, disabled, onClick }: { label: string; icon: ReactNode; on?: boolean; off?: boolean; bad?: boolean; disabled?: boolean; onClick: () => void }) {
   return (
@@ -73,6 +73,8 @@ export function CallPanel(p: {
   onMirror: (m: boolean) => void;
   onCamera: (id: string) => void;
   onMic: (id: string) => void;
+  onSpeaker?: (id: string) => void;
+  onTest?: () => void;
   onClose: () => void;
   onCustomBg: (file: File) => void;
 }) {
@@ -159,6 +161,23 @@ export function CallPanel(p: {
                 ))}
               </select>
             </label>
+          )}
+          {(p.devices.speakers?.length ?? 0) > 0 && p.onSpeaker && (
+            <label>
+              <small className="text-muted">Speaker (where you hear the other person)</small>
+              <select className="input" value={p.devices.speakerId ?? ""} onChange={(e) => p.onSpeaker?.(e.target.value)} aria-label="Speaker">
+                {p.devices.speakers!.map((c, i) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label || `Speaker ${i + 1}`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {p.onTest && (
+            <button type="button" className="btn btn-secondary" onClick={p.onTest}>
+              🔊 Test my speaker
+            </button>
           )}
           <small className="text-muted">Echo cancellation and noise reduction are always on.</small>
         </>

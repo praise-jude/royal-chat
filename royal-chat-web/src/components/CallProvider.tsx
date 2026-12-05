@@ -71,7 +71,10 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const recCtl = useRef({ start: () => {}, stop: () => {} });
   const [swap, setSwap] = useState(false);
   const [netQ, setNetQ] = useState<"good" | "fair" | "poor" | null>(null);
-  const [devices, setDevices] = useState<Devices>({ cams: [], mics: [], camId: "", micId: "" });
+  const [devices, setDevices] = useState<Devices>({ cams: [], mics: [], speakers: [], camId: "", micId: "", speakerId: "" });
+  const [rLevel, setRLevel] = useState(0); // how loud the other person is right now (0 to 1)
+  const [silentFor, setSilentFor] = useState(0);
+  const meter = useRef<{ ac: AudioContext; iv: ReturnType<typeof setInterval> } | null>(null);
   const [canShare, setCanShare] = useState(false);
   const camTrack = useRef<MediaStreamTrack | null>(null);
   const fxPipe = useRef<FxPipeline | null>(null);
@@ -133,6 +136,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     }
     a.muted = false;
     a.volume = 1;
+    const saved = localStorage.getItem("rc-speaker");
+    if (saved) void (a as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }).setSinkId?.(saved).catch(() => {});
     a.play().then(() => setSoundBlocked(false)).catch(() => setSoundBlocked(true));
     void remoteEl.current?.play().catch(() => {});
   }, []);
@@ -142,6 +147,13 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     setRec("off");
     setRecPrompt(false);
     setMini(false);
+    if (meter.current) {
+      clearInterval(meter.current.iv);
+      void meter.current.ac.close().catch(() => {});
+      meter.current = null;
+    }
+    setRLevel(0);
+    setSilentFor(0);
     fxPipe.current?.stop();
     fxPipe.current = null;
     shareTrack.current?.stop();
@@ -193,6 +205,29 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       local.current.getTracks().forEach((t) => conn.addTrack(t, local.current!));
       conn.onicecandidate = (e) => e.candidate && sendSignal(c.id, { type: "ice", candidate: e.candidate.toJSON() });
       conn.ontrack = (e) => {
+        // A level meter on the other person's sound, so a quiet call can be told apart from a call where no sound arrives at all.
+        if (e.track.kind === "audio" && !meter.current) {
+          try {
+            const ac = new AudioContext();
+            const an = ac.createAnalyser();
+            an.fftSize = 512;
+            ac.createMediaStreamSource(new MediaStream([e.track])).connect(an);
+            const buf = new Uint8Array(an.fftSize);
+            let quiet = 0;
+            const iv = setInterval(() => {
+              an.getByteTimeDomainData(buf);
+              let sum = 0;
+              for (const v of buf) sum += ((v - 128) / 128) ** 2;
+              const lvl = Math.min(1, Math.sqrt(sum / buf.length) * 4);
+              setRLevel(lvl);
+              quiet = lvl > 0.02 ? 0 : quiet + 1;
+              setSilentFor(Math.floor(quiet / 5));
+            }, 200);
+            meter.current = { ac, iv };
+          } catch {
+            /* no meter, the call still works */
+          }
+        }
         // Use the stream the other device sent (sound and picture together). Only if a track arrives without one do we gather tracks ourselves.
         const ms = e.streams[0] ?? remote.current ?? new MediaStream();
         if (!ms.getTracks().includes(e.track)) ms.addTrack(e.track);
@@ -510,6 +545,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       setDevices({
         cams: all.filter((d) => d.kind === "videoinput").map((d) => ({ id: d.deviceId, label: d.label })),
         mics: all.filter((d) => d.kind === "audioinput").map((d) => ({ id: d.deviceId, label: d.label })),
+        speakers: all.filter((d) => d.kind === "audiooutput").map((d) => ({ id: d.deviceId, label: d.label })),
+        speakerId: (remoteAudio.current as (HTMLAudioElement & { sinkId?: string }) | null)?.sinkId ?? "",
         camId: camTrack.current?.getSettings().deviceId ?? "",
         micId: local.current?.getAudioTracks()[0]?.getSettings().deviceId ?? "",
       });
@@ -567,6 +604,33 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     void replaceCamera({ facingMode: facing.current });
   };
   const pickCamera = (id: string) => void replaceCamera({ deviceId: { exact: id } });
+  async function pickSpeaker(id: string) {
+    try {
+      await (remoteAudio.current as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null)?.setSinkId?.(id);
+      localStorage.setItem("rc-speaker", id);
+      void listDevices();
+    } catch {
+      setError("Couldn't switch to that speaker.");
+    }
+  }
+  async function testSpeaker() {
+    // a short two-note beep that plays through the speaker chosen above
+    const n = 12000;
+    const buf = new Int16Array(n);
+    for (let i = 0; i < n; i++) buf[i] = Math.round(Math.sin((2 * Math.PI * (i < n / 2 ? 660 : 880) * i) / 22050) * 12000 * Math.min(1, (n - i) / 2000));
+    const wav = new Uint8Array(44 + n * 2);
+    const dv = new DataView(wav.buffer);
+    const txt = (o: number, t: string) => [...t].forEach((c, k) => dv.setUint8(o + k, c.charCodeAt(0)));
+    txt(0, "RIFF"); dv.setUint32(4, 36 + n * 2, true); txt(8, "WAVEfmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, 22050, true); dv.setUint32(28, 44100, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); txt(36, "data"); dv.setUint32(40, n * 2, true);
+    buf.forEach((v, i) => dv.setInt16(44 + i * 2, v, true));
+    const url = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
+    const a = new Audio(url) as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
+    const sink = (remoteAudio.current as (HTMLAudioElement & { sinkId?: string }) | null)?.sinkId;
+    if (sink) await a.setSinkId?.(sink).catch(() => {});
+    a.play().catch(() => setError("Tap anywhere on the page, then test again. Your browser blocks sound until you do."));
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
   async function pickMic(id: string) {
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: id }, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
@@ -806,6 +870,17 @@ export default function CallProvider({ children }: { children: ReactNode }) {
             <strong>{call.peerName}</strong>
             <span>{label}</span>
             {call.state === "active" && mediaUp && <QualityBars level={netQ} />}
+            {call.state === "active" && mediaUp && (
+              <span className="chip-glass" title="How loud the other person is" aria-label="Incoming sound level">
+                🔊
+                <span aria-hidden style={{ display: "inline-flex", gap: 2, alignItems: "flex-end", height: 14, marginLeft: 6 }}>
+                  {[0.15, 0.35, 0.55, 0.75].map((t) => (
+                    <i key={t} style={{ width: 3, height: 4 + t * 10, borderRadius: 2, background: rLevel >= t ? "#3ddc84" : "rgba(255,255,255,.3)" }} />
+                  ))}
+                </span>
+              </span>
+            )}
+            {call.state === "active" && mediaUp && silentFor >= 8 && <span className="call-err">No sound is arriving from them. Ask them to check their microphone. If the bars above move but you hear nothing, open Settings and pick your speaker.</span>}
             {rec === "mine" || rec === "theirs" ? <span className="chip-glass" style={{ color: "#ff3b4e" }} role="status">● REC {rec === "theirs" ? "(they are recording)" : "(you are recording)"}</span> : null}
             {error && <span className="call-err">{error}</span>}
           </div>
@@ -839,7 +914,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
           {!(ringing && call.incoming) && (
             <>
               {panel && (
-                <CallPanel kind={panel} prefs={prefs} devices={devices} video={call.video} onFx={changeFx} onQuality={changeQuality} onMirror={(m) => savePrefs({ ...prefsRef.current, mirror: m })} onCamera={pickCamera} onMic={pickMic} onClose={() => setPanel(null)} onCustomBg={customBackground} />
+                <CallPanel kind={panel} prefs={prefs} devices={devices} video={call.video} onFx={changeFx} onQuality={changeQuality} onMirror={(m) => savePrefs({ ...prefsRef.current, mirror: m })} onCamera={pickCamera} onMic={pickMic} onSpeaker={pickSpeaker} onTest={testSpeaker} onClose={() => setPanel(null)} onCustomBg={customBackground} />
               )}
               <CallToolbar video={call.video} muted={muted} camOff={camOff} sharing={sharing} panel={panel} fullscreen={fullscreen} canFlip={devices.cams.length > 1} canShare={canShare} onMute={toggleMute} onCam={toggleCam} onShare={toggleShare} onFlip={flipCamera} onPanel={setPanel} onFullscreen={toggleFullscreen} onEnd={() => hangUp("end")} rec={rec} onRecord={onRecord} onPip={popOut} onMinimize={() => setMini(true)} />
             </>

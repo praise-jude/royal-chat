@@ -169,6 +169,32 @@ export function playAssetSound(assetId: string, volume: number): boolean {
     return false;
   }
 }
+/** A short two-note beep through the chosen speaker, to check that you can hear anything at all. Returns false if the browser blocked it. */
+export async function testBeep(sink?: string): Promise<boolean> {
+  const n = 12000;
+  const wav = new Uint8Array(44 + n * 2);
+  const dv = new DataView(wav.buffer);
+  const txt = (o: number, t: string) => [...t].forEach((c, k) => dv.setUint8(o + k, c.charCodeAt(0)));
+  txt(0, "RIFF");
+  dv.setUint32(4, 36 + n * 2, true);
+  txt(8, "WAVEfmt ");
+  dv.setUint32(16, 16, true);
+  dv.setUint16(20, 1, true);
+  dv.setUint16(22, 1, true);
+  dv.setUint32(24, 22050, true);
+  dv.setUint32(28, 44100, true);
+  dv.setUint16(32, 2, true);
+  dv.setUint16(34, 16, true);
+  txt(36, "data");
+  dv.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) dv.setInt16(44 + i * 2, Math.round(Math.sin((2 * Math.PI * (i < n / 2 ? 660 : 880) * i) / 22050) * 12000 * Math.min(1, (n - i) / 2000)), true);
+  const url = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
+  const a = new Audio(url) as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
+  if (sink) await a.setSinkId?.(sink).catch(() => {});
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  return a.play().then(() => true, () => false);
+}
+export const savedSpeaker = () => (typeof localStorage === "undefined" ? "" : (localStorage.getItem("rc-speaker") ?? ""));
 export const isAssetId = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 export const sfxCat = (id: string): SfxCat => SFX.find((s) => s.id === id)?.cat ?? "interact";
 export const giftSfx = (giftId: string) => (giftId === "heart" ? "gift-heart" : giftId === "rose" ? "gift-rose" : giftId === "diamond" ? "gift-diamond" : giftId === "crown" ? "gift-crown" : "gift-premium");

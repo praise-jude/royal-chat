@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { api } from "@/lib/api";
-import { CATS, SFX, isAssetId, playAssetSound, playSfx, sfxCat, type SfxPrefs } from "@/lib/sfx";
+import { CATS, SFX, isAssetId, playAssetSound, playSfx, savedSpeaker, sfxCat, testBeep, type SfxPrefs } from "@/lib/sfx";
 
 export type LivePrefs = { liveSfx: boolean; liveMusic: boolean; liveEmojiAnim: boolean; liveGiftAnim: boolean; liveReduceMotion: boolean; liveHideChat: boolean; liveSaver: boolean };
 export type HostSettings = { pack?: string; comments: boolean; reactions: boolean; gifts: boolean; guestInvites: boolean; slowSec: number; maxViewers: number; welcome: string; outro: string };
@@ -34,6 +34,7 @@ export default function LiveSettingsPanel(p: {
   sfx: SfxPrefs;
   onSfx: (s: SfxPrefs) => void;
   onToast: (m: string) => void;
+  onSpeaker: (id: string) => void;
   onClose: () => void;
 }) {
   const s = p.settings;
@@ -46,6 +47,18 @@ export default function LiveSettingsPanel(p: {
   const [board, setBoard] = useState<{ id: string; name: string; coins: number }[] | null>(null);
   useEffect(() => {
     api<typeof assets>("/live-assets").then(setAssets).catch(() => {});
+  }, []);
+  const [speakers, setSpeakers] = useState<{ id: string; label: string }[]>([]);
+  const [speaker, setSpeaker] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setSpeaker(savedSpeaker());
+      navigator.mediaDevices
+        ?.enumerateDevices()
+        .then((all) => setSpeakers(all.filter((d) => d.kind === "audiooutput").map((d) => ({ id: d.deviceId, label: d.label }))))
+        .catch(() => {});
+    }, 0);
+    return () => clearTimeout(t);
   }, []);
   useEffect(() => {
     if (tab !== "board") return;
@@ -187,6 +200,23 @@ export default function LiveSettingsPanel(p: {
 
       {tab === "sounds" && (
         <>
+          <div style={{ display: "grid", gap: 6, padding: 8, borderRadius: 12, background: "rgba(255,255,255,.06)" }}>
+            <b>🔊 Sound check</b>
+            <small className="text-muted">Cannot hear anyone? Pick your speaker and tap Test. If you hear the beep, your speaker works and the problem is on the other person&apos;s side.</small>
+            {speakers.length > 0 && (
+              <select className="input" value={speaker} aria-label="Speaker" onChange={(e) => { setSpeaker(e.target.value); localStorage.setItem("rc-speaker", e.target.value); p.onSpeaker(e.target.value); }}>
+                <option value="">Default speaker</option>
+                {speakers.map((d, i) => (
+                  <option key={d.id} value={d.id}>
+                    {d.label || `Speaker ${i + 1}`}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button type="button" className="btn btn-secondary" onClick={() => void testBeep(speaker).then((ok) => p.onToast(ok ? "You should hear two beeps." : "Tap anywhere on the page, then test again. Your browser blocks sound until you do."))}>
+              🔊 Test my speaker
+            </button>
+          </div>
           <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <span style={{ width: 90 }}>All sounds</span>
             {vol("master")}

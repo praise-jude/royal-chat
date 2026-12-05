@@ -74,6 +74,8 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const stageSince = useRef(0);
   const [onStage, setOnStage] = useState(false);
   const guestGain = useRef(new Map<string, GainNode>());
+  const guestAn = useRef(new Map<string, AnalyserNode>()); // how loud each guest is right now
+  const [guestLevels, setGuestLevels] = useState<Record<string, number>>({});
   const guestEls = useRef(new Map<string, HTMLAudioElement>()); // Chrome only feeds a remote voice into the audio mixer while the stream is also attached to a media element
   // Recording the live (host only, saved on the host's own device). A guest on stage must agree first.
   const liveRec = useRef<{ mr: MediaRecorder; chunks: Blob[] } | null>(null);
@@ -161,7 +163,12 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
         const gain = ac.createGain(); // the host can silence any guest here, which everyone watching hears
         gain.gain.value = guestMutedRef.current.has(gid) ? 0 : 1;
         guestGain.current.set(gid, gain);
-        ac.createMediaStreamSource(new MediaStream(gs.getAudioTracks())).connect(gain).connect(dest);
+        const srcNode = ac.createMediaStreamSource(new MediaStream(gs.getAudioTracks()));
+        const an = ac.createAnalyser();
+        an.fftSize = 512;
+        srcNode.connect(an);
+        guestAn.current.set(gid, an);
+        srcNode.connect(gain).connect(dest);
         gain.connect(ac.destination); // and I hear my guest myself (the picture I see is muted so my own voice doesn't echo back)
       };
       if (mixer.current) {
@@ -251,6 +258,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     tiles.current.delete(gid);
     guestGain.current.get(gid)?.disconnect();
     guestGain.current.delete(gid);
+    guestAn.current.delete(gid);
     const hold = guestEls.current.get(gid);
     if (hold) hold.srcObject = null;
     guestEls.current.delete(gid);
@@ -875,6 +883,39 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     }
   }
 
+  useEffect(() => {
+    if (!host) return;
+    const buf = new Uint8Array(512);
+    const iv = setInterval(() => {
+      const next: Record<string, number> = {};
+      guestAn.current.forEach((an, gid) => {
+        an.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (const v of buf) sum += ((v - 128) / 128) ** 2;
+        next[gid] = Math.min(1, Math.sqrt(sum / buf.length) * 4);
+      });
+      setGuestLevels((old) => (Object.keys(next).length === 0 && Object.keys(old).length === 0 ? old : next));
+    }, 250);
+    return () => clearInterval(iv);
+  }, [host]);
+
+  // Send everything I hear in this live to the speaker I picked (when the browser can).
+  const applySpeaker = useCallback((id: string) => {
+    type Sink = { setSinkId?: (id: string) => Promise<void> };
+    const to = (x: unknown) => void (x as Sink | null | undefined)?.setSinkId?.(id).catch(() => {});
+    to(video.current);
+    to(stageAudio.current);
+    to(synced.current?.el);
+    to(eng.current?.ac);
+    to(mixer.current?.ac);
+  }, []);
+  useEffect(() => {
+    const id = localStorage.getItem("rc-speaker");
+    if (!id) return;
+    const t = setInterval(() => applySpeaker(id), 4000);
+    return () => clearInterval(t);
+  }, [applySpeaker]);
+
   // load my saved preferences once, and keep them saved
   useEffect(() => {
     const sp = loadSfxPrefs();
@@ -1176,7 +1217,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             <small>{f.who}</small>
           </span>
         ))}
-        {setOpen && <LiveSettingsPanel host={host} liveId={id} hostId={info?.host?.id ?? ""} settings={info?.settings} pinned={info?.pinned ?? ""} prefs={prefs} onPrefs={savePrefs} sfx={sfxPrefs} onSfx={saveSfx} onToast={setToast} onClose={() => setSetOpen(false)} />}
+        {setOpen && <LiveSettingsPanel host={host} liveId={id} hostId={info?.host?.id ?? ""} settings={info?.settings} pinned={info?.pinned ?? ""} prefs={prefs} onPrefs={savePrefs} sfx={sfxPrefs} onSfx={saveSfx} onToast={setToast} onSpeaker={applySpeaker} onClose={() => setSetOpen(false)} />}
         {!host && welcomeOpen && info?.settings?.welcome && (
           <div role="status" style={{ position: "absolute", top: 64, left: "50%", transform: "translateX(-50%)", zIndex: 4, padding: "8px 16px", borderRadius: 999, background: "rgba(10,10,40,.85)", border: "1px solid rgba(255,255,255,.2)", maxWidth: "90%", textAlign: "center" }}>
             👋 {info.settings.welcome}
@@ -1322,7 +1363,14 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             )}
             {host && info?.guests?.map((g) => (
               <div key={g.id} className="live-person">
-                <span>🎤 On stage: {g.name}</span>
+                <span>
+                  🎤 On stage: {g.name}{" "}
+                  <span aria-label="Guest sound level" title="If these bars move when they talk, their voice is reaching you" style={{ display: "inline-flex", gap: 2, alignItems: "flex-end", height: 14 }}>
+                    {[0.1, 0.3, 0.5, 0.7].map((t) => (
+                      <i key={t} style={{ width: 3, height: 4 + t * 10, borderRadius: 2, background: (guestLevels[g.id] ?? 0) >= t ? "#3ddc84" : "rgba(255,255,255,.3)" }} />
+                    ))}
+                  </span>
+                </span>
                 <button
                   type="button"
                   className="btn btn-secondary"
