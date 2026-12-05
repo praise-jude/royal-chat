@@ -16,7 +16,7 @@ type LiveItem = { id: string; title: string; host: { id: string; name: string; a
 type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow" | "sfx"; user: string; name: string; text: string; emoji?: string; qty?: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
 type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer" | "gv-offer" | "gv-answer"; sdp: string; gid?: string } | { type: "gv-ice" | "gv-ice-v"; gid?: string; candidate: RTCIceCandidateInit } | { type: "ice" | "g-ice"; candidate: RTCIceCandidateInit } | { type: "bye" } | { type: "g-mute"; on: boolean } | { type: "g-rec-req" | "g-rec-ok" | "g-rec-no" } };
-type State = { ended: boolean; kicked?: boolean; settings?: HostSettings; pinned?: string; outro?: string; guests?: { id: string; name: string }[]; recording?: boolean; visibility?: "public" | "followers" | "private"; description?: string; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; title?: string; host?: { id: string; name: string }; role?: "host" | "mod" | "viewer"; packEmojis?: string[]; viewers?: number; coins?: number; likes?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; viewerList?: { id: string; name: string; raised: boolean; mod?: boolean; muted?: boolean }[]; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
+type State = { ended: boolean; kicked?: boolean; settings?: HostSettings; pinned?: string; outro?: string; guests?: { id: string; name: string }[]; recording?: boolean; visibility?: "public" | "followers" | "private"; description?: string; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; title?: string; host?: { id: string; name: string }; role?: "host" | "mod" | "viewer"; packEmojis?: string[]; packStickers?: { id: string; name: string }[]; viewers?: number; coins?: number; likes?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; viewerList?: { id: string; name: string; raised: boolean; mod?: boolean; muted?: boolean }[]; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
 
 /** Live rooms: go live from your camera, or watch someone live. Video goes straight from the host to each viewer (up to 8 viewers). */
 function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExit: (msg?: string) => void; onSwitch: (id: string) => void }) {
@@ -786,8 +786,8 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             }
           }
           firstPoll.current = false;
-          const reacts = st.chat.filter((c) => c.kind === "chat" && c.user !== meId.current && /^(?:\p{Extended_Pictographic}\uFE0F?){1,3}$/u.test(c.text.trim()));
-          if (reacts.length) reacts.slice(-4).forEach((r) => spawnHearts(1, r.text.trim().slice(0, 8)));
+          const reacts = st.chat.filter((c) => c.kind === "chat" && c.user !== meId.current && (/^(?:\p{Extended_Pictographic}\uFE0F?){1,3}$/u.test(c.text.trim()) || /^:s:[0-9a-f-]{36}$/.test(c.text.trim())));;
+          if (reacts.length) reacts.slice(-4).forEach((r) => spawnHearts(1, r.text.trim().startsWith(":s:") ? r.text.trim() : r.text.trim().slice(0, 8)));
           const gs = st.chat.filter((c) => c.kind === "gift");
           if (gs.length && prefsRef.current.liveGiftAnim && !prefsRef.current.liveSaver) setFloats((f) => [...f, ...gs.map((g) => ({ k: g.n, emoji: g.emoji ?? "🎁", who: g.name }))]);
         }
@@ -897,7 +897,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   };
   const reactCounts = useMemo(() => {
     const m: Record<string, number> = {};
-    for (const c of chat) if (c.kind === "chat" && /^(?:\p{Extended_Pictographic}️?){1,3}$/u.test(c.text.trim())) m[c.text.trim()] = (m[c.text.trim()] ?? 0) + 1;
+    for (const c of chat) if (c.kind === "chat" && (/^(?:\p{Extended_Pictographic}️?){1,3}$/u.test(c.text.trim()) || /^:s:[0-9a-f-]{36}$/.test(c.text.trim()))) m[c.text.trim()] = (m[c.text.trim()] ?? 0) + 1;
     return m;
   }, [chat]);
   useEffect(() => {
@@ -1079,7 +1079,12 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
         )}
         {hearts.map((h) => (
           <span key={h.k} className="live-heart" style={{ left: `${h.x}%` }} aria-hidden="true">
-            {h.e}
+            {h.e.startsWith(":s:") ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={`/api/live-assets/${h.e.slice(3)}/file`} alt="" width={44} height={44} style={{ objectFit: "contain" }} />
+            ) : (
+              h.e
+            )}
           </span>
         ))}
         {(info?.likes ?? 0) > 0 && <span className="chip-glass live-likes">❤️ {info?.likes}</span>}
@@ -1389,7 +1394,12 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
               ) : (
                 <>
                   <strong style={{ color: "#9fb1ff" }}>{c.name}: </strong>
-                  {c.text}
+                  {/^:s:[0-9a-f-]{36}$/.test(c.text) ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={`/api/live-assets/${c.text.slice(3)}/file`} alt="sticker" width={28} height={28} style={{ objectFit: "contain", verticalAlign: "middle" }} />
+                  ) : (
+                    c.text
+                  )}
                 </>
               )}
             </p>
@@ -1432,6 +1442,13 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             <button key={e} type="button" aria-label={`React ${e}`} disabled={!host && info?.settings?.reactions === false} title={!host && info?.settings?.reactions === false ? "The host turned off reactions" : undefined} onClick={() => react(e)} style={{ position: "relative" }}>
               {e}
               {(reactCounts[e] ?? 0) > 0 && <small style={{ position: "absolute", top: -6, right: -4, fontSize: 10, background: "rgba(0,0,0,.6)", borderRadius: 8, padding: "0 4px" }}>{reactCounts[e]}</small>}
+            </button>
+          ))}
+          {(info?.packStickers ?? []).map((st) => (
+            <button key={st.id} type="button" aria-label={`React ${st.name}`} disabled={!host && info?.settings?.reactions === false} onClick={() => react(`:s:${st.id}`)} style={{ position: "relative" }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={`/api/live-assets/${st.id}/file`} alt="" width={26} height={26} style={{ objectFit: "contain" }} />
+              {(reactCounts[`:s:${st.id}`] ?? 0) > 0 && <small style={{ position: "absolute", top: -6, right: -4, fontSize: 10, background: "rgba(0,0,0,.6)", borderRadius: 8, padding: "0 4px" }}>{reactCounts[`:s:${st.id}`]}</small>}
             </button>
           ))}
         </div>

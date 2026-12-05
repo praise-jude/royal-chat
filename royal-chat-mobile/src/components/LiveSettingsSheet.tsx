@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { T } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -42,6 +42,7 @@ const Chip = ({ label, on, onPress }: { label: string; on?: boolean; onPress: ()
 export default function LiveSettingsSheet(p: {
   host: boolean;
   liveId: string;
+  hostId: string;
   token: string | null;
   settings: HostSettings | undefined;
   prefs: LivePrefs;
@@ -53,7 +54,19 @@ export default function LiveSettingsSheet(p: {
   onToast: (m: string) => void;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<"host" | "watch" | "sounds">(p.host ? "host" : "watch");
+  const [tab, setTab] = useState<"host" | "watch" | "sounds" | "board">(p.host ? "host" : "watch");
+  const [period, setPeriod] = useState<"day" | "week">("day");
+  const [board, setBoard] = useState<{ id: string; name: string; coins: number }[] | null>(null);
+  useEffect(() => {
+    if (tab !== "board") return;
+    let live = true;
+    api<{ top: { id: string; name: string; coins: number }[] }>(`/gifts/board?to=${p.hostId}&period=${period}`, { token: p.token })
+      .then((r) => live && setBoard(r.top))
+      .catch(() => live && setBoard([]));
+    return () => {
+      live = false;
+    };
+  }, [tab, period, p.hostId, p.token]);
   const s = p.settings;
   const save = (body: Record<string, unknown>) =>
     api(`/lives/${p.liveId}`, { token: p.token, body: { action: "settings", ...body } })
@@ -75,6 +88,7 @@ export default function LiveSettingsSheet(p: {
         {p.host ? <Chip label="Host controls" on={tab === "host"} onPress={() => setTab("host")} /> : null}
         <Chip label="My viewing" on={tab === "watch"} onPress={() => setTab("watch")} />
         <Chip label="Sounds" on={tab === "sounds"} onPress={() => setTab("sounds")} />
+        <Chip label="Supporters" on={tab === "board"} onPress={() => setTab("board")} />
       </View>
       <ScrollView contentContainerStyle={{ gap: 4 }}>
         {tab === "host" && p.host && s ? (
@@ -107,6 +121,23 @@ export default function LiveSettingsSheet(p: {
             <Row label="Hide live comments" on={p.prefs.liveHideChat} onChange={(v) => p.onPrefs({ liveHideChat: v })} />
             <Row label="Data saver" sub="Skips extra animations." on={p.prefs.liveSaver} onChange={(v) => p.onPrefs({ liveSaver: v })} />
             <T size={11} style={{ color: "rgba(255,255,255,0.65)" }}>Saved on your account, so it follows you to every device.</T>
+          </>
+        ) : null}
+        {tab === "board" ? (
+          <>
+            <View style={{ flexDirection: "row", gap: 6 }}>
+              <Chip label="Today" on={period === "day"} onPress={() => setPeriod("day")} />
+              <Chip label="This week" on={period === "week"} onPress={() => setPeriod("week")} />
+            </View>
+            {board === null ? <T size={12} style={{ color: "rgba(255,255,255,0.65)" }}>Loading…</T> : null}
+            {board?.length === 0 ? <T size={12} style={{ color: "rgba(255,255,255,0.65)" }}>No gifts yet. Be the first supporter! 💎</T> : null}
+            {board?.map((r, i) => (
+              <View key={r.id} style={{ flexDirection: "row", gap: 8, paddingVertical: 4 }}>
+                <T style={{ color: "#fff", width: 28 }}>{["🥇", "🥈", "🥉"][i] ?? `${i + 1}.`}</T>
+                <T style={{ color: "#fff", flex: 1 }} numberOfLines={1}>{r.name}</T>
+                <T heavy style={{ color: "#ffd36b" }}>💎 {r.coins}</T>
+              </View>
+            ))}
           </>
         ) : null}
         {tab === "sounds" ? (

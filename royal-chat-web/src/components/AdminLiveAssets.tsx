@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 
-type Asset = { id: string; kind: "background" | "sound"; name: string; slug: string | null; category: string | null; mime: string; size: number; active: boolean };
+type Asset = { id: string; kind: "background" | "sound" | "sticker"; pack_id?: string | null; name: string; slug: string | null; category: string | null; mime: string; size: number; active: boolean; scan?: "pending" | "clean" | "error" };
 type Pack = { id: string; name: string; emojis: string; active: boolean };
 const CATS = [
   ["welcome", "Welcome"],
@@ -24,6 +24,7 @@ export default function AdminLiveAssets() {
   const [packName, setPackName] = useState("");
   const [packEmojis, setPackEmojis] = useState("");
   const file = useRef<HTMLInputElement>(null);
+  const stickerFile = useRef<Record<string, HTMLInputElement | null>>({});
 
   const load = useCallback(() => {
     api<{ assets: Asset[]; packs: Pack[] }>("/admin/live-assets")
@@ -58,8 +59,19 @@ export default function AdminLiveAssets() {
       if (!res.ok) throw new ApiError(d.error ?? "Upload failed.", res.status);
       setName("");
       if (file.current) file.current.value = "";
-    }, "Uploaded ✓");
+    }, "Uploaded ✓ It is being checked by the virus scanner and switches on by itself when it is clean (about a minute).");
     setBusy(false);
+  }
+  async function addSticker(packId: string) {
+    const f = stickerFile.current[packId]?.files?.[0];
+    if (!f) return setMsg("Choose a picture (PNG or WebP, up to 200 KB).");
+    await run(async () => {
+      const res = await fetch("/api/admin/live-assets", { method: "POST", headers: { "content-type": f.type || "application/octet-stream", "x-kind": "sticker", "x-pack": packId, "x-name": encodeURIComponent(f.name.replace(/\.[a-z0-9]+$/i, "")) }, body: f });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new ApiError(d.error ?? "Upload failed.", res.status);
+      const el = stickerFile.current[packId];
+      if (el) el.value = "";
+    }, "Sticker uploaded ✓ It switches on after the virus scan (about a minute).");
   }
   const kb = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
@@ -103,7 +115,7 @@ export default function AdminLiveAssets() {
               <div>
                 <strong>{a.name}</strong>
                 <small className="text-muted" style={{ display: "block" }}>
-                  {kb(a.size)} · {a.active ? "on" : "off"}
+                  {kb(a.size)} · {a.scan === "pending" ? "being scanned for viruses…" : a.scan === "error" ? "scan failed, kept off" : a.active ? "on" : "off"}
                 </small>
               </div>
             </div>
@@ -127,7 +139,7 @@ export default function AdminLiveAssets() {
             <div>
               <strong>{a.name}</strong> <span className="role-tag">{CATS.find(([v]) => v === a.category)?.[1]}</span>
               <small className="text-muted" style={{ display: "block" }}>
-                {kb(a.size)} · {a.active ? "on" : "off"}
+                {kb(a.size)} · {a.scan === "pending" ? "being scanned for viruses…" : a.scan === "error" ? "scan failed, kept off" : a.active ? "on" : "off"}
               </small>
               <audio controls preload="none" src={`/api/live-assets/${a.id}/file`} style={{ height: 32, marginTop: 4 }} />
             </div>
@@ -159,7 +171,7 @@ export default function AdminLiveAssets() {
       </div>
       <strong style={{ marginTop: 8 }}>Reaction packs ({packs.length})</strong>
       {packs.map((k) => (
-        <div key={k.id} className="admin-user">
+        <div key={k.id} className="admin-user" style={{ flexWrap: "wrap" }}>
           <div>
             <strong>{k.name}</strong>
             <small className="text-muted" style={{ display: "block" }}>
@@ -173,6 +185,25 @@ export default function AdminLiveAssets() {
             <button type="button" className="btn btn-ghost" onClick={() => window.confirm(`Delete the ${k.name} pack?`) && run(() => api(`/admin/live-packs/${k.id}`, { method: "DELETE" }), "Deleted.")}>
               Delete
             </button>
+          </div>
+          <div style={{ flexBasis: "100%", display: "grid", gap: 6 }}>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {assets.filter((a) => a.kind === "sticker" && a.pack_id === k.id).map((a) => (
+                <span key={a.id} style={{ position: "relative", opacity: a.active ? 1 : 0.4 }} title={a.scan === "pending" ? "being scanned…" : a.name}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={`/api/live-assets/${a.id}/file`} alt={a.name} width={36} height={36} style={{ objectFit: "contain" }} />
+                  <button type="button" aria-label={`Delete ${a.name}`} onClick={() => run(() => api(`/admin/live-assets/${a.id}`, { method: "DELETE" }), "Deleted.")} style={{ position: "absolute", top: -6, right: -6, borderRadius: 8, border: 0, background: "rgba(0,0,0,.7)", color: "#fff", fontSize: 10, cursor: "pointer" }}>
+                    ✕
+                  </button>
+                </span>
+              ))}
+            </div>
+            <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+              <input ref={(el) => { stickerFile.current[k.id] = el; }} type="file" accept="image/png,image/webp,image/jpeg" aria-label={`Sticker for ${k.name}`} />
+              <button type="button" className="btn btn-secondary" onClick={() => void addSticker(k.id)}>
+                Add sticker
+              </button>
+            </div>
           </div>
         </div>
       ))}

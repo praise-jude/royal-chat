@@ -42,6 +42,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     invite: !host && (l.invites.get(me.id) ?? 0) > now - 90_000,
     raised: l.raised.has(me.id),
     viewerList: host || l.mods.has(me.id) ? [...l.viewers.entries()].map(([vid, v]) => ({ id: vid, name: v.name, raised: l.raised.has(vid), mod: l.mods.has(vid), muted: l.muted.has(vid) })).sort((a, b) => Number(b.raised) - Number(a.raised)) : undefined,
+    packStickers: l.settings.pack ? (await pool.query("SELECT id, name FROM live_assets WHERE pack_id = $1 AND active AND kind = 'sticker' ORDER BY created_at", [l.settings.pack])).rows : [],
     packEmojis: l.settings.pack ? ((await pool.query("SELECT emojis FROM live_packs WHERE id = $1 AND active", [l.settings.pack])).rows[0]?.emojis ?? "").split(" ").filter(Boolean) : [],
     top: [...l.gifters.entries()].sort((a, b) => b[1].coins - a[1].coins).slice(0, 5).map(([id, g]) => ({ id, name: g.name, coins: g.coins })),
     startedAt: l.startedAt,
@@ -250,7 +251,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     if (!host && l.muted.has(me.id)) return fail("The host muted you in this live.", 403);
     if (!host) {
       // The host's rules: comments on/off, reactions on/off, slow mode.
-      const emojiOnly = /^(?:\p{Extended_Pictographic}️?){1,3}$/u.test(text);
+      const emojiOnly = /^(?:\p{Extended_Pictographic}️?){1,3}$/u.test(text) || /^:s:[0-9a-f-]{36}$/.test(text);
       if (emojiOnly && !l.settings.reactions) return fail("The host turned off reactions for this live.", 403);
       if (!emojiOnly && !l.settings.comments) return fail("Comments are off for this live.", 403);
       if (!emojiOnly && l.settings.slowSec > 0) {

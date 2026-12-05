@@ -16,7 +16,7 @@ import { fixed, useTheme } from "@/lib/theme";
 type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow" | "sfx"; user: string; name: string; text: string; emoji?: string; qty?: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
 type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer" | "gv-offer" | "gv-answer"; sdp: string; gid?: string } | { type: "g-mute"; on: boolean } | { type: "g-ice" | "gv-ice" | "gv-ice-v"; gid?: string; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } | { type: "ice"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } };
-type State = { ended: boolean; settings?: HostSettings; pinned?: string; outro?: string; guests?: { id: string; name: string }[]; visibility?: "public" | "followers" | "private"; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; kicked?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; title?: string; host?: { id: string; name: string }; viewers?: number; coins?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
+type State = { ended: boolean; settings?: HostSettings; pinned?: string; outro?: string; guests?: { id: string; name: string }[]; visibility?: "public" | "followers" | "private"; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; kicked?: boolean; viewerList?: { id: string; name: string; raised: boolean; mod?: boolean; muted?: boolean }[]; role?: "host" | "mod" | "viewer"; title?: string; host?: { id: string; name: string }; viewers?: number; coins?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
 type LiveItem = { id: string; host: { id: string; name: string }; viewers: number };
 
 /** A live room: the host streams their camera; viewers watch, chat, follow, send gifts and can hop to the next live. */
@@ -670,7 +670,7 @@ export default function LiveRoom() {
         </View>
       </View>
 
-      {setSheet ? <LiveSettingsSheet host={host} liveId={id} token={token} settings={info?.settings} prefs={lprefs} onPrefs={saveLprefs} volume={sfxVol} onVolume={(v) => { sfxVolRef.current = v; setSfxVol(v); }} sounds={sounds} onPlay={(sid) => playSound(sid, true)} onToast={setToast} onClose={() => setSetSheet(false)} /> : null}
+      {setSheet ? <LiveSettingsSheet host={host} hostId={info?.host?.id ?? ""} liveId={id} token={token} settings={info?.settings} prefs={lprefs} onPrefs={saveLprefs} volume={sfxVol} onVolume={(v) => { sfxVolRef.current = v; setSfxVol(v); }} sounds={sounds} onPlay={(sid) => playSound(sid, true)} onToast={setToast} onClose={() => setSetSheet(false)} /> : null}
       {host && musicPanel ? (
         <View style={{ position: "absolute", left: 12, right: 12, bottom: 90, maxHeight: "45%", padding: 12, borderRadius: 18, backgroundColor: "rgba(10,10,40,0.94)", gap: 6 }}>
           <T heavy style={{ color: "#fff" }}>🎵 Music for your live</T>
@@ -697,10 +697,10 @@ export default function LiveRoom() {
           <T size={12} style={{ color: "#fff" }}>🎵 {music.title}</T>
         </View>
       ) : null}
-      {host && people ? (
+      {(host || info?.role === "mod") && people ? (
         <View style={{ position: "absolute", left: 12, right: 12, bottom: 90, maxHeight: "45%", padding: 12, borderRadius: 18, backgroundColor: "rgba(10,10,40,0.94)", gap: 8 }}>
           <T heavy style={{ color: "#fff" }}>Watching ({info?.viewers ?? 0})</T>
-          {(info?.guests ?? []).map((g) => (
+          {host && (info?.guests ?? []).map((g) => (
             <View key={g.id} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               <T style={{ color: "#fff", flex: 1 }} numberOfLines={1}>🎤 On stage: {g.name}</T>
               <Pressable
@@ -720,7 +720,7 @@ export default function LiveRoom() {
               </Pressable>
             </View>
           ))}
-          {info?.visibility === "private" ? (
+          {host && info?.visibility === "private" ? (
             <View style={{ gap: 6 }}>
               <T heavy size={13} style={{ color: "#fff" }}>🔒 Private live: invite people</T>
               {friends.length === 0 ? <T size={12} style={{ color: "rgba(255,255,255,0.7)" }}>Add friends first, then invite them here.</T> : null}
@@ -740,14 +740,27 @@ export default function LiveRoom() {
               <T style={{ color: "#fff", flex: 1 }} numberOfLines={1}>
                 {v.raised ? "✋ " : ""}
                 {v.name}
+                {v.mod ? "  · Mod" : ""}
+                {v.muted ? "  · Muted" : ""}
               </T>
-              {!(info?.guests ?? []).some((g) => g.id === v.id) ? (
+              {host && !(info?.guests ?? []).some((g) => g.id === v.id) ? (
                 <Pressable accessibilityRole="button" onPress={() => {
                   api(`/lives/${id}`, { token, body: { action: "invite", userId: v.id } }).then(() => setToast(`Invited ${v.name.split(" ")[0]} on stage`)).catch((e: Error) => setToast(e.message));
                 }} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: "#6f6cff" }}>
                   <T heavy size={12} style={{ color: "#fff" }}>Bring on stage</T>
                 </Pressable>
               ) : null}
+              {host ? (
+                <Pressable accessibilityRole="button" onPress={() => api(`/lives/${id}`, { token, body: { action: "mod", userId: v.id, on: !v.mod } }).then(() => setToast(v.mod ? "No longer a moderator" : "Now a moderator")).catch((e: Error) => setToast(e.message))} style={{ paddingHorizontal: 10, paddingVertical: 8, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.2)" }}>
+                  <T heavy size={12} style={{ color: "#fff" }}>{v.mod ? "Remove mod" : "Make mod"}</T>
+                </Pressable>
+              ) : null}
+              {host || !v.mod ? (
+                <Pressable accessibilityRole="button" onPress={() => api(`/lives/${id}`, { token, body: { action: "mutechat", userId: v.id, on: !v.muted } }).then(() => setToast(v.muted ? "They can chat again" : "Muted in the chat")).catch((e: Error) => setToast(e.message))} style={{ paddingHorizontal: 10, paddingVertical: 8, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.2)" }}>
+                  <T heavy size={12} style={{ color: "#fff" }}>{v.muted ? "Allow chat" : "Mute chat"}</T>
+                </Pressable>
+              ) : null}
+              {host || !v.mod ? (
               <Pressable
                 accessibilityRole="button"
                 onPress={() =>
@@ -760,6 +773,7 @@ export default function LiveRoom() {
               >
                 <T heavy size={12} style={{ color: "#fff" }}>Kick out</T>
               </Pressable>
+              ) : null}
             </View>
           ))}
         </View>
@@ -858,6 +872,11 @@ export default function LiveRoom() {
           </View>
         ) : null}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          {!host && info?.role === "mod" ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Viewers" onPress={() => { setPeople((p) => !p); setSetSheet(false); }} style={{ padding: 10, borderRadius: 24, backgroundColor: people ? "#6f6cff" : "rgba(0,0,0,0.55)" }}>
+              <Users size={20} color="#fff" />
+            </Pressable>
+          ) : null}
           <Pressable accessibilityRole="button" accessibilityLabel="Live settings" onPress={() => { setSetSheet((o) => !o); setMusicPanel(false); setPeople(false); }} style={{ padding: 10, borderRadius: 24, backgroundColor: setSheet ? "#6f6cff" : "rgba(0,0,0,0.55)" }}>
             <T size={18}>⚙</T>
           </Pressable>

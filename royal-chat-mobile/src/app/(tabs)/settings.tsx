@@ -37,6 +37,7 @@ export default function SettingsTab() {
     { label: "Scheduled messages", Icon: CalendarClock, onPress: () => router.push("/scheduled") },
     { label: "Calls", Icon: Phone, onPress: () => router.push("/(tabs)/calls") },
     { label: "Communities", Icon: Users, onPress: () => router.push("/(tabs)/communities") },
+    { label: "Creator earnings & supporters", Icon: Wallet, onPress: () => router.push("/earnings") },
     { label: "Royal Radio & music library", Icon: Music2, onPress: () => router.push("/radio") },
     { label: "Royal AI", Icon: Sparkles, onPress: () => router.push("/ai") },
     { label: "Chat background & theme", Icon: Palette, onPress: () => router.push("/profile") },

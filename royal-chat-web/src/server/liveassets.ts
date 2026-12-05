@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 
 export const MAX_BG = 2 * 1024 * 1024; // background picture
 export const MAX_SOUND = 1024 * 1024; // sound effect
+export const MAX_STICKER = 200 * 1024; // emoji image
 export type Sniffed = { mime: string; family: "image" | "audio" };
 
 const ascii = (b: Buffer, from: number, to: number) => b.subarray(from, to).toString("latin1");
@@ -31,17 +32,24 @@ export function looksActive(b: Buffer): boolean {
 }
 
 const run = promisify(execFile);
-/** Runs a virus scanner on the file when one is installed on the server (ClamAV). Returns an error message if the file is infected. */
-export async function virusCheck(path: string): Promise<string | null> {
-  const bin = ["/usr/bin/clamdscan", "/usr/bin/clamscan"].find((p) => existsSync(p));
-  if (!bin) return null; // no scanner installed: the type and content checks above are all we can do
-  try {
-    await run(bin, ["--no-summary", path], { timeout: 20_000 });
-    return null;
-  } catch (e) {
-    const code = (e as { code?: number }).code;
-    return code === 1 ? "That file was flagged by the virus scanner." : null;
-  }
+const SCANNER = ["/usr/bin/clamdscan", "/usr/bin/clamscan"].find((p) => existsSync(p));
+export const scannerInstalled = () => !!SCANNER;
+
+// ClamAV needs about 40 seconds to wake up each time, so new uploads are scanned in the background, one at a time (a second one waits its turn).
+let queue: Promise<unknown> = Promise.resolve();
+/** Scans a file. Resolves "clean", "infected" or "error" (the scanner itself failed, so the file stays switched off). */
+export function virusScan(path: string): Promise<"clean" | "infected" | "error"> {
+  if (!SCANNER) return Promise.resolve("clean");
+  const job = queue.then(async () => {
+    try {
+      await run(SCANNER, ["--no-summary", path], { timeout: 180_000 });
+      return "clean" as const;
+    } catch (e) {
+      return (e as { code?: number }).code === 1 ? ("infected" as const) : ("error" as const);
+    }
+  });
+  queue = job.catch(() => {});
+  return job;
 }
 
 export const cleanName = (s: string) => s.replace(/[^\p{L}\p{N} _.'&()-]/gu, "").trim().slice(0, 60);
