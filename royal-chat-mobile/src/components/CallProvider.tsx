@@ -28,6 +28,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const pc = useRef<RTCPeerConnection | null>(null);
   const local = useRef<MediaStream | null>(null);
   const setupId = useRef<string | null>(null);
+  const setupAt = useRef(0);
   const lastSig = useRef(0);
   const ice = useRef<Poll["iceServers"]>([{ urls: "stun:stun.l.google.com:19302" }]);
   const pendingIce = useRef<Signal["data"][]>([]);
@@ -60,6 +61,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const setup = useCallback(
     async (c: { id: string; video: boolean }, caller: boolean) => {
       setupId.current = c.id;
+      setupAt.current = Date.now();
       try {
         if (Platform.OS === "android") {
           const need = [PermissionsAndroid.PERMISSIONS.RECORD_AUDIO, ...(c.video ? [PermissionsAndroid.PERMISSIONS.CAMERA] : [])];
@@ -163,6 +165,24 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     refreshRef.current = () => void refresh();
   }, [refresh]);
+  // Safety net for the hand-shake: if the other person's reply (the answer, or the offer when I'm answering) still hasn't been applied a few
+  // seconds after setup, ask the server for the whole conversation again and apply what's missing. A single missed message would otherwise
+  // leave one side hearing nothing.
+  useEffect(() => {
+    const t = setInterval(async () => {
+      const conn = pc.current;
+      const sid = setupId.current;
+      if (!conn || !sid || Date.now() - setupAt.current < 3000) return;
+      const needAnswer = conn.signalingState === "have-local-offer";
+      const needOffer = !conn.remoteDescription && conn.signalingState === "stable";
+      if (!needAnswer && !needOffer) return;
+      const r = await api<{ signals: Signal[] }>(`/calls/${sid}/signal?after=0`, { token }).catch(() => null);
+      for (const sg of r?.signals ?? []) {
+        if ((needAnswer && sg.data.type === "answer") || (needOffer && sg.data.type === "offer")) await handleSignal(sid, sg).catch(() => {});
+      }
+    }, 2000);
+    return () => clearInterval(t);
+  }, [handleSignal, token]);
 
   // Ringtone: a ring (and vibration) for the person being called, a ringback tone for the caller.
   const isRinging = call?.state === "ringing";
