@@ -154,5 +154,21 @@ export function playSfx(id: string, volume: number): boolean {
     return false;
   }
 }
+/** Plays a sound an admin uploaded (a normal audio file) at a volume. Returns false when the browser doesn't allow sound yet. */
+let assetEl: HTMLAudioElement | null = null;
+export function playAssetSound(assetId: string, volume: number): boolean {
+  if (!enabled || volume <= 0 || Date.now() < busy) return false;
+  try {
+    assetEl?.pause();
+    assetEl = new Audio(`/api/live-assets/${assetId}/file`);
+    assetEl.volume = Math.min(1, volume);
+    busy = Date.now() + 1200;
+    assetEl.play().catch(() => {});
+    return true;
+  } catch {
+    return false;
+  }
+}
+export const isAssetId = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 export const sfxCat = (id: string): SfxCat => SFX.find((s) => s.id === id)?.cat ?? "interact";
 export const giftSfx = (giftId: string) => (giftId === "heart" ? "gift-heart" : giftId === "rose" ? "gift-rose" : giftId === "diamond" ? "gift-diamond" : giftId === "crown" ? "gift-crown" : "gift-premium");

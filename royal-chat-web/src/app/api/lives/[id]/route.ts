@@ -170,7 +170,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     // The host plays a sound effect for the whole live (viewers can mute sound effects on their side).
     if (!host) return fail("Only the host can play sound effects.", 403);
     const sfx = String(b?.id ?? "");
-    if (!/^[a-z0-9-]{2,24}$/.test(sfx)) return fail("Unknown sound.");
+    if (!/^[a-z0-9-]{2,40}$/.test(sfx)) return fail("Unknown sound.");
     if (Date.now() - l.sfxAt < 1200) return json({ ok: true, skipped: true });
     l.sfxAt = Date.now();
     addChat(l, { kind: "sfx", user: me.id, name: me.displayName, text: sfx });

@@ -191,8 +191,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       local.current.getTracks().forEach((t) => conn.addTrack(t, local.current!));
       conn.onicecandidate = (e) => e.candidate && sendSignal(c.id, { type: "ice", candidate: e.candidate.toJSON() });
       conn.ontrack = (e) => {
-        // Collect every incoming track (sound and picture) in one stream, whatever stream the other device put them in.
-        const ms = remote.current ?? new MediaStream();
+        // Use the stream the other device sent (sound and picture together). Only if a track arrives without one do we gather tracks ourselves.
+        const ms = e.streams[0] ?? remote.current ?? new MediaStream();
         if (!ms.getTracks().includes(e.track)) ms.addTrack(e.track);
         remote.current = ms;
         if (remoteEl.current) remoteEl.current.srcObject = ms;

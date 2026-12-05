@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import AdminLiveAssets from "@/components/AdminLiveAssets";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import { BadgeCheck, Ban, Coins, LogOut, Megaphone, Radio, ShieldCheck, Trash2, UserCheck } from "lucide-react";
 import { api, shortTime } from "@/lib/api";
@@ -24,7 +25,7 @@ type Flag = { id: number; urgent?: boolean; hidden?: boolean; action?: string; s
 type ALive = { id: string; title: string; visibility?: string; host: { id: string; name: string }; viewers: number; startedAt: number; coins: number };
 type LiveAdmin = { stats: { activeLives: number; activeCalls: number; liveViewers: number; sessionsToday: number; sessionsMonth: number; viewersToday: number; stoppedMonth: number; openReports: number }; health: { signaling: string; turn: boolean; provider: string }; reports: { id: number; reason: string; details: string | null; at: string; hostId: string; hostName: string; reporter: string }[] };
 
-const TABS = ["Overview", "Members", "Flagged", "Safety Centre", "Lives", "Features", "Pricing", "Revenue", "Reports", "Announce", "Activity log"] as const;
+const TABS = ["Overview", "Members", "Flagged", "Safety Centre", "Lives", "Live assets", "Features", "Pricing", "Revenue", "Reports", "Announce", "Activity log"] as const;
 type Tab = (typeof TABS)[number];
 
 function Stat({ label, value, sub }: { label: string; value: number | string; sub?: string }) {
@@ -379,6 +380,8 @@ export default function AdminView() {
           ))}
         </div>
       )}
+
+      {tab === "Live assets" && <AdminLiveAssets />}
 
       {tab === "Features" && (
         <div className="admin-table">

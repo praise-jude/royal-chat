@@ -9,14 +9,14 @@ import MemberProfile from "@/components/MemberProfile";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import { api, type Wallet } from "@/lib/api";
 import LiveSettingsPanel, { type HostSettings, type LivePrefs } from "@/components/LiveSettingsPanel";
-import { DEFAULT_SFX, giftSfx, loadSfxPrefs, playSfx, saveSfxPrefs, setSfxEnabled, sfxCat, type SfxPrefs } from "@/lib/sfx";
+import { DEFAULT_SFX, giftSfx, isAssetId, loadSfxPrefs, playAssetSound, playSfx, saveSfxPrefs, setSfxEnabled, sfxCat, type SfxPrefs } from "@/lib/sfx";
 import { FxPipeline, NO_FX, NO_TUNE, fxActive, presetBackgrounds, type Fx } from "@/lib/videoFx";
 
 type LiveItem = { id: string; title: string; host: { id: string; name: string; avatarV: number; verified: boolean }; viewers: number; startedAt: number; mine: boolean; description?: string; visibility?: "public" | "followers" | "private"; following?: boolean; friend?: boolean };
 type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow" | "sfx"; user: string; name: string; text: string; emoji?: string; qty?: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
 type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer" | "gv-offer" | "gv-answer"; sdp: string; gid?: string } | { type: "gv-ice" | "gv-ice-v"; gid?: string; candidate: RTCIceCandidateInit } | { type: "ice" | "g-ice"; candidate: RTCIceCandidateInit } | { type: "bye" } | { type: "g-mute"; on: boolean } | { type: "g-rec-req" | "g-rec-ok" | "g-rec-no" } };
-type State = { ended: boolean; kicked?: boolean; settings?: HostSettings; pinned?: string; outro?: string; guests?: { id: string; name: string }[]; recording?: boolean; visibility?: "public" | "followers" | "private"; description?: string; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; likes?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
+type State = { ended: boolean; kicked?: boolean; settings?: HostSettings; pinned?: string; outro?: string; guests?: { id: string; name: string }[]; recording?: boolean; visibility?: "public" | "followers" | "private"; description?: string; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; title?: string; host?: { id: string; name: string }; role?: "host" | "mod" | "viewer"; packEmojis?: string[]; viewers?: number; coins?: number; likes?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; viewerList?: { id: string; name: string; raised: boolean; mod?: boolean; muted?: boolean }[]; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
 
 /** Live rooms: go live from your camera, or watch someone live. Video goes straight from the host to each viewer (up to 8 viewers). */
 function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExit: (msg?: string) => void; onSwitch: (id: string) => void }) {
@@ -85,6 +85,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const compHostEl = useRef<HTMLVideoElement | null>(null);
   const [fx, setFx] = useState<Fx>(NO_FX);
   const [fxOpen, setFxOpen] = useState(false);
+  const [assetBgs, setAssetBgs] = useState<{ id: string; name: string }[]>([]);
   const [camWait, setCamWait] = useState(false); // the camera is taking suspiciously long to start
   // A phone host can't merge pictures, so it relays each guest separately: I ask for each guest's picture and show them as small tiles.
   const [gvStreams, setGvStreams] = useState<Record<string, MediaStream>>({});
@@ -777,7 +778,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
           });
           // Sound effects for what just happened (never for the history we get when joining).
           if (!firstPoll.current && prefsRef.current.liveSfx) {
-            const say = (id: string, soft = 1) => playSfx(id, sfxRef.current.master * sfxRef.current[sfxCat(id)] * soft);
+            const say = (id: string, soft = 1) => (isAssetId(id) ? playAssetSound(id, sfxRef.current.master * 0.8 * soft) : playSfx(id, sfxRef.current.master * sfxRef.current[sfxCat(id)] * soft));
             for (const c of st.chat) {
               if (c.kind === "sfx" && c.user !== meId.current) say(c.text);
               else if (c.kind === "gift") say(giftSfx(c.text.toLowerCase()));
@@ -1160,7 +1161,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             <small>{f.who}</small>
           </span>
         ))}
-        {setOpen && <LiveSettingsPanel host={host} liveId={id} settings={info?.settings} pinned={info?.pinned ?? ""} prefs={prefs} onPrefs={savePrefs} sfx={sfxPrefs} onSfx={saveSfx} onToast={setToast} onClose={() => setSetOpen(false)} />}
+        {setOpen && <LiveSettingsPanel host={host} liveId={id} hostId={info?.host?.id ?? ""} settings={info?.settings} pinned={info?.pinned ?? ""} prefs={prefs} onPrefs={savePrefs} sfx={sfxPrefs} onSfx={saveSfx} onToast={setToast} onClose={() => setSetOpen(false)} />}
         {!host && welcomeOpen && info?.settings?.welcome && (
           <div role="status" style={{ position: "absolute", top: 64, left: "50%", transform: "translateX(-50%)", zIndex: 4, padding: "8px 16px", borderRadius: 999, background: "rgba(10,10,40,.85)", border: "1px solid rgba(255,255,255,.2)", maxWidth: "90%", textAlign: "center" }}>
             👋 {info.settings.welcome}
@@ -1179,6 +1180,19 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
                 </button>
               ))}
             </div>
+            {assetBgs.length > 0 && <small className="text-muted">Approved backgrounds</small>}
+            {assetBgs.length > 0 && (
+              <div className="meet-bgs">
+                {assetBgs.map((b) => {
+                  const url = `/api/live-assets/${b.id}/file`;
+                  return (
+                    <button key={b.id} type="button" className={`meet-bg ${fx.bg === "image" && fx.image === url ? "sel" : ""}`} style={{ backgroundImage: `url(${url})` }} aria-label={`Background: ${b.name}`} onClick={() => applyFx({ bg: "image", image: url })}>
+                      <span>{b.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <small className="text-muted">The first time, a small model downloads (about 250 KB plus the engine). Your video stays on your device for this.</small>
             <label className="check-row"><input type="checkbox" checked={fx.touchUp} onChange={(e) => applyFx({ touchUp: e.target.checked })} /> Touch up my appearance</label>
             <label className="check-row"><input type="checkbox" checked={fx.light} onChange={(e) => applyFx({ light: e.target.checked })} /> Brighten (low light)</label>
@@ -1227,7 +1241,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
               <button type="button" className="btn btn-secondary btn-icon" aria-label={recording ? "Stop recording" : "Record this live"} aria-pressed={recording} onClick={recording ? stopLiveRec : askRec} style={recording ? { background: "#e5162f" } : undefined}>
                 {recording ? "⏹" : "⏺"}
               </button>
-              <button type="button" className="btn btn-secondary btn-icon" aria-label="Video effects" aria-pressed={fxActive(fx)} onClick={() => { setFxOpen((o) => !o); setMusicOpen(false); if (!presets.length) setPresets(presetBackgrounds()); }} style={fxActive(fx) ? { background: "var(--accent, #6f6cff)" } : undefined}>
+              <button type="button" className="btn btn-secondary btn-icon" aria-label="Video effects" aria-pressed={fxActive(fx)} onClick={() => { setFxOpen((o) => !o); setMusicOpen(false); setSetOpen(false); if (!presets.length) setPresets(presetBackgrounds()); api<{ backgrounds: { id: string; name: string }[] }>("/live-assets").then((r) => setAssetBgs(r.backgrounds)).catch(() => {}); }} style={fxActive(fx) ? { background: "var(--accent, #6f6cff)" } : undefined}>
                 ✨
               </button>
               <button type="button" className="btn btn-secondary btn-icon" aria-label="Background music" aria-pressed={!!musicTitle} onClick={() => { setMusicOpen((o) => !o); setFxOpen(false); api<{ tracks: { id: string; title: string; artist: string }[] }>("/music").then((r) => setSongs(r.tracks)).catch(() => {}); }} style={musicTitle ? { background: "var(--accent, #6f6cff)" } : undefined}>
@@ -1276,12 +1290,12 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
       </div>
 
       <div className="live-side">
-        {host && (
+        {(host || info?.role === "mod") && (
           <div className="live-people" aria-label="People watching">
             <b>
               <Users size={14} style={{ verticalAlign: "-2px" }} /> Watching ({info?.viewerList?.length ?? 0})
             </b>
-            {info?.guests?.map((g) => (
+            {host && info?.guests?.map((g) => (
               <div key={g.id} className="live-person">
                 <span>🎤 On stage: {g.name}</span>
                 <button
@@ -1305,7 +1319,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
                 </button>
               </div>
             ))}
-            {info?.visibility === "private" && (
+            {host && info?.visibility === "private" && (
               <div className="live-person" style={{ display: "grid", gap: 6 }}>
                 <strong>🔒 Private live: invite people</strong>
                 {friendsToInvite.length === 0 && <small className="text-muted">Add friends first, then invite them here.</small>}
@@ -1326,14 +1340,26 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
                   {v.raised ? "✋ " : ""}
                   {v.name}
                 </span>
-                {!info.guests?.some((g) => g.id === v.id) && (
+                {v.mod && <span className="role-tag">Mod</span>}
+                {v.muted && <span className="role-tag" style={{ background: "#ff3b4e" }}>Muted</span>}
+                {host && !info.guests?.some((g) => g.id === v.id) && (
                   <button type="button" className="btn btn-secondary" onClick={() => api(`/lives/${id}`, { body: { action: "invite", userId: v.id } }).then(() => setToast(`Invited ${v.name.split(" ")[0]} on stage`)).catch((e) => setToast((e as Error).message))}>
                     Bring on stage
                   </button>
                 )}
-                <button type="button" className="btn btn-ghost" onClick={() => window.confirm(`Remove ${v.name} from your live? They won't be able to rejoin it.`) && api(`/lives/${id}`, { body: { action: "kick", userId: v.id } }).then(() => setToast(`Removed ${v.name.split(" ")[0]}`)).catch((e) => setToast((e as Error).message))}>
+                {host && (
+                  <button type="button" className="btn btn-ghost" onClick={() => api(`/lives/${id}`, { body: { action: "mod", userId: v.id, on: !v.mod } }).then(() => setToast(v.mod ? `${v.name.split(" ")[0]} is no longer a moderator` : `${v.name.split(" ")[0]} is now a moderator`)).catch((e) => setToast((e as Error).message))}>
+                    {v.mod ? "Remove mod" : "Make mod"}
+                  </button>
+                )}
+                {(host || !v.mod) && (
+                  <button type="button" className="btn btn-ghost" onClick={() => api(`/lives/${id}`, { body: { action: "mutechat", userId: v.id, on: !v.muted } }).then(() => setToast(v.muted ? "They can chat again" : "Muted in the chat")).catch((e) => setToast((e as Error).message))}>
+                    {v.muted ? "Allow chat" : "Mute chat"}
+                  </button>
+                )}
+                {(host || !v.mod) && <button type="button" className="btn btn-ghost" onClick={() => window.confirm(`Remove ${v.name} from your live? They won't be able to rejoin it.`) && api(`/lives/${id}`, { body: { action: "kick", userId: v.id } }).then(() => setToast(`Removed ${v.name.split(" ")[0]}`)).catch((e) => setToast((e as Error).message))}>
                   Kick out
-                </button>
+                </button>}
               </div>
             ))}
           </div>
@@ -1402,7 +1428,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
           </div>
         )}
         <div className="live-react" role="group" aria-label="Reactions">
-          {["❤️", "😂", "🔥", "👏", "😍", "😮", "👍", "🎉", "😢", "🚀", "💯", "👑"].map((e) => (
+          {((info?.packEmojis?.length ?? 0) > 0 ? info!.packEmojis! : ["❤️", "😂", "🔥", "👏", "😍", "😮", "👍", "🎉", "😢", "🚀", "💯", "👑"]).map((e) => (
             <button key={e} type="button" aria-label={`React ${e}`} disabled={!host && info?.settings?.reactions === false} title={!host && info?.settings?.reactions === false ? "The host turned off reactions" : undefined} onClick={() => react(e)} style={{ position: "relative" }}>
               {e}
               {(reactCounts[e] ?? 0) > 0 && <small style={{ position: "absolute", top: -6, right: -4, fontSize: 10, background: "rgba(0,0,0,.6)", borderRadius: 8, padding: "0 4px" }}>{reactCounts[e]}</small>}
@@ -1531,6 +1557,7 @@ export default function LiveView() {
         </div>
       </form>
       {note && <p role="status" className="text-muted">{note}</p>}
+      <a href="/earnings" className="btn btn-ghost" style={{ justifySelf: "start" }}>💎 Creator earnings and top supporters</a>
       <h3 style={{ margin: "8px 0 0" }}>Live now</h3>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         <input className="input" style={{ flex: 1, minWidth: 180, maxWidth: 320 }} aria-label="Search live broadcasts" placeholder="Search by name or title" value={q} onChange={(e) => setQ(e.target.value)} />

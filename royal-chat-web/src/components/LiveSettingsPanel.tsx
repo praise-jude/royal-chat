@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { api } from "@/lib/api";
-import { CATS, SFX, playSfx, sfxCat, type SfxPrefs } from "@/lib/sfx";
+import { CATS, SFX, isAssetId, playAssetSound, playSfx, sfxCat, type SfxPrefs } from "@/lib/sfx";
 
 export type LivePrefs = { liveSfx: boolean; liveMusic: boolean; liveEmojiAnim: boolean; liveGiftAnim: boolean; liveReduceMotion: boolean; liveHideChat: boolean; liveSaver: boolean };
-export type HostSettings = { comments: boolean; reactions: boolean; gifts: boolean; guestInvites: boolean; slowSec: number; maxViewers: number; welcome: string; outro: string };
+export type HostSettings = { pack?: string; comments: boolean; reactions: boolean; gifts: boolean; guestInvites: boolean; slowSec: number; maxViewers: number; welcome: string; outro: string };
 
 function Switch({ label, sub, on, onChange }: { label: string; sub?: string; on: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -26,6 +26,7 @@ function Switch({ label, sub, on, onChange }: { label: string; sub?: string; on:
 export default function LiveSettingsPanel(p: {
   host: boolean;
   liveId: string;
+  hostId: string;
   settings: HostSettings | undefined;
   pinned: string;
   prefs: LivePrefs;
@@ -39,16 +40,33 @@ export default function LiveSettingsPanel(p: {
   const [welcome, setWelcome] = useState(s?.welcome ?? "");
   const [outro, setOutro] = useState(s?.outro ?? "");
   const [pin, setPin] = useState(p.pinned);
-  const [tab, setTab] = useState<"watch" | "host" | "sounds">(p.host ? "host" : "watch");
+  const [tab, setTab] = useState<"watch" | "host" | "sounds" | "board">(p.host ? "host" : "watch");
+  const [assets, setAssets] = useState<{ sounds: { id: string; slug: string | null; name: string; category: string }[]; packs: { id: string; name: string; emojis: string[] }[] }>({ sounds: [], packs: [] });
+  const [period, setPeriod] = useState<"day" | "week">("day");
+  const [board, setBoard] = useState<{ id: string; name: string; coins: number }[] | null>(null);
+  useEffect(() => {
+    api<typeof assets>("/live-assets").then(setAssets).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (tab !== "board") return;
+    let live = true;
+    api<{ top: { id: string; name: string; coins: number }[] }>(`/gifts/board?to=${p.hostId}&period=${period}`)
+      .then((r) => live && setBoard(r.top))
+      .catch(() => live && setBoard([]));
+    return () => {
+      live = false;
+    };
+  }, [tab, period, p.hostId]);
   const save = (body: Record<string, unknown>, done = "Saved ✓") => api(`/lives/${p.liveId}`, { body: { action: "settings", ...body } }).then(() => p.onToast(done)).catch((e) => p.onToast((e as Error).message));
   const vol = (k: keyof SfxPrefs) => (
     <input type="range" min={0} max={1} step={0.05} value={p.sfx[k]} aria-label={`${k} volume`} onChange={(e) => p.onSfx({ ...p.sfx, [k]: Number(e.target.value) })} style={{ flex: 1 }} />
   );
-  const preview = (id: string) => {
-    if (!playSfx(id, p.sfx.master * p.sfx[sfxCat(id)])) p.onToast("Tap anywhere on the page first, then try again. Your browser blocks sound until you do.");
+  const preview = (id: string, cat?: keyof SfxPrefs) => {
+    const v = p.sfx.master * p.sfx[cat ?? sfxCat(id)];
+    if (!(isAssetId(id) ? playAssetSound(id, v) : playSfx(id, v))) p.onToast("Tap anywhere on the page first, then try again. Your browser blocks sound until you do.");
   };
-  const broadcast = (id: string) => {
-    preview(id);
+  const broadcast = (id: string, cat?: keyof SfxPrefs) => {
+    preview(id, cat);
     void api(`/lives/${p.liveId}`, { body: { action: "sfx", id } }).catch((e) => p.onToast((e as Error).message));
   };
   return (
@@ -60,9 +78,9 @@ export default function LiveSettingsPanel(p: {
         </button>
       </div>
       <div style={{ display: "flex", gap: 6 }}>
-        {(p.host ? (["host", "watch", "sounds"] as const) : (["watch", "sounds"] as const)).map((t) => (
+        {(p.host ? (["host", "watch", "sounds", "board"] as const) : (["watch", "sounds", "board"] as const)).map((t) => (
           <button key={t} type="button" className="btn btn-secondary" aria-pressed={tab === t} style={tab === t ? { background: "rgba(111,140,255,.35)" } : undefined} onClick={() => setTab(t)}>
-            {t === "host" ? "Host controls" : t === "watch" ? "My viewing" : "Sounds"}
+            {t === "host" ? "Host controls" : t === "watch" ? "My viewing" : t === "sounds" ? "Sounds" : "Supporters"}
           </button>
         ))}
       </div>
@@ -83,6 +101,19 @@ export default function LiveSettingsPanel(p: {
               ))}
             </div>
           </div>
+          {assets.packs.length > 0 && (
+            <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <span style={{ flex: 1 }}>Reaction pack</span>
+              <select className="input" style={{ width: 170 }} value={s.pack ?? ""} onChange={(e) => void save({ pack: e.target.value })}>
+                <option value="">Standard reactions</option>
+                {assets.packs.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {k.name} {k.emojis.slice(0, 4).join("")}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <span style={{ flex: 1 }}>Most people who can watch</span>
             <select className="input" style={{ width: 80 }} value={s.maxViewers} onChange={(e) => void save({ maxViewers: Number(e.target.value) })}>
@@ -133,6 +164,27 @@ export default function LiveSettingsPanel(p: {
         </>
       )}
 
+      {tab === "board" && (
+        <>
+          <div style={{ display: "flex", gap: 6 }}>
+            {(["day", "week"] as const).map((k) => (
+              <button key={k} type="button" className="btn btn-secondary" aria-pressed={period === k} style={period === k ? { background: "rgba(111,140,255,.35)" } : undefined} onClick={() => setPeriod(k)}>
+                {k === "day" ? "Today" : "This week"}
+              </button>
+            ))}
+          </div>
+          {board === null && <small className="text-muted">Loading…</small>}
+          {board?.length === 0 && <small className="text-muted">No gifts yet {period === "day" ? "today" : "this week"}. Be the first supporter! 💎</small>}
+          {board?.map((r, i) => (
+            <div key={r.id} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <span style={{ width: 28 }}>{["🥇", "🥈", "🥉"][i] ?? `${i + 1}.`}</span>
+              <span style={{ flex: 1 }}>{r.name}</span>
+              <b>💎 {r.coins}</b>
+            </div>
+          ))}
+        </>
+      )}
+
       {tab === "sounds" && (
         <>
           <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -149,6 +201,11 @@ export default function LiveSettingsPanel(p: {
                 {SFX.filter((x) => x.cat === c.id).map((x) => (
                   <button key={x.id} type="button" className="btn btn-ghost" style={{ padding: "4px 10px", fontSize: 13 }} onClick={() => (p.host ? broadcast(x.id) : preview(x.id))} title={p.host ? "Plays for everyone" : "Preview"}>
                     ▶ {x.label}
+                  </button>
+                ))}
+                {assets.sounds.filter((x) => !x.slug && x.category === c.id).map((x) => (
+                  <button key={x.id} type="button" className="btn btn-ghost" style={{ padding: "4px 10px", fontSize: 13 }} onClick={() => (p.host ? broadcast(x.id, c.id) : preview(x.id, c.id))} title={p.host ? "Plays for everyone" : "Preview"}>
+                    ▶ {x.name}
                   </button>
                 ))}
               </div>

@@ -15,6 +15,7 @@ export type Call = {
   signals: Signal[];
   seq: number;
   summarized?: boolean;
+  seen?: Record<string, number>; // when each person's app last checked in during the call
 };
 
 const g = globalThis as unknown as { __calls?: Map<string, Call> };
@@ -28,6 +29,15 @@ function sweep() {
     if (c.state === "ringing" && now - c.createdAt > RING_MS) {
       c.state = "ended";
       c.reason = "missed";
+    }
+    // A call that nobody is looking at any more (both closed their browsers, lost signal...) must not block new calls forever.
+    if (c.state === "active") {
+      const since = c.answeredAt ?? c.createdAt;
+      const quiet = (id: string) => now - (c.seen?.[id] ?? since) > 45_000;
+      if (quiet(c.caller.id) || quiet(c.callee.id)) {
+        c.state = "ended";
+        c.reason = "failed";
+      }
     }
     if (c.state === "ended" && now - c.createdAt > 10 * 60_000) calls.delete(c.id);
   }
@@ -58,6 +68,7 @@ export function currentCall(userId: string): Call | null {
     if (c.state === "ended" && Date.now() - c.createdAt > 20_000 + (c.answeredAt ? Date.now() - c.answeredAt : 0)) continue;
     if (!best || c.createdAt > best.createdAt) best = c;
   }
+  if (best?.state === "active") (best.seen ??= {})[userId] = Date.now();
   return best;
 }
 
