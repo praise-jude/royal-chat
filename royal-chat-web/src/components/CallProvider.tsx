@@ -18,7 +18,7 @@ type CallView = {
   answeredAt: number | null;
 };
 type Poll = { call: CallView | null; iceServers?: RTCIceServer[] };
-type Signal = { n: number; data: { type: "offer" | "answer"; sdp: string } | { type: "ice"; candidate: RTCIceCandidateInit } };
+type Signal = { n: number; data: { type: "offer" | "answer"; sdp: string } | { type: "ice"; candidate: RTCIceCandidateInit } | { type: "rec-req" | "rec-ok" | "rec-no" | "rec-stop" } };
 
 const SIZE: Record<Quality, { w: number; h: number; f: number }> = { auto: { w: 1280, h: 720, f: 30 }, hd: { w: 1920, h: 1080, f: 30 }, saver: { w: 480, h: 270, f: 15 } };
 const BITRATE: Record<Quality, number> = { auto: 2_500_000, hd: 4_000_000, saver: 300_000 };
@@ -60,6 +60,11 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const [panel, setPanel] = useState<"effects" | "settings" | null>(null);
   const [sharing, setSharing] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  // Recording needs the other person's permission. "mine" = I am recording (they agreed); "theirs" = they are recording me.
+  const [rec, setRec] = useState<"off" | "asking" | "mine" | "theirs">("off");
+  const [recPrompt, setRecPrompt] = useState(false);
+  const recRef = useRef<{ mr: MediaRecorder; chunks: Blob[]; ac: AudioContext } | null>(null);
+  const recCtl = useRef({ start: () => {}, stop: () => {} });
   const [swap, setSwap] = useState(false);
   const [netQ, setNetQ] = useState<"good" | "fair" | "poor" | null>(null);
   const [devices, setDevices] = useState<Devices>({ cams: [], mics: [], camId: "", micId: "" });
@@ -129,6 +134,9 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const teardown = useCallback(() => {
+    recCtl.current.stop();
+    setRec("off");
+    setRecPrompt(false);
     fxPipe.current?.stop();
     fxPipe.current = null;
     shareTrack.current?.stop();
@@ -223,9 +231,20 @@ export default function CallProvider({ children }: { children: ReactNode }) {
 
   const handleSignal = useCallback(
     async (id: string, s: Signal) => {
+      const d = s.data;
+      if (d.type === "rec-req") return setRecPrompt(true);
+      if (d.type === "rec-ok") return recCtl.current.start();
+      if (d.type === "rec-no") {
+        setRec("off");
+        return setError("They didn't allow recording.");
+      }
+      if (d.type === "rec-stop") {
+        recCtl.current.stop();
+        setRecPrompt(false);
+        return setRec("off");
+      }
       const conn = pc.current;
       if (!conn) return;
-      const d = s.data;
       if (d.type === "offer") {
         await conn.setRemoteDescription({ type: "offer", sdp: d.sdp });
         for (const c of pendingIce.current.splice(0)) await conn.addIceCandidate(c).catch(() => {});
@@ -628,6 +647,61 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     local.current?.getAudioTracks().forEach((t) => (t.enabled = muted));
     setMuted(!muted);
   }
+  // ---- Recording with consent ----
+  const startRec = () => {
+    if (recRef.current || !call || typeof MediaRecorder === "undefined") return;
+    const ac = new AudioContext();
+    const dest = ac.createMediaStreamDestination();
+    if (local.current?.getAudioTracks().length) ac.createMediaStreamSource(new MediaStream(local.current.getAudioTracks())).connect(dest);
+    if (remote.current?.getAudioTracks().length) ac.createMediaStreamSource(new MediaStream(remote.current.getAudioTracks())).connect(dest);
+    const tracks = [...(call.video ? (remote.current?.getVideoTracks() ?? []) : []), ...dest.stream.getAudioTracks()];
+    const mime = call.video ? "video/webm;codecs=vp8,opus" : "audio/webm;codecs=opus";
+    const mr = new MediaRecorder(new MediaStream(tracks), MediaRecorder.isTypeSupported(mime) ? { mimeType: mime } : undefined);
+    const chunks: Blob[] = [];
+    mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    mr.onstop = () => {
+      void ac.close().catch(() => {});
+      if (!chunks.length) return;
+      const url = URL.createObjectURL(new Blob(chunks, { type: call.video ? "video/webm" : "audio/webm" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `royal-call-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.webm`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    };
+    mr.start(2000);
+    recRef.current = { mr, chunks, ac };
+    setRec("mine");
+  };
+  const stopRec = () => {
+    const r = recRef.current;
+    recRef.current = null;
+    if (r && r.mr.state !== "inactive") r.mr.stop();
+  };
+  useEffect(() => {
+    recCtl.current = { start: startRec, stop: stopRec };
+  });
+  function onRecord() {
+    if (!call) return;
+    if (rec === "off") {
+      void sendSignal(call.id, { type: "rec-req" });
+      setRec("asking");
+      setError("");
+    } else {
+      // stop my recording, withdraw my request, or take back the permission I gave
+      stopRec();
+      void sendSignal(call.id, { type: "rec-stop" });
+      setRec("off");
+    }
+  }
+  function answerRec(ok: boolean) {
+    if (!call) return;
+    setRecPrompt(false);
+    void sendSignal(call.id, { type: ok ? "rec-ok" : "rec-no" });
+    setRec(ok ? "theirs" : "off");
+  }
+  const popOut = () => void remoteEl.current?.requestPictureInPicture?.().catch(() => setError("Pop-out isn't available in this browser."));
+
   function toggleCam() {
     autoAudio.current = false;
     local.current?.getVideoTracks().forEach((t) => (t.enabled = camOff));
@@ -687,6 +761,16 @@ export default function CallProvider({ children }: { children: ReactNode }) {
             </div>
           )}
           {ringHint && ringing && call.incoming && <p className="call-err" style={{ position: "absolute", top: "20%" }}>🔔 Tap anywhere to hear the ring</p>}
+          {recPrompt && (
+            <div role="alertdialog" aria-label="Recording request" style={{ position: "absolute", top: "30%", left: "50%", transform: "translateX(-50%)", zIndex: 6, padding: 16, borderRadius: 18, background: "rgba(10,10,40,.96)", display: "grid", gap: 10, maxWidth: 340, textAlign: "center" }}>
+              <strong>{call.peerName} wants to record this call</strong>
+              <small className="text-muted">The recording is saved on their device. You can stop it at any time.</small>
+              <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
+                <button type="button" className="btn btn-primary" onClick={() => answerRec(true)}>Allow</button>
+                <button type="button" className="btn btn-secondary" onClick={() => answerRec(false)}>Decline</button>
+              </div>
+            </div>
+          )}
           {soundBlocked && (
             <button type="button" className="btn btn-primary" style={{ position: "absolute", top: "26%", zIndex: 2 }} onClick={playRemote}>
               🔊 Tap to turn on sound
@@ -696,6 +780,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
             <strong>{call.peerName}</strong>
             <span>{label}</span>
             {call.state === "active" && mediaUp && <QualityBars level={netQ} />}
+            {rec === "mine" || rec === "theirs" ? <span className="chip-glass" style={{ color: "#ff3b4e" }} role="status">● REC {rec === "theirs" ? "(they are recording)" : "(you are recording)"}</span> : null}
             {error && <span className="call-err">{error}</span>}
           </div>
           {sharing && (
@@ -725,7 +810,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
               {panel && (
                 <CallPanel kind={panel} prefs={prefs} devices={devices} video={call.video} onFx={changeFx} onQuality={changeQuality} onMirror={(m) => savePrefs({ ...prefsRef.current, mirror: m })} onCamera={pickCamera} onMic={pickMic} onClose={() => setPanel(null)} onCustomBg={customBackground} />
               )}
-              <CallToolbar video={call.video} muted={muted} camOff={camOff} sharing={sharing} panel={panel} fullscreen={fullscreen} canFlip={devices.cams.length > 1} canShare={canShare} onMute={toggleMute} onCam={toggleCam} onShare={toggleShare} onFlip={flipCamera} onPanel={setPanel} onFullscreen={toggleFullscreen} onEnd={() => hangUp("end")} />
+              <CallToolbar video={call.video} muted={muted} camOff={camOff} sharing={sharing} panel={panel} fullscreen={fullscreen} canFlip={devices.cams.length > 1} canShare={canShare} onMute={toggleMute} onCam={toggleCam} onShare={toggleShare} onFlip={flipCamera} onPanel={setPanel} onFullscreen={toggleFullscreen} onEnd={() => hangUp("end")} rec={rec} onRecord={onRecord} onPip={popOut} />
             </>
           )}
         </div>

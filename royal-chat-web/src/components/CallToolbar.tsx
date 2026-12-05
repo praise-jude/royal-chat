@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, type ReactNode } from "react";
-import { Maximize2, Mic, MicOff, Minimize2, MonitorUp, PhoneOff, Settings, Sparkles, SwitchCamera, Video, VideoOff, X } from "lucide-react";
+import { Circle, Maximize2, Mic, MicOff, Minimize2, MonitorUp, PhoneOff, Settings, Sparkles, SwitchCamera, Video, VideoOff, X } from "lucide-react";
 import { presetBackgrounds, type Fx } from "@/lib/videoFx";
 
 export type Quality = "auto" | "hd" | "saver";
@@ -34,6 +34,9 @@ export function CallToolbar(p: {
   onPanel: (v: "effects" | "settings" | null) => void;
   onFullscreen: () => void;
   onEnd: () => void;
+  rec?: "off" | "asking" | "mine" | "theirs";
+  onRecord?: () => void;
+  onPip?: () => void;
 }) {
   return (
     <div className="meet-bar" role="toolbar" aria-label="Call controls">
@@ -43,6 +46,8 @@ export function CallToolbar(p: {
       {p.video && <Btn label="Effects" icon={<Sparkles size={22} />} on={p.panel === "effects"} onClick={() => p.onPanel(p.panel === "effects" ? null : "effects")} />}
       {p.video && p.canFlip && <Btn label="Flip" icon={<SwitchCamera size={22} />} onClick={p.onFlip} />}
       <Btn label="Settings" icon={<Settings size={22} />} on={p.panel === "settings"} onClick={() => p.onPanel(p.panel === "settings" ? null : "settings")} />
+      {p.onRecord && <Btn label={p.rec === "mine" ? "Stop rec" : p.rec === "theirs" ? "Stop their rec" : p.rec === "asking" ? "Asking…" : "Record"} icon={<Circle size={22} fill={p.rec && p.rec !== "off" ? "#ff3b4e" : "none"} color={p.rec && p.rec !== "off" ? "#ff3b4e" : "currentColor"} />} on={!!p.rec && p.rec !== "off"} onClick={p.onRecord} />}
+      {p.onPip && <Btn label="Pop out" icon={<Minimize2 size={22} />} onClick={p.onPip} />}
       <Btn label={p.fullscreen ? "Exit full" : "Full screen"} icon={p.fullscreen ? <Minimize2 size={22} /> : <Maximize2 size={22} />} onClick={p.onFullscreen} />
       <Btn label="End" icon={<PhoneOff size={22} />} bad onClick={p.onEnd} />
     </div>

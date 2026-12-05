@@ -13,8 +13,8 @@ import { FxPipeline, NO_FX, fxActive, presetBackgrounds, type Fx } from "@/lib/v
 type LiveItem = { id: string; title: string; host: { id: string; name: string; avatarV: number; verified: boolean }; viewers: number; startedAt: number; mine: boolean; description?: string; visibility?: "public" | "followers" | "private"; following?: boolean; friend?: boolean };
 type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
-type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer"; sdp: string } | { type: "ice" | "g-ice"; candidate: RTCIceCandidateInit } | { type: "bye" } | { type: "g-mute"; on: boolean } };
-type State = { ended: boolean; kicked?: boolean; visibility?: "public" | "followers" | "private"; description?: string; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; likes?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
+type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer"; sdp: string } | { type: "ice" | "g-ice"; candidate: RTCIceCandidateInit } | { type: "bye" } | { type: "g-mute"; on: boolean } | { type: "g-rec-req" | "g-rec-ok" | "g-rec-no" } };
+type State = { ended: boolean; kicked?: boolean; recording?: boolean; visibility?: "public" | "followers" | "private"; description?: string; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; likes?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
 
 /** Live rooms: go live from your camera, or watch someone live. Video goes straight from the host to each viewer (up to 8 viewers). */
 function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExit: (msg?: string) => void; onSwitch: (id: string) => void }) {
@@ -60,6 +60,10 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const stageSince = useRef(0);
   const [onStage, setOnStage] = useState(false);
   const guestGain = useRef<GainNode | null>(null);
+  // Recording the live (host only, saved on the host's own device). A guest on stage must agree first.
+  const liveRec = useRef<{ mr: MediaRecorder; chunks: Blob[] } | null>(null);
+  const rebindRec = useRef<() => void>(() => {});
+  const [recording, setRecording] = useState(false);
   // Picture effects for the host: blur or a background picture behind me, touch up, low-light boost (all on this device).
   const fxPipe = useRef<FxPipeline | null>(null);
   const fxRef = useRef<Fx>(NO_FX);
@@ -109,6 +113,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
         if (snd.track?.kind === "audio" && a) void snd.replaceTrack(a);
       });
     });
+    rebindRec.current(); // what viewers see just changed: continue the recording with the new picture and sound
   }, []);
 
   // Host: draw my camera and the guest side by side on a canvas, mix both voices, and send that to everybody.
@@ -332,6 +337,57 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   }, [host, syncedMusic]);
   useEffect(() => () => synced.current?.el.pause(), []);
 
+  const saveRec = useCallback((r: { mr: MediaRecorder; chunks: Blob[] }) => {
+    if (r.mr.state !== "inactive") r.mr.stop();
+  }, []);
+  const beginRec = useCallback(() => {
+    const src = outStream.current ?? stream.current;
+    if (!src || typeof MediaRecorder === "undefined") return false;
+    const mime = "video/webm;codecs=vp8,opus";
+    const mr = new MediaRecorder(src, MediaRecorder.isTypeSupported(mime) ? { mimeType: mime } : undefined);
+    const chunks: Blob[] = [];
+    mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    mr.onstop = () => {
+      if (!chunks.length) return;
+      const url = URL.createObjectURL(new Blob(chunks, { type: "video/webm" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `royal-live-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.webm`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    };
+    mr.start(2000);
+    liveRec.current = { mr, chunks };
+    return true;
+  }, []);
+  useEffect(() => {
+    rebindRec.current = () => {
+      if (!liveRec.current) return;
+      saveRec(liveRec.current);
+      liveRec.current = null;
+      setTimeout(() => beginRec(), 250);
+    };
+  }, [saveRec, beginRec]);
+  const startLiveRec = useCallback(() => {
+    if (!window.confirm("Record this live?\n\nEveryone watching will see a REC badge. The file is saved on this device when you stop. Only record if the people on screen know and agree.")) return;
+    if (!beginRec()) return setToast("Recording isn't available in this browser.");
+    setRecording(true);
+    void api(`/lives/${id}`, { body: { action: "recording", on: true } }).catch(() => {});
+  }, [beginRec, id]);
+  const stopLiveRec = useCallback(() => {
+    if (liveRec.current) saveRec(liveRec.current);
+    liveRec.current = null;
+    setRecording(false);
+    void api(`/lives/${id}`, { body: { action: "recording", on: false } }).catch(() => {});
+  }, [saveRec, id]);
+  const askRec = useCallback(() => {
+    // With a guest on stage they must say yes first.
+    if (guestId.current) {
+      void sendSig(guestId.current, { type: "g-rec-req" });
+      setToast("Asking your guest for permission to record…");
+    } else startLiveRec();
+  }, [sendSig, startLiveRec]);
+
   // Viewer on stage: stop sending my camera.
   const leaveStageLocal = useCallback(() => {
     pcs.current.get("gpc")?.close();
@@ -381,6 +437,14 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     async (s: Sig) => {
       const v = s.from;
       // A viewer who was invited on stage sends their camera to me.
+      if (s.data.type === "g-rec-ok" && v === guestId.current) {
+        startLiveRec();
+        return;
+      }
+      if (s.data.type === "g-rec-no" && v === guestId.current) {
+        setToast("Your guest didn't agree to be recorded.");
+        return;
+      }
       if (s.data.type === "g-offer" && v === guestId.current) {
         pcs.current.get("guest")?.close();
         const pc = new RTCPeerConnection({ iceServers: ice.current });
@@ -425,7 +489,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
         else pendingIce.current.set(v, [...(pendingIce.current.get(v) ?? []), s.data.candidate]);
       }
     },
-    [sendSig, startComposite, tune],
+    [sendSig, startComposite, tune, startLiveRec],
   );
 
   // viewer: connect to the host's camera
@@ -450,6 +514,11 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   }, [sendSig]);
 
   const viewerHandle = useCallback(async (s: Sig) => {
+    if (s.data.type === "g-rec-req") {
+      const ok = window.confirm("The host wants to record this live, including you on stage. Allow it?");
+      void sendSig(null, { type: ok ? "g-rec-ok" : "g-rec-no" });
+      return;
+    }
     if (s.data.type === "g-mute") {
       const on = s.data.on;
       hostMuted.current = on;
@@ -479,7 +548,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
       if (pc.remoteDescription) await pc.addIceCandidate(s.data.candidate).catch(() => {});
       else pendingIce.current.set("host", [...(pendingIce.current.get("host") ?? []), s.data.candidate]);
     }
-  }, []);
+  }, [sendSig]);
 
   // start camera (host) or join (viewer)
   useEffect(() => {
@@ -513,6 +582,8 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     })();
     return () => {
       dead = true;
+      if (liveRec.current && liveRec.current.mr.state !== "inactive") liveRec.current.mr.stop();
+      liveRec.current = null;
       stopComposite();
       fxPipe.current?.stop();
       fxPipe.current = null;
@@ -753,6 +824,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
           </span>
           {info?.title && <span className="chip-glass">{info.title}</span>}
           {host && (info?.coins ?? 0) > 0 && <span className="chip-glass">💎 {info?.coins}</span>}
+          {info?.recording && <span className="chip-glass" role="status" style={{ color: "#ff3b4e" }}>● REC</span>}
           {!host && info?.host && (
             <button type="button" className={`btn ${following ? "btn-secondary" : "btn-primary"}`} style={{ marginLeft: "auto" }} aria-pressed={!!following} onClick={toggleFollow}>
               {following ? "Following ✓" : `+ Follow ${info.host.name.split(" ")[0]}`}
@@ -890,6 +962,9 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
             <>
               <button type="button" className="btn btn-secondary btn-icon" aria-label={muted ? "Unmute" : "Mute"} onClick={() => { stream.current?.getAudioTracks().forEach((t) => (t.enabled = muted)); setMuted(!muted); }}>
                 {muted ? <MicOff size={18} /> : <Mic size={18} />}
+              </button>
+              <button type="button" className="btn btn-secondary btn-icon" aria-label={recording ? "Stop recording" : "Record this live"} aria-pressed={recording} onClick={recording ? stopLiveRec : askRec} style={recording ? { background: "#e5162f" } : undefined}>
+                {recording ? "⏹" : "⏺"}
               </button>
               <button type="button" className="btn btn-secondary btn-icon" aria-label="Video effects" aria-pressed={fxActive(fx)} onClick={() => { setFxOpen((o) => !o); setMusicOpen(false); if (!presets.length) setPresets(presetBackgrounds()); }} style={fxActive(fx) ? { background: "var(--accent, #6f6cff)" } : undefined}>
                 ✨

@@ -35,6 +35,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     likes: l.likes,
     guest: l.guest,
     music: l.music ? { ...l.music, serverTime: now } : null,
+    recording: l.recording,
     invite: !host && (l.invites.get(me.id) ?? 0) > now - 90_000,
     raised: l.raised.has(me.id),
     viewerList: host ? [...l.viewers.entries()].map(([vid, v]) => ({ id: vid, name: v.name, raised: l.raised.has(vid) })).sort((a, b) => Number(b.raised) - Number(a.raised)) : undefined,
@@ -102,6 +103,16 @@ export async function POST(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     const reason = String(b?.reason ?? "").trim().slice(0, 30) || "Other";
     const details = `Live "${l.title}" (${l.id}). ${String(b?.details ?? "").trim().slice(0, 300)}`.trim();
     await pool.query("INSERT INTO reports (reporter_id, target_id, reason, details) VALUES ($1, $2, $3, $4)", [me.id, l.host.id, `Live: ${reason}`.slice(0, 40), details]);
+    return json({ ok: true });
+  }
+  if (action === "recording") {
+    // The host says they are recording this live. Everyone sees a REC badge and a chat notice; the file is saved on the host's own device.
+    if (!host) return fail("Only the host can record.", 403);
+    const on = b?.on === true;
+    if (on !== l.recording) {
+      l.recording = on;
+      addChat(l, { kind: "join", user: me.id, name: me.displayName, text: on ? "started recording this live" : "stopped recording" });
+    }
     return json({ ok: true });
   }
   if (action === "music") {

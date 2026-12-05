@@ -28,6 +28,7 @@ export type Live = {
   invites: Map<string, number>;
   raised: Set<string>;
   kicked: Set<string>;
+  recording: boolean;
   music: { id: string; title: string; durationMs: number; startedAt: number } | null;
   likes: number;
   likeSeen: Map<string, number>;
@@ -66,7 +67,7 @@ export const getLive = (id: string) => (sweep(), lives.get(id) ?? null);
 
 export function startLive(host: { id: string; name: string }, title: string, opts: { description?: string; visibility?: "public" | "followers" | "private" } = {}): Live {
   for (const l of lives.values()) if (l.host.id === host.id) endLive(l.id);
-  const l: Live = { id: randomUUID(), host, title, description: opts.description ?? "", visibility: opts.visibility ?? "public", invitedWatchers: new Set(), peak: 0, total: 0, startedAt: Date.now(), hostSeen: Date.now(), viewers: new Map(), chat: [], signals: [], n: 0, sn: 0, coins: 0, guest: null, invites: new Map(), raised: new Set(), kicked: new Set(), music: null, likes: 0, likeSeen: new Map(), gifters: new Map(), ended: false };
+  const l: Live = { id: randomUUID(), host, title, description: opts.description ?? "", visibility: opts.visibility ?? "public", invitedWatchers: new Set(), peak: 0, total: 0, startedAt: Date.now(), hostSeen: Date.now(), viewers: new Map(), chat: [], signals: [], n: 0, sn: 0, coins: 0, guest: null, invites: new Map(), raised: new Set(), kicked: new Set(), recording: false, music: null, likes: 0, likeSeen: new Map(), gifters: new Map(), ended: false };
   lives.set(l.id, l);
   void pool.query("INSERT INTO live_sessions (id, host_id, title, description, visibility) VALUES ($1, $2, $3, $4, $5)", [l.id, host.id, title, l.description || null, l.visibility]).catch(() => {});
   return l;
