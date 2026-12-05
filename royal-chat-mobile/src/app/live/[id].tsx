@@ -14,8 +14,8 @@ import { fixed, useTheme } from "@/lib/theme";
 
 type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
-type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer" | "gv-offer" | "gv-answer"; sdp: string } | { type: "g-mute"; on: boolean } | { type: "g-ice" | "gv-ice" | "gv-ice-v"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } | { type: "ice"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } };
-type State = { ended: boolean; visibility?: "public" | "followers" | "private"; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; kicked?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; title?: string; host?: { id: string; name: string }; viewers?: number; coins?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
+type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer" | "gv-offer" | "gv-answer"; sdp: string; gid?: string } | { type: "g-mute"; on: boolean } | { type: "g-ice" | "gv-ice" | "gv-ice-v"; gid?: string; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } | { type: "ice"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } };
+type State = { ended: boolean; guests?: { id: string; name: string }[]; visibility?: "public" | "followers" | "private"; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; kicked?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; title?: string; host?: { id: string; name: string }; viewers?: number; coins?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
 type LiveItem = { id: string; host: { id: string; name: string }; viewers: number };
 
 /** A live room: the host streams their camera; viewers watch, chat, follow, send gifts and can hop to the next live. */
@@ -25,7 +25,7 @@ export default function LiveRoom() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
-  const { token } = useSession();
+  const { token, me } = useSession();
   const pcs = useRef(new Map<string, RTCPeerConnection>());
   const pendingIce = useRef(new Map<string, Sig["data"][]>());
   const stream = useRef<MediaStream | null>(null);
@@ -58,16 +58,17 @@ export default function LiveRoom() {
   const mSkew = useRef(0);
   const mLoaded = useRef(false);
   const mKey = useRef("");
-  const [guestMuted, setGuestMuted] = useState(false);
+  const [mutedGuests, setMutedGuests] = useState<string[]>([]);
   const [selfMuted, setSelfMuted] = useState(false);
   const hostMuted = useRef(false);
   const selfMutedRef = useRef(false);
   // Phone host + guest: the host relays the guest to each viewer as a second picture, shown as two tiles.
-  const guestId = useRef<string | null>(null);
-  const guestMs = useRef<MediaStream | null>(null);
-  const [guestUrl, setGuestUrl] = useState<string | null>(null);
-  const [gvUrl, setGvUrl] = useState<string | null>(null);
-  const gvUrlRef = useRef<string | null>(null);
+  // Up to 3 guests: the host relays each guest to every viewer as another picture, shown in a grid of tiles.
+  const guestIds = useRef(new Set<string>());
+  const guestMs = useRef(new Map<string, MediaStream>());
+  const [guestUrls, setGuestUrls] = useState<Record<string, string>>({});
+  const [gvUrls, setGvUrls] = useState<Record<string, string>>({});
+  const gvUrlsRef = useRef<Record<string, string>>({});
   const camStream = useRef<MediaStream | null>(null);
   const stageSince = useRef(0);
   const meId = useRef<string | null>(null);
@@ -81,46 +82,47 @@ export default function LiveRoom() {
       const flush = async (key: string, pc: RTCPeerConnection, ty: string) => {
         for (const c of pendingIce.current.get(key)?.splice(0) ?? []) if (c.type === ty && "candidate" in c) await pc.addIceCandidate(new RTCIceCandidate(c.candidate)).catch(() => {});
       };
-      if (s.data.type === "g-offer" && v === guestId.current) {
-        pcs.current.get("guest")?.close();
+      if (s.data.type === "g-offer" && guestIds.current.has(v)) {
+        pcs.current.get(`guest:${v}`)?.close();
         const pc = new RTCPeerConnection({ iceServers: ice.current });
-        pcs.current.set("guest", pc);
+        pcs.current.set(`guest:${v}`, pc);
         stream.current?.getAudioTracks().forEach((t) => pc.addTrack(t, stream.current!)); // the guest hears me
         pc.addEventListener("track", (e) => {
           if (e.streams[0]) {
-            guestMs.current = e.streams[0];
-            setGuestUrl(e.streams[0].toURL());
+            guestMs.current.set(v, e.streams[0]);
+            setGuestUrls((u) => ({ ...u, [v]: e.streams[0].toURL() }));
           }
         });
         pc.addEventListener("icecandidate", (e) => e.candidate && sendSig(v, { type: "g-ice", candidate: e.candidate.toJSON() }));
         await pc.setRemoteDescription(new RTCSessionDescription({ type: "offer", sdp: s.data.sdp }));
-        await flush("guest", pc, "g-ice");
+        await flush(`guest:${v}`, pc, "g-ice");
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         await sendSig(v, { type: "g-answer", sdp: answer.sdp });
         return;
       }
       if (s.data.type === "g-ice" || s.data.type === "gv-ice-v") {
-        const key = s.data.type === "g-ice" ? "guest" : `gv:${v}`;
+        const key = s.data.type === "g-ice" ? `guest:${v}` : `gv:${v}:${s.data.gid ?? ""}`;
         const pc = pcs.current.get(key);
         if (pc?.remoteDescription) await pc.addIceCandidate(new RTCIceCandidate(s.data.candidate)).catch(() => {});
         else pendingIce.current.set(key, [...(pendingIce.current.get(key) ?? []), s.data]);
         return;
       }
       if (s.data.type === "gv-offer") {
-        const gm = guestMs.current;
+        const gid = s.data.gid ?? "";
+        const gm = guestMs.current.get(gid);
         if (!gm) return;
-        const key = `gv:${v}`;
+        const key = `gv:${v}:${gid}`;
         pcs.current.get(key)?.close();
         const pc = new RTCPeerConnection({ iceServers: ice.current });
         pcs.current.set(key, pc);
         gm.getTracks().forEach((t) => pc.addTrack(t, gm));
-        pc.addEventListener("icecandidate", (e) => e.candidate && sendSig(v, { type: "gv-ice", candidate: e.candidate.toJSON() }));
+        pc.addEventListener("icecandidate", (e) => e.candidate && sendSig(v, { type: "gv-ice", gid, candidate: e.candidate.toJSON() }));
         await pc.setRemoteDescription(new RTCSessionDescription({ type: "offer", sdp: s.data.sdp }));
         await flush(key, pc, "gv-ice-v");
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
-        await sendSig(v, { type: "gv-answer", sdp: answer.sdp });
+        await sendSig(v, { type: "gv-answer", gid, sdp: answer.sdp });
         return;
       }
       if (s.data.type === "offer") {
@@ -196,33 +198,38 @@ export default function LiveRoom() {
     }
   }, []);
 
-  // Viewer of a phone host with a guest: ask the host for the guest's picture too.
-  const connectGv = useCallback(async () => {
-    pcs.current.get("gv")?.close();
-    const pc = new RTCPeerConnection({ iceServers: ice.current });
-    pcs.current.set("gv", pc);
-    pc.addTransceiver("video", { direction: "recvonly" });
-    pc.addTransceiver("audio", { direction: "recvonly" });
-    pc.addEventListener("track", (e) => {
-      if (e.streams[0]) {
-        gvUrlRef.current = e.streams[0].toURL();
-        setGvUrl(gvUrlRef.current);
-      }
-    });
-    pc.addEventListener("icecandidate", (e) => e.candidate && sendSig(null, { type: "gv-ice-v", candidate: e.candidate.toJSON() }));
-    const offer = await pc.createOffer({});
-    await pc.setLocalDescription(offer);
-    await sendSig(null, { type: "gv-offer", sdp: offer.sdp });
-  }, [sendSig]);
+  // Viewer of a phone host with guests: ask the host for each guest's picture too.
+  const connectGv = useCallback(
+    async (gid: string) => {
+      pcs.current.get(`gv:${gid}`)?.close();
+      const pc = new RTCPeerConnection({ iceServers: ice.current });
+      pcs.current.set(`gv:${gid}`, pc);
+      pc.addTransceiver("video", { direction: "recvonly" });
+      pc.addTransceiver("audio", { direction: "recvonly" });
+      pc.addEventListener("track", (e) => {
+        if (e.streams[0]) {
+          gvUrlsRef.current = { ...gvUrlsRef.current, [gid]: e.streams[0].toURL() };
+          setGvUrls(gvUrlsRef.current);
+        }
+      });
+      pc.addEventListener("icecandidate", (e) => e.candidate && sendSig(null, { type: "gv-ice-v", gid, candidate: e.candidate.toJSON() }));
+      const offer = await pc.createOffer({});
+      await pc.setLocalDescription(offer);
+      await sendSig(null, { type: "gv-offer", gid, sdp: offer.sdp });
+    },
+    [sendSig],
+  );
   const gvHandle = useCallback(async (s: Sig) => {
-    const pc = pcs.current.get("gv");
+    if (s.data.type !== "gv-answer" && s.data.type !== "gv-ice") return;
+    const gid = s.data.gid ?? "";
+    const pc = pcs.current.get(`gv:${gid}`);
     if (!pc) return;
     if (s.data.type === "gv-answer") {
       if (pc.signalingState === "have-local-offer") await pc.setRemoteDescription(new RTCSessionDescription({ type: "answer", sdp: s.data.sdp }));
-      for (const c of pendingIce.current.get("gv")?.splice(0) ?? []) if (c.type === "gv-ice") await pc.addIceCandidate(new RTCIceCandidate(c.candidate)).catch(() => {});
+      for (const c of pendingIce.current.get(`gv:${gid}`)?.splice(0) ?? []) if (c.type === "gv-ice") await pc.addIceCandidate(new RTCIceCandidate(c.candidate)).catch(() => {});
     } else if (s.data.type === "gv-ice") {
       if (pc.remoteDescription) await pc.addIceCandidate(new RTCIceCandidate(s.data.candidate)).catch(() => {});
-      else pendingIce.current.set("gv", [...(pendingIce.current.get("gv") ?? []), s.data]);
+      else pendingIce.current.set(`gv:${gid}`, [...(pendingIce.current.get(`gv:${gid}`) ?? []), s.data]);
     }
   }, []);
 
@@ -318,25 +325,34 @@ export default function LiveRoom() {
     };
   }, [id, host, token, connectViewer]);
 
-  // Viewer: while a guest is on stage, keep asking the host for the guest's picture (a web host sends one combined picture and ignores this).
-  const guestKey = info?.guest?.id;
+  // Viewer: while guests are on stage, keep asking the host for each guest's picture (a web host sends one combined picture and ignores this).
+  const guestsKey = (info?.guests ?? []).map((g) => g.id).join(",");
   useEffect(() => {
     if (host) return;
-    if (!guestKey || onStage) {
-      pcs.current.get("gv")?.close();
-      pcs.current.delete("gv");
-      gvUrlRef.current = null;
-      setGvUrl(null);
-      return;
+    const ids = guestsKey ? guestsKey.split(",") : [];
+    // forget guests who left, or all of them while I'm on stage myself
+    for (const k of Object.keys(gvUrlsRef.current)) {
+      if (onStage || !ids.includes(k)) {
+        pcs.current.get(`gv:${k}`)?.close();
+        pcs.current.delete(`gv:${k}`);
+        const n = { ...gvUrlsRef.current };
+        delete n[k];
+        gvUrlsRef.current = n;
+        setGvUrls(n);
+      }
     }
-    let tries = 0;
-    void connectGv();
-    const t = setInterval(() => {
-      if (gvUrlRef.current || tries++ > 8) return;
-      void connectGv();
-    }, 3500);
+    if (onStage || !ids.length) return;
+    const tries: Record<string, number> = {};
+    const attempt = (gid: string) => {
+      if (gvUrlsRef.current[gid] || (tries[gid] = (tries[gid] ?? 0) + 1) > 9) return;
+      void connectGv(gid);
+    };
+    ids.forEach((gid) => {
+      if (!gvUrlsRef.current[gid]) attempt(gid);
+    });
+    const t = setInterval(() => ids.forEach(attempt), 3500);
     return () => clearInterval(t);
-  }, [host, guestKey, onStage, connectGv]);
+  }, [host, guestsKey, onStage, connectGv]);
 
   const music = info?.music ?? null;
   const musicKey = music ? `${music.id}:${music.startedAt}` : "";
@@ -377,18 +393,26 @@ export default function LiveRoom() {
         }
         if (st.music) mSkew.current = st.music.serverTime - Date.now();
         setInfo((old) => ({ ...(old ?? {}), ...st, chat: undefined }));
-        guestId.current = st.guest?.id ?? null;
-        if (host && !st.guest && guestMs.current) {
-          guestMs.current = null;
-          setGuestUrl(null);
-          pcs.current.forEach((pc, k) => {
-            if (k === "guest" || k.startsWith("gv:")) {
-              pc.close();
-              pcs.current.delete(k);
-            }
-          });
+        const gl = st.guests ?? (st.guest ? [st.guest] : []);
+        guestIds.current = new Set(gl.map((x) => x.id));
+        if (host) {
+          for (const gid of [...guestMs.current.keys()]) {
+            if (guestIds.current.has(gid)) continue;
+            guestMs.current.delete(gid);
+            setGuestUrls((u) => {
+              const n = { ...u };
+              delete n[gid];
+              return n;
+            });
+            pcs.current.forEach((pc, k) => {
+              if (k === `guest:${gid}` || k.endsWith(`:${gid}`)) {
+                pc.close();
+                pcs.current.delete(k);
+              }
+            });
+          }
         }
-        if (!host && stageSince.current && Date.now() - stageSince.current > 4000 && !st.guest) leaveStageLocal();
+        if (!host && stageSince.current && Date.now() - stageSince.current > 4000 && !gl.some((x) => x.id === me?.id)) leaveStageLocal();
         if (st.chat?.length) {
           lastChat.current = st.chat[st.chat.length - 1].n;
           setChat((c) => {
@@ -505,18 +529,16 @@ export default function LiveRoom() {
   const hostName = info?.host?.name ?? "";
   return (
     <View style={{ flex: 1, backgroundColor: "#02021a" }}>
-      {streamUrl && ((host && guestUrl) || (!host && gvUrl)) ? (
-        <View style={{ position: "absolute", left: 8, right: 8, top: 120, height: "46%", flexDirection: "row", gap: 12 }}>
-          <View style={{ flex: 1, borderRadius: 24, overflow: "hidden", backgroundColor: "#000" }}>
-            <RTCView streamURL={streamUrl} mirror={host} style={{ flex: 1 }} objectFit="cover" />
-          </View>
-          <View style={{ flex: 1, borderRadius: 24, overflow: "hidden", backgroundColor: "#000" }}>
-            <RTCView streamURL={(host ? guestUrl : gvUrl)!} style={{ flex: 1 }} objectFit="cover" />
-          </View>
-          <View pointerEvents="none" style={{ position: "absolute", left: "50%", marginLeft: -8, top: "50%", marginTop: -36, width: 4, height: 72, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.85)" }} />
+      {streamUrl && Object.keys(host ? guestUrls : gvUrls).length > 0 ? (
+        <View style={{ position: "absolute", left: 8, right: 8, top: 120, height: "46%", flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+          {[{ url: streamUrl, mirror: host }, ...Object.values(host ? guestUrls : gvUrls).map((url) => ({ url, mirror: false }))].map((t, i, all) => (
+            <View key={i} style={{ width: all.length === 4 ? "48.5%" : undefined, flex: all.length === 4 ? undefined : 1, height: all.length === 4 ? "48.5%" : "100%", borderRadius: 24, overflow: "hidden", backgroundColor: "#000" }}>
+              <RTCView streamURL={t.url} mirror={t.mirror} style={{ flex: 1 }} objectFit="cover" />
+            </View>
+          ))}
         </View>
       ) : streamUrl ? (
-        <RTCView streamURL={streamUrl} mirror={host} style={StyleSheet.absoluteFill} objectFit={info?.guest && !host ? "contain" : "cover"} />
+        <RTCView streamURL={streamUrl} mirror={host} style={StyleSheet.absoluteFill} objectFit={(info?.guests ?? []).length > 0 && !host ? "contain" : "cover"} />
       ) : null}
       {!connected && !err ? (
         <View style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center" }]}>
@@ -611,26 +633,26 @@ export default function LiveRoom() {
       {host && people ? (
         <View style={{ position: "absolute", left: 12, right: 12, bottom: 90, maxHeight: "45%", padding: 12, borderRadius: 18, backgroundColor: "rgba(10,10,40,0.94)", gap: 8 }}>
           <T heavy style={{ color: "#fff" }}>Watching ({info?.viewers ?? 0})</T>
-          {info?.guest ? (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <T style={{ color: "#fff", flex: 1 }} numberOfLines={1}>🎤 On stage: {info.guest.name}</T>
+          {(info?.guests ?? []).map((g) => (
+            <View key={g.id} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <T style={{ color: "#fff", flex: 1 }} numberOfLines={1}>🎤 On stage: {g.name}</T>
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {
-                  const on = !guestMuted;
-                  setGuestMuted(on);
-                  guestMs.current?.getAudioTracks().forEach((t) => (t.enabled = !on));
-                  if (info.guest) void sendSig(info.guest.id, { type: "g-mute", on });
+                  const on = !mutedGuests.includes(g.id);
+                  setMutedGuests((m) => (on ? [...m, g.id] : m.filter((x) => x !== g.id)));
+                  guestMs.current.get(g.id)?.getAudioTracks().forEach((t) => (t.enabled = !on));
+                  void sendSig(g.id, { type: "g-mute", on });
                 }}
                 style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.2)" }}
               >
-                <T heavy size={12} style={{ color: "#fff" }}>{guestMuted ? "Unmute" : "Mute"}</T>
+                <T heavy size={12} style={{ color: "#fff" }}>{mutedGuests.includes(g.id) ? "Unmute" : "Mute"}</T>
               </Pressable>
-              <Pressable accessibilityRole="button" onPress={() => api(`/lives/${id}`, { token, body: { action: "unstage" } }).catch(() => {})} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.2)" }}>
+              <Pressable accessibilityRole="button" onPress={() => api(`/lives/${id}`, { token, body: { action: "unstage", userId: g.id } }).catch(() => {})} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.2)" }}>
                 <T heavy size={12} style={{ color: "#fff" }}>Remove</T>
               </Pressable>
             </View>
-          ) : null}
+          ))}
           {info?.visibility === "private" ? (
             <View style={{ gap: 6 }}>
               <T heavy size={13} style={{ color: "#fff" }}>🔒 Private live: invite people</T>
@@ -652,9 +674,8 @@ export default function LiveRoom() {
                 {v.raised ? "✋ " : ""}
                 {v.name}
               </T>
-              {info?.guest?.id !== v.id ? (
+              {!(info?.guests ?? []).some((g) => g.id === v.id) ? (
                 <Pressable accessibilityRole="button" onPress={() => {
-                  if (info?.guest) return setToast("A phone live can have one guest on stage at a time.");
                   api(`/lives/${id}`, { token, body: { action: "invite", userId: v.id } }).then(() => setToast(`Invited ${v.name.split(" ")[0]} on stage`)).catch((e: Error) => setToast(e.message));
                 }} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: "#6f6cff" }}>
                   <T heavy size={12} style={{ color: "#fff" }}>Bring on stage</T>
@@ -691,9 +712,9 @@ export default function LiveRoom() {
           </View>
         </View>
       ) : null}
-      {info?.guest ? (
+      {(info?.guests ?? []).length > 0 ? (
         <View style={{ position: "absolute", top: 92, left: 12, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: "rgba(0,0,0,0.5)" }}>
-          <T size={12} style={{ color: "#fff" }}>🎤 {info.guest.name.split(" ")[0]} is on stage</T>
+          <T size={12} style={{ color: "#fff" }}>🎤 {(info?.guests ?? []).map((g) => g.name.split(" ")[0]).join(", ")} on stage</T>
         </View>
       ) : null}
       {toast ? (

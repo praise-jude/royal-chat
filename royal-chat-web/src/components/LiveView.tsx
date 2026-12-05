@@ -13,7 +13,7 @@ import { FxPipeline, NO_FX, fxActive, presetBackgrounds, type Fx } from "@/lib/v
 type LiveItem = { id: string; title: string; host: { id: string; name: string; avatarV: number; verified: boolean }; viewers: number; startedAt: number; mine: boolean; description?: string; visibility?: "public" | "followers" | "private"; following?: boolean; friend?: boolean };
 type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
-type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer"; sdp: string } | { type: "ice" | "g-ice"; candidate: RTCIceCandidateInit } | { type: "bye" } | { type: "g-mute"; on: boolean } | { type: "g-rec-req" | "g-rec-ok" | "g-rec-no" } };
+type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer" | "gv-offer" | "gv-answer"; sdp: string; gid?: string } | { type: "gv-ice" | "gv-ice-v"; gid?: string; candidate: RTCIceCandidateInit } | { type: "ice" | "g-ice"; candidate: RTCIceCandidateInit } | { type: "bye" } | { type: "g-mute"; on: boolean } | { type: "g-rec-req" | "g-rec-ok" | "g-rec-no" } };
 type State = { ended: boolean; kicked?: boolean; guests?: { id: string; name: string }[]; recording?: boolean; visibility?: "public" | "followers" | "private"; description?: string; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; title?: string; host?: { id: string; name: string }; role?: "host" | "viewer"; viewers?: number; coins?: number; likes?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
 
 /** Live rooms: go live from your camera, or watch someone live. Video goes straight from the host to each viewer (up to 8 viewers). */
@@ -74,6 +74,10 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   const compHostEl = useRef<HTMLVideoElement | null>(null);
   const [fx, setFx] = useState<Fx>(NO_FX);
   const [fxOpen, setFxOpen] = useState(false);
+  // A phone host can't merge pictures, so it relays each guest separately: I ask for each guest's picture and show them as small tiles.
+  const [gvStreams, setGvStreams] = useState<Record<string, MediaStream>>({});
+  const gvRef = useRef<Record<string, MediaStream>>({});
+  const gvPending = useRef(new Map<string, RTCIceCandidateInit[]>());
   const [friendsToInvite, setFriendsToInvite] = useState<{ id: string; displayName: string }[]>([]);
   const [presets, setPresets] = useState<{ id: string; name: string; url: string }[]>([]);
   // Background music: one mixer carries my voice and the song to everybody watching.
@@ -351,6 +355,49 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
       .then((r) => setFriendsToInvite(r.friends))
       .catch(() => {});
   }, [isPrivateHost]);
+  const connectGv = useCallback(
+    async (gid: string) => {
+      pcs.current.get(`gv:${gid}`)?.close();
+      const pc = new RTCPeerConnection({ iceServers: ice.current });
+      pcs.current.set(`gv:${gid}`, pc);
+      pc.addTransceiver("video", { direction: "recvonly" });
+      pc.addTransceiver("audio", { direction: "recvonly" });
+      pc.ontrack = (e) => {
+        const ms = e.streams[0] ?? new MediaStream([e.track]);
+        gvRef.current = { ...gvRef.current, [gid]: ms };
+        setGvStreams(gvRef.current);
+      };
+      pc.onicecandidate = (e) => e.candidate && sendSig(null, { type: "gv-ice-v", gid, candidate: e.candidate.toJSON() });
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await sendSig(null, { type: "gv-offer", gid, sdp: offer.sdp });
+    },
+    [sendSig],
+  );
+  const guestsKey = (info?.guests ?? []).map((g) => g.id).join(",");
+  useEffect(() => {
+    if (host) return;
+    const ids = guestsKey ? guestsKey.split(",") : [];
+    for (const k of Object.keys(gvRef.current)) {
+      if (onStage || !ids.includes(k)) {
+        pcs.current.get(`gv:${k}`)?.close();
+        pcs.current.delete(`gv:${k}`);
+        const n = { ...gvRef.current };
+        delete n[k];
+        gvRef.current = n;
+        setGvStreams(n);
+      }
+    }
+    if (onStage || !ids.length) return;
+    const tries: Record<string, number> = {};
+    const attempt = (gid: string) => {
+      if (gvRef.current[gid] || (tries[gid] = (tries[gid] ?? 0) + 1) > 6) return;
+      void connectGv(gid);
+    };
+    ids.forEach(attempt);
+    const t = setInterval(() => ids.forEach(attempt), 4000);
+    return () => clearInterval(t);
+  }, [host, guestsKey, onStage, connectGv]);
   const syncedMusic = info?.music ?? null;
   useEffect(() => {
     if (host) return;
@@ -555,6 +602,20 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
   }, [sendSig]);
 
   const viewerHandle = useCallback(async (s: Sig) => {
+    if (s.data.type === "gv-answer" || s.data.type === "gv-ice") {
+      const gid = s.data.gid ?? "";
+      const gpc = pcs.current.get(`gv:${gid}`);
+      if (!gpc) return;
+      if (s.data.type === "gv-answer") {
+        if (gpc.signalingState === "have-local-offer") await gpc.setRemoteDescription({ type: "answer", sdp: s.data.sdp });
+        for (const c of gvPending.current.get(gid)?.splice(0) ?? []) await gpc.addIceCandidate(c).catch(() => {});
+      } else if (s.data.type === "gv-ice") {
+        const cand = s.data.candidate;
+        if (gpc.remoteDescription) await gpc.addIceCandidate(cand).catch(() => {});
+        else gvPending.current.set(gid, [...(gvPending.current.get(gid) ?? []), cand]);
+      }
+      return;
+    }
     if (s.data.type === "g-rec-req") {
       const ok = window.confirm("The host wants to record this live, including you on stage. Allow it?");
       void sendSig(null, { type: ok ? "g-rec-ok" : "g-rec-no" });
@@ -919,6 +980,24 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
                 No thanks
               </button>
             </div>
+          </div>
+        )}
+        {Object.keys(gvStreams).length > 0 && (
+          <div style={{ position: "absolute", left: 12, bottom: 72, display: "flex", gap: 8, zIndex: 4 }}>
+            {Object.entries(gvStreams).map(([gid, ms]) => (
+              <video
+                key={gid}
+                autoPlay
+                playsInline
+                ref={(el) => {
+                  if (el && el.srcObject !== ms) {
+                    el.srcObject = ms;
+                    void el.play().catch(() => {});
+                  }
+                }}
+                style={{ width: 120, height: 160, objectFit: "cover", borderRadius: 14, border: "2px solid rgba(255,255,255,.5)", background: "#000" }}
+              />
+            ))}
           </div>
         )}
         {(info?.guests?.length ?? 0) > 0 && <span className="chip-glass live-likes" style={{ top: 92 }}>🎤 {info!.guests!.map((g) => g.name.split(" ")[0]).join(", ")} on stage</span>}
