@@ -8,7 +8,7 @@ import { api, avatarUrl } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { fixed, useTheme } from "@/lib/theme";
 
-type LiveItem = { id: string; title: string; host: { id: string; name: string; avatarV: number; verified: boolean }; viewers: number; mine: boolean };
+type LiveItem = { id: string; title: string; description?: string; visibility?: "public" | "followers" | "private"; following?: boolean; friend?: boolean; host: { id: string; name: string; avatarV: number; verified: boolean }; viewers: number; mine: boolean };
 
 /** Live: see who is live right now, watch, or go live yourself. */
 export default function LiveTab() {
@@ -17,14 +17,18 @@ export default function LiveTab() {
   const { token } = useSession();
   const [lives, setLives] = useState<LiveItem[]>([]);
   const [title, setTitle] = useState("");
+  const [desc, setDesc] = useState("");
+  const [vis, setVis] = useState<"public" | "followers" | "private">("public");
+  const [q, setQ] = useState("");
+  const [filter, setFilter] = useState<"" | "friends" | "following" | "popular">("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
   const load = useCallback(() => {
-    api<{ lives: LiveItem[] }>("/lives", { token })
+    api<{ lives: LiveItem[] }>(`/lives?q=${encodeURIComponent(q.trim())}&filter=${filter}`, { token })
       .then((r) => setLives(r.lives))
       .catch(() => {});
-  }, [token]);
+  }, [token, q, filter]);
   useFocusEffect(
     useCallback(() => {
       load();
@@ -37,7 +41,7 @@ export default function LiveTab() {
     setBusy(true);
     setErr("");
     try {
-      const r = await api<{ id: string }>("/lives", { token, body: { title } });
+      const r = await api<{ id: string }>("/lives", { token, body: { title, description: desc, visibility: vis } });
       router.push({ pathname: "/live/[id]", params: { id: r.id, host: "1" } });
     } catch (e) {
       setErr((e as Error).message);
@@ -53,11 +57,27 @@ export default function LiveTab() {
           Go live from your camera. Friends can watch, chat and send you gifts.
         </T>
         <TextInput accessibilityLabel="Live title" value={title} onChangeText={setTitle} maxLength={80} placeholder="What's your live about? (optional)" placeholderTextColor={colors.muted} selectionColor={fixed.accent} style={inputStyle(colors)} />
+        <TextInput accessibilityLabel="Live description" value={desc} onChangeText={setDesc} maxLength={300} placeholder="Description (optional)" placeholderTextColor={colors.muted} selectionColor={fixed.accent} style={inputStyle(colors)} />
+        <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+          {([["public", "🌍 Public"], ["followers", "👥 Followers only"], ["private", "🔒 Private"]] as const).map(([v, label]) => (
+            <Pressable key={v} accessibilityRole="radio" accessibilityState={{ selected: vis === v }} onPress={() => setVis(v)} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: vis === v ? "#6f6cff" : colors.surface, borderWidth: 1, borderColor: colors.divider }}>
+              <T size={13} semi style={{ color: vis === v ? "#fff" : colors.text }}>{label}</T>
+            </Pressable>
+          ))}
+        </View>
         <Button label={busy ? "Starting…" : "🔴 Go live"} disabled={busy} onPress={goLive} />
         {err ? <T style={{ color: "#ff9aa5" }}>{err}</T> : null}
         <T heavy size={16} style={{ marginTop: 6 }}>
           Live now
         </T>
+        <TextInput accessibilityLabel="Search live broadcasts" value={q} onChangeText={setQ} placeholder="Search by name or title" placeholderTextColor={colors.muted} selectionColor={fixed.accent} style={inputStyle(colors)} />
+        <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+          {([["", "All"], ["following", "Following"], ["friends", "Friends"], ["popular", "Popular"]] as const).map(([v, label]) => (
+            <Pressable key={v} accessibilityRole="radio" accessibilityState={{ selected: filter === v }} onPress={() => setFilter(v)} style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: filter === v ? "#6f6cff" : colors.surface, borderWidth: 1, borderColor: colors.divider }}>
+              <T size={13} semi style={{ color: filter === v ? "#fff" : colors.text }}>{label}</T>
+            </Pressable>
+          ))}
+        </View>
       </View>
       <FlatList
         data={lives}
@@ -76,7 +96,13 @@ export default function LiveTab() {
               </View>
               <T muted size={13} numberOfLines={1}>
                 {l.title}
+                {l.visibility === "private" ? " 🔒" : l.visibility === "followers" ? " 👥" : ""}
               </T>
+              {l.description ? (
+                <T muted size={12} numberOfLines={1}>
+                  {l.description}
+                </T>
+              ) : null}
             </View>
             <View style={{ alignItems: "flex-end", gap: 2 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: "#e5162f" }}>

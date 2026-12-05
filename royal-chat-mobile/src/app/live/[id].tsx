@@ -15,7 +15,7 @@ import { fixed, useTheme } from "@/lib/theme";
 type Chat = { n: number; kind: "chat" | "gift" | "join" | "follow"; user: string; name: string; text: string; emoji?: string; qty?: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
 type Sig = { n: number; from: string; data: { type: "offer" | "answer" | "g-offer" | "g-answer" | "gv-offer" | "gv-answer"; sdp: string } | { type: "g-mute"; on: boolean } | { type: "g-ice" | "gv-ice" | "gv-ice-v"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } | { type: "ice"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } };
-type State = { ended: boolean; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; kicked?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; title?: string; host?: { id: string; name: string }; viewers?: number; coins?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
+type State = { ended: boolean; visibility?: "public" | "followers" | "private"; music?: { id: string; title: string; durationMs: number; startedAt: number; serverTime: number } | null; kicked?: boolean; viewerList?: { id: string; name: string; raised: boolean }[]; title?: string; host?: { id: string; name: string }; viewers?: number; coins?: number; guest?: { id: string; name: string } | null; invite?: boolean; raised?: boolean; top?: { id: string; name: string; coins: number }[]; chat?: Chat[]; iceServers?: Ice };
 type LiveItem = { id: string; host: { id: string; name: string }; viewers: number };
 
 /** A live room: the host streams their camera; viewers watch, chat, follow, send gifts and can hop to the next live. */
@@ -49,6 +49,7 @@ export default function LiveRoom() {
   const [others, setOthers] = useState<LiveItem[]>([]);
   const [onStage, setOnStage] = useState(false);
   const [people, setPeople] = useState(false);
+  const [friends, setFriends] = useState<{ id: string; displayName: string }[]>([]);
   // Music for the live: the host picks a song and every phone and browser plays it in step (the phone can't mix it into the video).
   const [musicPanel, setMusicPanel] = useState(false);
   const [songs, setSongs] = useState<{ id: string; title: string; artist: string }[]>([]);
@@ -554,6 +555,21 @@ export default function LiveRoom() {
         ) : null}
         <View style={{ marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: 8 }}>
           {!host && info?.host ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Report this live"
+              onPress={() =>
+                Alert.alert("Report this live", "What is wrong?", [
+                  ...["Abuse", "Sexual content", "Violence", "Scam or spam", "Other"].map((reason) => ({ text: reason, onPress: () => void api(`/lives/${id}`, { token, body: { action: "report", reason } }).then(() => setToast("Thanks. We'll look into this live.")).catch((e) => setToast((e as Error).message)) })),
+                  { text: "Cancel", style: "cancel" as const },
+                ])
+              }
+              style={{ padding: 8, borderRadius: 999, backgroundColor: "rgba(0,0,0,0.5)" }}
+            >
+              <T size={14}>🚩</T>
+            </Pressable>
+          ) : null}
+          {!host && info?.host ? (
             <Pressable accessibilityRole="button" accessibilityState={{ selected: !!following }} onPress={toggleFollow} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: following ? "rgba(255,255,255,0.25)" : "#6f6cff" }}>
               <T heavy size={13} style={{ color: "#fff" }}>
                 {following ? "Following ✓" : "+ Follow"}
@@ -615,6 +631,20 @@ export default function LiveRoom() {
               </Pressable>
             </View>
           ) : null}
+          {info?.visibility === "private" ? (
+            <View style={{ gap: 6 }}>
+              <T heavy size={13} style={{ color: "#fff" }}>🔒 Private live: invite people</T>
+              {friends.length === 0 ? <T size={12} style={{ color: "rgba(255,255,255,0.7)" }}>Add friends first, then invite them here.</T> : null}
+              {friends.map((f) => (
+                <View key={f.id} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <T style={{ color: "#fff", flex: 1 }} numberOfLines={1}>{f.displayName}</T>
+                  <Pressable accessibilityRole="button" onPress={() => api(`/lives/${id}`, { token, body: { action: "invite_watch", userId: f.id } }).then(() => setToast(`Invited ${f.displayName.split(" ")[0]}`)).catch((e) => setToast((e as Error).message))} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: "#6f6cff" }}>
+                    <T heavy size={12} style={{ color: "#fff" }}>Invite</T>
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+          ) : null}
           {(info?.viewerList ?? []).length === 0 ? <T size={13} style={{ color: "rgba(255,255,255,0.7)" }}>Nobody yet.</T> : null}
           {(info?.viewerList ?? []).map((v) => (
             <View key={v.id} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -623,7 +653,10 @@ export default function LiveRoom() {
                 {v.name}
               </T>
               {info?.guest?.id !== v.id ? (
-                <Pressable accessibilityRole="button" onPress={() => api(`/lives/${id}`, { token, body: { action: "invite", userId: v.id } }).then(() => setToast(`Invited ${v.name.split(" ")[0]} on stage`)).catch((e) => setToast((e as Error).message))} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: "#6f6cff" }}>
+                <Pressable accessibilityRole="button" onPress={() => {
+                  if (info?.guest) return setToast("A phone live can have one guest on stage at a time.");
+                  api(`/lives/${id}`, { token, body: { action: "invite", userId: v.id } }).then(() => setToast(`Invited ${v.name.split(" ")[0]} on stage`)).catch((e: Error) => setToast(e.message));
+                }} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: "#6f6cff" }}>
                   <T heavy size={12} style={{ color: "#fff" }}>Bring on stage</T>
                 </Pressable>
               ) : null}
@@ -742,7 +775,7 @@ export default function LiveRoom() {
               <Pressable accessibilityRole="button" accessibilityLabel="Music for the live" onPress={() => { setMusicPanel((o) => !o); setPeople(false); api<{ tracks: { id: string; title: string; artist: string }[] }>("/music", { token }).then((r) => setSongs(r.tracks)).catch(() => {}); }} style={{ padding: 10, borderRadius: 24, backgroundColor: music ? "#6f6cff" : "rgba(0,0,0,0.55)" }}>
                 <T size={18}>🎵</T>
               </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel="Viewers" onPress={() => { setPeople((p) => !p); setMusicPanel(false); }} style={{ padding: 10, borderRadius: 24, backgroundColor: people ? "#6f6cff" : "rgba(0,0,0,0.55)" }}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Viewers" onPress={() => { setPeople((p) => !p); setMusicPanel(false); if (host && info?.visibility === "private") api<{ friends: { id: string; displayName: string }[] }>("/friends", { token }).then((r) => setFriends(r.friends)).catch(() => {}); }} style={{ padding: 10, borderRadius: 24, backgroundColor: people ? "#6f6cff" : "rgba(0,0,0,0.55)" }}>
                 <Users size={20} color="#fff" />
               </Pressable>
               <Pressable

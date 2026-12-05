@@ -656,10 +656,10 @@ export default function Conversation_() {
                 <Info size={22} color={colors.accentText} strokeWidth={1.8} />
               </IconButton>
             ) : null}
-            <IconButton label="Voice call" disabled={group || !!calls?.inCall} onPress={() => calls?.startCall(id, false)}>
+            <IconButton label={group ? "Group voice call" : "Voice call"} disabled={!group && !!calls?.inCall} onPress={() => (group ? router.push({ pathname: "/group-call/[id]", params: { id, video: "0", title: other?.displayName ?? "Group" } }) : calls?.startCall(id, false))}>
               <Phone size={22} color={colors.accentText} strokeWidth={1.8} />
             </IconButton>
-            <IconButton label="Video call" disabled={group || !!calls?.inCall} onPress={() => calls?.startCall(id, true)}>
+            <IconButton label={group ? "Group video call" : "Video call"} disabled={!group && !!calls?.inCall} onPress={() => (group ? router.push({ pathname: "/group-call/[id]", params: { id, video: "1", title: other?.displayName ?? "Group" } }) : calls?.startCall(id, true))}>
               <Video size={22} color={colors.accentText} strokeWidth={1.8} />
             </IconButton>
           </>
