@@ -116,7 +116,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
 
   // Smooth video: cap each viewer's bitrate by how many are watching (the host uploads one copy per viewer), keep the frame rate steady.
   const tune = useCallback((pc: RTCPeerConnection, viewers: number) => {
-    const bitrate = Math.max(450_000, Math.min(2_500_000, Math.floor(5_000_000 / Math.max(1, viewers))));
+    const bitrate = Math.max(400_000, Math.min(1_800_000, Math.floor(4_000_000 / Math.max(1, viewers))));
     pc.getSenders().forEach((snd) => {
       if (snd.track?.kind !== "video") return;
       const p = snd.getParameters() as RTCRtpSendParameters & { degradationPreference?: string };
@@ -707,7 +707,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     if (!host) return;
     return adaptVideo(
       () => [...pcs.current.entries()].filter(([k]) => !k.startsWith("guest:")).map(([, p]) => p),
-      (n) => Math.max(450_000, Math.min(2_500_000, Math.floor(5_000_000 / Math.max(1, n)))),
+      (n) => Math.max(400_000, Math.min(1_800_000, Math.floor(4_000_000 / Math.max(1, n)))),
     );
   }, [host]);
 
@@ -732,7 +732,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
           const waitTimer = setTimeout(() => !stream.current && setCamWait(true), 6000);
           let s: MediaStream;
           try {
-            s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } }, audio: { echoCancellation: true, noiseSuppression: true } });
+            s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30, max: 30 } }, audio: { echoCancellation: true, noiseSuppression: true } });
           } catch (e1) {
             // Some cameras refuse HD or a front-camera hint: try the plainest request before giving up.
             if (!/Overconstrained|Constraint/i.test(`${(e1 as Error).name} ${(e1 as Error).message}`)) throw e1;

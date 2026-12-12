@@ -270,7 +270,7 @@ export default function LiveRoom() {
         if (need.some((p) => r[p] !== "granted")) throw new Error("Allow camera and microphone to join the stage.");
       }
       await api(`/lives/${id}`, { token, body: { action: "accept" } });
-      const cam = (await mediaDevices.getUserMedia({ audio: true, video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } } })) as MediaStream;
+      const cam = (await mediaDevices.getUserMedia({ audio: true, video: { facingMode: "user", width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30, max: 30 } } })) as MediaStream;
       camStream.current = cam;
       const pc = new RTCPeerConnection({ iceServers: ice.current });
       pcs.current.set("gpc", pc);
@@ -329,7 +329,7 @@ export default function LiveRoom() {
             InCallManager.setForceSpeakerphoneOn(true);
             InCallManager.setKeepScreenOn(true);
           } catch {}
-          const s = (await mediaDevices.getUserMedia({ audio: true, video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } } })) as MediaStream;
+          const s = (await mediaDevices.getUserMedia({ audio: true, video: { facingMode: "user", width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30, max: 30 } } })) as MediaStream;
           if (dead) return s.getTracks().forEach((t) => t.stop());
           stream.current = s;
           setStreamUrl(s.toURL());

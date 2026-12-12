@@ -88,7 +88,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
           InCallManager.setForceSpeakerphoneOn(c.video);
           InCallManager.setKeepScreenOn(true);
         } catch {}
-        local.current = (await mediaDevices.getUserMedia({ audio: true, video: c.video ? { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } } : false })) as MediaStream;
+        local.current = (await mediaDevices.getUserMedia({ audio: true, video: c.video ? { facingMode: "user", width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30, max: 30 } } : false })) as MediaStream;
       } catch {
         setError(c.video ? "Allow camera and microphone access to make video calls." : "Allow microphone access to make calls.");
         await api(`/calls/${c.id}`, { token, body: { action: caller ? "end" : "decline" } }).catch(() => {});
@@ -224,7 +224,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   }, [handleSignal, token]);
 
   // Ease the picture down when the network struggles, so it keeps moving instead of freezing.
-  useEffect(() => adaptVideo(() => (pc.current ? [pc.current] : []), () => 1_800_000), []);
+  useEffect(() => adaptVideo(() => (pc.current ? [pc.current] : []), () => 1_500_000), []);
 
   // Ringtone: a ring (and vibration) for the person being called, a ringback tone for the caller.
   const isRinging = call?.state === "ringing";

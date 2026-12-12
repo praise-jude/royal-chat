@@ -25,8 +25,10 @@ type CallView = {
 type Poll = { call: CallView | null; iceServers?: RTCIceServer[] };
 type Signal = { n: number; data: { type: "offer" | "answer"; sdp: string } | { type: "ice"; candidate: RTCIceCandidateInit } | { type: "rec-req" | "rec-ok" | "rec-no" | "rec-stop" } | { type: "upgrade"; room: string; title: string; video: boolean } };
 
-const SIZE: Record<Quality, { w: number; h: number; f: number }> = { auto: { w: 1280, h: 720, f: 30 }, hd: { w: 1920, h: 1080, f: 30 }, saver: { w: 480, h: 270, f: 15 } };
-const BITRATE: Record<Quality, number> = { auto: 2_500_000, hd: 4_000_000, saver: 300_000 };
+const SIZE: Record<Quality, { w: number; h: number; f: number }> = { auto: { w: 960, h: 540, f: 30 }, hd: { w: 1920, h: 1080, f: 30 }, saver: { w: 480, h: 270, f: 15 } };
+const BITRATE: Record<Quality, number> = { auto: 1_800_000, hd: 4_000_000, saver: 300_000 };
+// Auto starts low and climbs while the line stays clean: starting high is what makes a mobile network freeze and skip.
+const AUTO_START = 900_000;
 const PIPE_W: Record<Quality, number> = { auto: 1280, hd: 1920, saver: 480 };
 const DEFAULT_PREFS: CallPrefs = { fx: NO_FX, presetId: null, quality: "auto", mirror: true };
 
@@ -90,7 +92,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const mutedRef = useRef(false);
   const camOffRef = useRef(false);
   const stats = useRef({ lost: 0, recv: 0 });
-  const netBitrate = useRef(BITRATE.auto);
+  const netBitrate = useRef(AUTO_START);
   useEffect(() => {
     mutedRef.current = muted;
     camOffRef.current = camOff;
@@ -197,6 +199,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     async (c: { id: string; video: boolean }, caller: boolean) => {
       setupId.current = c.id;
       setupAt.current = Date.now();
+      netBitrate.current = AUTO_START;
+      stats.current = { lost: 0, recv: 0 };
       try {
         local.current = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: c.video ? { facingMode: "user", width: { ideal: SIZE[prefsRef.current.quality].w }, height: { ideal: SIZE[prefsRef.current.quality].h }, frameRate: { ideal: SIZE[prefsRef.current.quality].f, max: SIZE[prefsRef.current.quality].f } } : false });
         camTrack.current = local.current.getVideoTracks()[0] ?? null;
@@ -711,6 +715,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   // Connection quality: look at round-trip time and lost packets every few seconds. In Auto mode the picture adapts.
   useEffect(() => {
     if (!mediaUp) return;
+    // Set the starting limit at once, not only after the first measurement.
+    if (!shareTrack.current) tuneSender(prefsRef.current.quality === "auto" ? netBitrate.current : BITRATE[prefsRef.current.quality]);
     const t = setInterval(async () => {
       const conn = pc.current;
       if (!conn) return;
@@ -719,7 +725,9 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         let rtt = 0;
         let lost = 0;
         let recv = 0;
+        let sendLost = 0; // share of MY picture the other side didn't receive
         rep.forEach((r) => {
+          if (r.type === "remote-inbound-rtp" && r.kind === "video") sendLost = r.fractionLost ?? 0;
           if (r.type === "candidate-pair" && r.state === "succeeded" && r.nominated && typeof r.currentRoundTripTime === "number") rtt = r.currentRoundTripTime;
           if (r.type === "inbound-rtp") {
             lost += r.packetsLost ?? 0;
@@ -734,7 +742,9 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         setNetQ(level);
         if (prefsRef.current.quality === "auto") {
           // Step down fast when the network struggles, climb back slowly, so the picture doesn't swing between sharp and frozen.
-          netBitrate.current = level === "poor" ? Math.max(250_000, netBitrate.current * 0.6) : level === "fair" ? Math.max(500_000, netBitrate.current * 0.85) : Math.min(2_500_000, netBitrate.current * 1.2);
+          // What I send is judged by what the other side received, not by how their picture reaches me.
+          const next = sendLost > 0.06 || rtt > 0.5 ? netBitrate.current * 0.7 : sendLost < 0.02 && rtt < 0.35 ? netBitrate.current * 1.15 : netBitrate.current;
+          netBitrate.current = Math.round(Math.max(150_000, Math.min(BITRATE.auto, next)));
           if (!shareTrack.current) tuneSender(netBitrate.current);
         }
       } catch {
