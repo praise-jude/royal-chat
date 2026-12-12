@@ -6,12 +6,18 @@ import { MediaStream, RTCIceCandidate, RTCPeerConnection, RTCSessionDescription,
 import { T } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/session";
+import { router } from "expo-router";
+import { UserPlus } from "lucide-react-native";
+import IncomingConference from "@/components/IncomingConference";
+import PeoplePicker from "@/components/PeoplePicker";
 
-type CallView = { id: string; conversationId: string; video: boolean; state: "ringing" | "active" | "ended"; incoming: boolean; peerName: string; answeredAt: number | null };
+type CallView = { id: string; conversationId: string; video: boolean; state: "ringing" | "active" | "ended"; incoming: boolean; peerName: string; answeredAt: number | null; peerId?: string };
 type Poll = { call: CallView | null; iceServers?: { urls: string | string[]; username?: string; credential?: string }[] };
-type Signal = { n: number; data: { type: "offer" | "answer"; sdp: string } | { type: "ice"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } };
+type Signal = { n: number; data: { type: "upgrade"; room: string; title: string; video: boolean } | { type: "offer" | "answer"; sdp: string } | { type: "ice"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } };
 
-const Ctx = createContext<{ startCall: (conversationId: string, video: boolean) => Promise<void>; inCall: boolean } | null>(null);
+const openConference = (id: string, video: boolean, title: string) => router.push({ pathname: "/group-call/[id]", params: { id, video: video ? "1" : "0", title } });
+
+const Ctx = createContext<{ startCall: (conversationId: string, video: boolean) => Promise<void>; inCall: boolean; setInGroup: (on: boolean) => void; startConference: (userIds: string[], video: boolean) => Promise<void> } | null>(null);
 export const useCall = () => useContext(Ctx);
 
 /** One-to-one voice/video calls (WebRTC). Signaling via the server; media flows phone-to-phone (or via TURN when configured). */
@@ -25,6 +31,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const [remoteUrl, setRemoteUrl] = useState<string | null>(null);
   const [secs, setSecs] = useState(0);
   const [speaker, setSpeaker] = useState(false);
+  const [inGroup, setInGroup] = useState(false); // the group call screen is open
+  const [adding, setAdding] = useState(false);
   const pc = useRef<RTCPeerConnection | null>(null);
   const local = useRef<MediaStream | null>(null);
   const setupId = useRef<string | null>(null);
@@ -54,6 +62,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     setMuted(false);
     setCamOff(false);
     setSecs(0);
+    setAdding(false);
   }, []);
 
   const send = useCallback((id: string, data: unknown) => api(`/calls/${id}/signal`, { token, body: { data } }).catch(() => {}), [token]);
@@ -113,7 +122,13 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       const conn = pc.current;
       if (!conn) return;
       const d = s.data;
-      if (d.type === "offer") {
+      if (d.type === "upgrade") {
+        // The other person added someone: move from this call into the conference. Free the microphone and camera first.
+        await api(`/calls/${id}`, { token, body: { action: "end" } }).catch(() => {});
+        teardown();
+        setCall(null);
+        openConference(d.room, d.video, d.title);
+      } else if (d.type === "offer") {
         await conn.setRemoteDescription(new RTCSessionDescription({ type: "offer", sdp: d.sdp }));
         await flushIce();
         const answer = await conn.createAnswer();
@@ -127,7 +142,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         else pendingIce.current.push(d);
       }
     },
-    [flushIce, send],
+    [flushIce, send, teardown, token],
   );
 
   const refresh = useCallback(async () => {
@@ -263,7 +278,38 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     await refresh();
   }
 
-  const value = useMemo(() => ({ startCall, inCall: live }), [startCall, live]);
+  const startConference = useCallback(
+    async (userIds: string[], video: boolean) => {
+      if (live || inGroup) return;
+      setError("");
+      try {
+        const r = await api<{ id: string; title: string; video: boolean }>("/group-calls", { token, body: { userIds, video } });
+        openConference(r.id, r.video, r.title);
+      } catch (e) {
+        setError((e as Error).message);
+      }
+    },
+    [inGroup, live, token],
+  );
+  // Adding someone to a one-to-one call turns it into a conference that the other person moves into as well.
+  async function upgradeCall(ids: string[]) {
+    setAdding(false);
+    if (!call?.peerId) return;
+    const current = call;
+    try {
+      const r = await api<{ id: string; title: string; video: boolean }>("/group-calls", { token, body: { userIds: [current.peerId, ...ids], video: current.video } });
+      await send(current.id, { type: "upgrade", room: r.id, title: r.title, video: r.video });
+      await new Promise((done) => setTimeout(done, 1500)); // give the other side a moment to read the message
+      await api(`/calls/${current.id}`, { token, body: { action: "end" } }).catch(() => {});
+      teardown();
+      setCall(null);
+      openConference(r.id, r.video, r.title);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  const value = useMemo(() => ({ startCall, inCall: live || inGroup, setInGroup, startConference }), [startCall, live, inGroup, startConference]);
   const ringing = call?.state === "ringing";
   const label = !call ? "" : call.state === "active" ? (remoteUrl ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}` : "Connecting…") : call.incoming ? `Incoming ${call.video ? "video" : "voice"} call` : "Calling…";
   const Round = ({ onPress, bg, label: l, children }: { onPress: () => void; bg?: string; label: string; children: ReactNode }) => (
@@ -291,7 +337,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
           {call.video && localUrl ? (
             <RTCView streamURL={localUrl} mirror style={{ position: "absolute", right: 16, bottom: 150, width: 110, height: 150, borderRadius: 16, overflow: "hidden" }} objectFit="cover" zOrder={1} />
           ) : null}
-          <View style={{ position: "absolute", bottom: 50, flexDirection: "row", gap: 22 }}>
+          <View style={{ position: "absolute", bottom: 50, flexDirection: "row", gap: 14 }}>
             {ringing && call.incoming ? (
               <>
                 <Round label="Decline" bg="#e5384f" onPress={() => hangUp("decline")}>
@@ -334,6 +380,11 @@ export default function CallProvider({ children }: { children: ReactNode }) {
                 >
                   {speaker ? <Volume2 size={24} color="#fff" /> : <VolumeX size={24} color="#fff" />}
                 </Round>
+                {call.state === "active" && call.peerId ? (
+                  <Round label="Add people" onPress={() => setAdding(true)}>
+                    <UserPlus size={24} color="#fff" />
+                  </Round>
+                ) : null}
                 <Round label="End call" bg="#e5384f" onPress={() => hangUp("end")}>
                   <PhoneOff size={26} color="#fff" />
                 </Round>
@@ -342,6 +393,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
           </View>
         </View>
       ) : null}
+      {adding && live && call ? <PeoplePicker title="Add people to this call" confirm="Ring them" max={4} exclude={call.peerId ? [call.peerId] : []} onPick={(ids) => void upgradeCall(ids)} onClose={() => setAdding(false)} /> : null}
+      {!live && !inGroup ? <IncomingConference /> : null}
     </Ctx.Provider>
   );
 }

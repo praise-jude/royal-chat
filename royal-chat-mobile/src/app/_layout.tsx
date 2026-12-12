@@ -26,8 +26,9 @@ function Shell() {
   }, [token]);
   useEffect(() => {
     const sub = Notifications.addNotificationResponseReceivedListener((r) => {
-      const id = (r.notification.request.content.data as { conversationId?: string } | undefined)?.conversationId;
-      if (id) router.push(`/chat/${id}`);
+      const data = r.notification.request.content.data as { conversationId?: string; call?: string } | undefined;
+      // A call rings on its own screen once the app is open (a conference has no chat to go to).
+      if (data?.conversationId && data.call !== "1") router.push(`/chat/${data.conversationId}`);
     });
     return () => sub.remove();
   }, [router]);

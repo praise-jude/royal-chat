@@ -1,17 +1,31 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PermissionsAndroid, Platform, Pressable, ScrollView, View } from "react-native";
+import { PermissionsAndroid, Platform, Pressable, ScrollView, Share, View } from "react-native";
 import InCallManager from "react-native-incall-manager";
-import { Mic, MicOff, PhoneOff, SwitchCamera, Video, VideoOff } from "lucide-react-native";
+import { Link2, Mic, MicOff, PhoneOff, SwitchCamera, UserPlus, Video, VideoOff } from "lucide-react-native";
 import { MediaStream, RTCIceCandidate, RTCPeerConnection, RTCSessionDescription, RTCView, mediaDevices } from "react-native-webrtc";
+import { useCall } from "@/components/CallProvider";
+import PeoplePicker from "@/components/PeoplePicker";
 import { T } from "@/components/ui";
-import { api } from "@/lib/api";
+import { API_URL, api } from "@/lib/api";
 import { useSession } from "@/lib/session";
 
 type Part = { id: string; name: string; joinedAt: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
 type Sig = { n: number; from: string; data: { type: "offer" | "answer"; sdp: string } | { type: "ice"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } };
 type Peer = { pc: RTCPeerConnection; pending: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null }[] };
+
+// Defined outside the screen so the video pictures aren't rebuilt (and flicker) every time the screen updates.
+function Tile({ url, name, self, video, speaking }: { url: string | null; name: string; self?: boolean; video: boolean; speaking?: boolean }) {
+  return (
+    <View style={{ width: "48%", aspectRatio: 3 / 4, borderRadius: 18, overflow: "hidden", backgroundColor: "#0b0b22", alignItems: "center", justifyContent: "center", borderWidth: 3, borderColor: speaking ? "#3ddc84" : "transparent" }}>
+      {url && video ? <RTCView streamURL={url} mirror={!!self} objectFit="cover" style={{ width: "100%", height: "100%" }} /> : <T size={40} style={{ color: "#fff" }}>{name.slice(0, 1).toUpperCase()}</T>}
+      <View style={{ position: "absolute", left: 8, bottom: 8, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: "rgba(0,0,0,0.55)" }}>
+        <T size={12} style={{ color: "#fff" }}>{self ? "You" : name}</T>
+      </View>
+    </View>
+  );
+}
 
 /** A group video or voice call: everyone is connected straight to everyone else (up to 6 people). */
 export default function GroupCallScreen() {
@@ -34,6 +48,15 @@ export default function GroupCallScreen() {
   const lastSig = useRef(0);
   const startedAt = useRef(0);
   const closed = useRef(false);
+  const gone = useRef(0); // polls in a row that said I am no longer in the call
+  const [adding, setAdding] = useState(false);
+  const [note, setNote] = useState("");
+  const [speaker, setSpeaker] = useState(""); // who is talking right now
+  const setInGroup = useCall()?.setInGroup;
+  useEffect(() => {
+    setInGroup?.(true);
+    return () => setInGroup?.(false);
+  }, [setInGroup]);
   const myId = me?.id ?? "";
 
   const send = useCallback((to: string, data: unknown) => api(`/group-calls/${id}/signal`, { token, body: { to, data } }).catch(() => {}), [id, token]);
@@ -89,13 +112,14 @@ export default function GroupCallScreen() {
           const r = await PermissionsAndroid.requestMultiple(need);
           if (need.some((p) => r[p] !== "granted")) throw new Error("Allow camera and microphone access to join the call.");
         }
-        local.current = (await mediaDevices.getUserMedia({ audio: true, video: video ? { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } } : false })) as MediaStream;
-        setLocalUrl(local.current.toURL());
+        // Call mode first, then the microphone: the other order leaves some Android phones silent.
         try {
           InCallManager.start({ media: video ? "video" : "audio" });
           InCallManager.setForceSpeakerphoneOn(video);
           InCallManager.setKeepScreenOn(true);
         } catch {}
+        local.current = (await mediaDevices.getUserMedia({ audio: true, video: video ? { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } } : false })) as MediaStream;
+        setLocalUrl(local.current.toURL());
         const r = await api<{ iceServers: Ice; participants: Part[]; startedAt: number }>("/group-calls", { token, body: { conversationId: id, video } });
         ice.current = r.iceServers;
         startedAt.current = r.startedAt;
@@ -104,7 +128,12 @@ export default function GroupCallScreen() {
           if (closed.current) return;
           try {
             const st = await api<{ active: boolean; participants?: Part[]; signals?: Sig[] }>(`/group-calls/${id}?after=${lastSig.current}`, { token });
-            if (!st.active) return;
+            if (!st.active) {
+              // The server dropped me (no connection for a while, or the phone slept): don't sit on a dead call.
+              if (++gone.current >= 3) setErr("You were disconnected from the call.");
+              return;
+            }
+            gone.current = 0;
             setParts(st.participants ?? []);
             const ids = new Set((st.participants ?? []).map((p) => p.id));
             for (const p of st.participants ?? []) {
@@ -158,6 +187,37 @@ export default function GroupCallScreen() {
     return () => clearInterval(t);
   }, []);
 
+  // Highlight whoever is speaking: ask each connection how loud the incoming voice is and pick the loudest.
+  useEffect(() => {
+    const t = setInterval(async () => {
+      let best = "";
+      let top = 0.03;
+      for (const [pid, peer] of peers.current) {
+        const stats = (await peer.pc.getStats().catch(() => null)) as unknown as Map<string, { type: string; kind?: string; audioLevel?: number }> | null;
+        stats?.forEach((r) => {
+          if (r.type === "inbound-rtp" && r.kind === "audio" && (r.audioLevel ?? 0) > top) {
+            top = r.audioLevel!;
+            best = pid;
+          }
+        });
+      }
+      setSpeaker(best);
+    }, 700);
+    return () => clearInterval(t);
+  }, []);
+
+  async function addPeople(ids: string[]) {
+    setAdding(false);
+    try {
+      await api(`/group-calls/${id}/invite`, { token, body: { userIds: ids } });
+      setNote("Ringing them now…");
+    } catch (e) {
+      setNote((e as Error).message);
+    }
+    setTimeout(() => setNote(""), 4000);
+  }
+  const shareLink = () => void Share.share({ message: `Join my Royal Chat call: ${API_URL}/call/${id}` }).catch(() => {});
+
   const leave = () => (router.canGoBack() ? router.back() : router.replace("/(tabs)/chats"));
   const others = parts.filter((p) => p.id !== myId);
   const Round = ({ onPress, bg, label, children }: { onPress: () => void; bg?: string; label: string; children: React.ReactNode }) => (
@@ -165,15 +225,6 @@ export default function GroupCallScreen() {
       {children}
     </Pressable>
   );
-  const Tile = ({ url, name, self }: { url: string | null; name: string; self?: boolean }) => (
-    <View style={{ width: "48%", aspectRatio: 3 / 4, borderRadius: 18, overflow: "hidden", backgroundColor: "#0b0b22", alignItems: "center", justifyContent: "center" }}>
-      {url && video ? <RTCView streamURL={url} mirror={!!self} objectFit="cover" style={{ width: "100%", height: "100%" }} /> : <T size={40}>{name.slice(0, 1).toUpperCase()}</T>}
-      <View style={{ position: "absolute", left: 8, bottom: 8, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: "rgba(0,0,0,0.55)" }}>
-        <T size={12} style={{ color: "#fff" }}>{self ? "You" : name}</T>
-      </View>
-    </View>
-  );
-
   return (
     <View style={{ flex: 1, backgroundColor: "#02021a", paddingTop: 44 }}>
       <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 14, gap: 10 }}>
@@ -189,12 +240,14 @@ export default function GroupCallScreen() {
         <ScrollView contentContainerStyle={{ flexDirection: "row", flexWrap: "wrap", gap: 10, padding: 10, justifyContent: "center" }}>
           {others.length === 0 ? <T muted style={{ color: "#fff", padding: 20 }}>Waiting for others to join…</T> : null}
           {others.map((p) => (
-            <Tile key={p.id} url={urls[p.id] ?? null} name={p.name + (states[p.id] && states[p.id] !== "connected" ? " · connecting…" : "")} />
+            <Tile key={p.id} video={video} speaking={speaker === p.id} url={urls[p.id] ?? null} name={p.name + (states[p.id] && states[p.id] !== "connected" ? " · connecting…" : "")} />
           ))}
-          <Tile url={localUrl} name="You" self />
+          <Tile video={video} url={localUrl} name="You" self />
         </ScrollView>
       )}
-      <View style={{ flexDirection: "row", justifyContent: "center", gap: 14, paddingBottom: 54, paddingTop: 8 }}>
+      {note ? <T size={13} style={{ color: "#fff", textAlign: "center", paddingHorizontal: 16 }}>{note}</T> : null}
+      {adding ? <PeoplePicker title="Add people to this call" confirm="Ring them" max={5} exclude={parts.map((p) => p.id)} onPick={(ids) => void addPeople(ids)} onClose={() => setAdding(false)} /> : null}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 10, paddingHorizontal: 8, paddingBottom: 54, paddingTop: 8 }}>
         <Round label={muted ? "Unmute" : "Mute"} onPress={() => { local.current?.getAudioTracks().forEach((t) => (t.enabled = muted)); setMuted(!muted); }}>
           {muted ? <MicOff size={22} color="#fff" /> : <Mic size={22} color="#fff" />}
         </Round>
@@ -208,6 +261,12 @@ export default function GroupCallScreen() {
             </Round>
           </>
         ) : null}
+        <Round label="Add people" onPress={() => setAdding(true)}>
+          <UserPlus size={22} color="#fff" />
+        </Round>
+        <Round label="Share call link" onPress={shareLink}>
+          <Link2 size={22} color="#fff" />
+        </Round>
         <Round label="Leave call" bg="#e5162f" onPress={leave}>
           <PhoneOff size={22} color="#fff" />
         </Round>

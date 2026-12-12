@@ -3,7 +3,8 @@ import { useCallback, useState } from "react";
 import { FlatList, View } from "react-native";
 import { Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Video } from "lucide-react-native";
 import { useCall } from "@/components/CallProvider";
-import { Avatar, Header, IconButton, Row, Screen, T } from "@/components/ui";
+import PeoplePicker from "@/components/PeoplePicker";
+import { Avatar, Button, Header, IconButton, Row, Screen, T } from "@/components/ui";
 import { api, avatarUrl, shortTime } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { useTheme } from "@/lib/theme";
@@ -16,6 +17,7 @@ export default function Calls() {
   const { token } = useSession();
   const calls = useCall();
   const [items, setItems] = useState<Item[] | null>(null);
+  const [picking, setPicking] = useState<"video" | "voice" | null>(null);
   useFocusEffect(
     useCallback(() => {
       const load = () =>
@@ -36,6 +38,23 @@ export default function Calls() {
   return (
     <Screen>
       <Header title="Calls" />
+      <View style={{ flexDirection: "row", gap: 8, paddingHorizontal: 16, paddingBottom: 8 }}>
+        <Button label="Video conference" disabled={!!calls?.inCall} onPress={() => setPicking("video")} style={{ flex: 1 }} />
+        <Button label="Voice conference" kind="secondary" disabled={!!calls?.inCall} onPress={() => setPicking("voice")} style={{ flex: 1 }} />
+      </View>
+      {picking ? (
+        <PeoplePicker
+          title={picking === "video" ? "New video conference" : "New voice conference"}
+          confirm="Call"
+          max={5}
+          onClose={() => setPicking(null)}
+          onPick={(ids) => {
+            const video = picking === "video";
+            setPicking(null);
+            void calls?.startConference(ids, video);
+          }}
+        />
+      ) : null}
       <FlatList
         data={items ?? []}
         keyExtractor={(c) => c.id}
