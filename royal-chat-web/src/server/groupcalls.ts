@@ -62,6 +62,7 @@ export function leaveRoom(id: string, userId: string) {
   const r = rooms.get(id);
   if (!r) return;
   r.parts.delete(userId);
+  r.invited.delete(userId); // having left, don't ring me back
   r.rec?.ok.delete(userId);
   if (r.rec?.by === userId) r.rec = null;
   r.signals = r.signals.filter((s) => s.from !== userId && s.to !== userId);
