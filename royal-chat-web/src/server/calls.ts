@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 
 // In-memory call signaling (single server process). A call lives only while it is ringing or in progress.
 export type Signal = { n: number; to: string; data: unknown };
@@ -120,10 +120,21 @@ function loadRelays(): Promise<void> {
 }
 void loadRelays(); // warm up when the server starts
 
-/** ICE servers for a call. With Twilio set up we also hand out relay (TURN) logins so calls connect across phone networks and strict firewalls.
+/** Logins for our own relay (coturn on this server): made from a shared secret, valid for a day. */
+function ownRelay(): Ice[] {
+  const host = process.env.TURN_HOST;
+  const secret = process.env.TURN_SECRET;
+  if (!host || !secret) return [];
+  const username = `${Math.floor(Date.now() / 1000) + 86400}:rc`;
+  const credential = createHmac("sha1", secret).update(username).digest("base64");
+  return [{ urls: [`turn:${host}:3478?transport=udp`, `turn:${host}:3478?transport=tcp`], username, credential }];
+}
+
+/** ICE servers for a call. Our own relay comes first; with Twilio set up we also hand out relay (TURN) logins so calls connect across phone networks and strict firewalls.
  *  Answers instantly from the cache and renews it in the background, so starting or answering a call never waits on Twilio. */
 export async function iceServers(): Promise<Ice[]> {
   const servers: Ice[] = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
+  servers.push(...ownRelay());
   const urls = process.env.TURN_URLS?.split(",").map((s) => s.trim()).filter(Boolean);
   if (urls?.length && process.env.TURN_USER && process.env.TURN_PASS) servers.push({ urls, username: process.env.TURN_USER, credential: process.env.TURN_PASS });
   if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN) {
