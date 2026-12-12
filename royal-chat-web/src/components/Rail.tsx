@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { CircleDashed, LogOut, Radio } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, initials } from "@/lib/api";
+import { api } from "@/lib/api";
 import { setLang, useT } from "@/lib/i18n";
 import { useAuth } from "./AuthGate";
 import ThemeToggle from "./ThemeToggle";
+import Avatar from "./Avatar";
 import OminetIcon from "./OminetIcon";
 import type { OminetName } from "@/lib/ominet-icons";
 
@@ -27,6 +28,8 @@ export default function Rail() {
   const pathname = usePathname();
   const { me, logout } = useAuth();
   const [admin, setAdmin] = useState(false);
+  const router = useRouter();
+  const [photo, setPhoto] = useState({ name: me.displayName, v: me.avatarV });
   const t = useT();
   useEffect(() => {
     api<{ user: { isAdmin?: boolean; language?: string } }>("/me")
@@ -43,6 +46,21 @@ export default function Rail() {
     }, 400);
     return () => clearTimeout(t);
   }, []);
+  // Keep the picture at the bottom current after the profile is edited.
+  useEffect(() => {
+    const saved = (e: Event) => {
+      const u = (e as CustomEvent<{ displayName: string; avatarV?: number }>).detail;
+      setPhoto({ name: u.displayName, v: u.avatarV });
+    };
+    window.addEventListener("rc:profile-saved", saved);
+    return () => window.removeEventListener("rc:profile-saved", saved);
+  }, []);
+  // The profile panel lives on the Chats screen: open it there, or go there first.
+  function openProfile() {
+    if (pathname === "/") return void window.dispatchEvent(new Event("rc:profile"));
+    sessionStorage.setItem("rc-open-profile", "1");
+    router.push("/");
+  }
   const current = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
   return (
@@ -86,9 +104,9 @@ export default function Rail() {
           <LogOut size={22} strokeWidth={1.8} />
           <span className="rail-label">{t("Log out")}</span>
         </button>
-        <div className="avatar rail-avatar" style={{ width: 40, height: 40, fontSize: 14 }} title={me.displayName}>
-          {initials(me.displayName)}
-        </div>
+        <button type="button" className="rail-avatar" onClick={openProfile} aria-label="My profile" title={t("My profile")}>
+          <Avatar name={photo.name} size={40} userId={me.id} v={photo.v} />
+        </button>
       </div>
     </nav>
   );

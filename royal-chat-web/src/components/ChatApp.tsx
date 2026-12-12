@@ -233,6 +233,20 @@ export default function ChatApp() {
   const [plain, setPlain] = useState<Record<number, Plain>>({});
   const [codeFor, setCodeFor] = useState<string | null>(null);
   const activeRef = useRef<string | null>(null);
+  // The picture at the bottom of the side bar opens my profile (see Rail).
+  useEffect(() => {
+    const open = () => setShowProfile(true);
+    const asked = setTimeout(() => {
+      if (!sessionStorage.getItem("rc-open-profile")) return;
+      sessionStorage.removeItem("rc-open-profile");
+      open();
+    });
+    window.addEventListener("rc:profile", open);
+    return () => {
+      clearTimeout(asked);
+      window.removeEventListener("rc:profile", open);
+    };
+  }, []);
   const textOf = (m: ChatMessage) => (m.enc ? (plain[m.id]?.locked ? "" : (plain[m.id]?.text ?? "")) : m.body);
   const wire = (t: string) => (convs.find((c) => c.id === activeId)?.encrypted && activeId ? sealText(activeId, { t }) : Promise.resolve(t));
   const [editing, setEditing] = useState<ChatMessage | null>(null);
@@ -973,7 +987,7 @@ export default function ChatApp() {
           <button type="button" className="btn btn-ghost btn-icon" aria-label="Starred messages" title="Starred messages" onClick={() => setShowStarred(true)}>
             <Star size={20} strokeWidth={1.8} />
           </button>
-          <button type="button" className="btn btn-ghost btn-icon" aria-label="My profile" title="My profile" onClick={() => setShowProfile(true)}>
+          <button type="button" className="btn btn-ghost btn-icon head-profile" aria-label="My profile" title="My profile" onClick={() => setShowProfile(true)}>
             <Avatar name={me?.displayName ?? "Me"} size={28} userId={me?.id} v={me?.avatarV} />
           </button>
           <button type="button" className="btn btn-ghost btn-icon" aria-label="Search everything" title="Search messages, photos and files in all chats" onClick={() => setSearchAll(true)}>
@@ -1696,7 +1710,7 @@ export default function ChatApp() {
           </div>
         )}
       </section>
-      {showProfile && <ProfilePanel keyState={keyState} onKeyState={setKeyState} onClose={() => setShowProfile(false)} onSaved={(u) => { setMe(u); loadConvs(); }} />}
+      {showProfile && <ProfilePanel keyState={keyState} onKeyState={setKeyState} onClose={() => setShowProfile(false)} onSaved={(u) => { setMe(u); loadConvs(); window.dispatchEvent(new CustomEvent("rc:profile-saved", { detail: u })); }} />}
       {searchAll && <SearchAll onOpen={openFromSearch} onClose={() => setSearchAll(false)} />}
 
       {trFor && (

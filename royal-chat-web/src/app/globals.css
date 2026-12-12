@@ -624,6 +624,21 @@ button {
   font-weight: 600;
 }
 
+/* My picture at the bottom of the side bar opens my profile. Phones have no side bar picture, so there the
+   button at the top of Chats stays. */
+.rail-avatar {
+  border: 0;
+  background: none;
+  padding: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+@media (min-width: 901px) {
+  .btn.head-profile {
+    display: none;
+  }
+}
+
 /* ── phone layout: rail becomes a bottom tab bar ─────── */
 @media (max-width: 900px) {
   .shell {
