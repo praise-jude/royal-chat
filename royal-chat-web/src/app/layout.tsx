@@ -3,6 +3,7 @@ import { Archivo } from "next/font/google";
 import "./globals.css";
 import "./royal.css";
 import "./depth3d.css";
+import "./vivid.css";
 import Orbs from "@/components/Orbs";
 import SaveToast from "@/components/SaveToast";
 

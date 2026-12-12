@@ -2,6 +2,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { Image, Pressable, ScrollView, TextInput, View } from "react-native";
 import { Coins, Plus, Search, UserPlus } from "lucide-react-native";
+import PostFeed from "@/components/PostFeed";
 import StoryModal from "@/components/StoryModal";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import { Avatar, Button, Header, IconButton, Screen, T, inputStyle } from "@/components/ui";
@@ -36,6 +37,7 @@ export default function Home() {
   const [cat, setCat] = useState("");
   const [viewing, setViewing] = useState<StatusGroup | null>(null);
   const [msg, setMsg] = useState("");
+  const [tab, setTab] = useState<"Posts" | "Shop">("Posts");
 
   const loadTop = useCallback(() => {
     api<Wallet>("/wallet", { token }).then(setWallet).catch(() => {});
@@ -186,49 +188,65 @@ export default function Home() {
           </>
         ) : null}
 
-        <Label>Catalogue feed</Label>
-        <View style={{ justifyContent: "center" }}>
-          <Search size={16} color={colors.muted} style={{ position: "absolute", left: 14, zIndex: 1 }} />
-          <TextInput accessibilityLabel="Search the catalogue" value={q} onChangeText={setQ} placeholder="Search products, services and shops" placeholderTextColor={colors.muted} selectionColor={fixed.accent} style={[inputStyle(colors), { paddingLeft: 38 }]} />
-        </View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-          {["", ...cats].map((c) => (
-            <Pressable key={c || "all"} accessibilityRole="button" onPress={() => setCat(c)} style={{ paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, borderWidth: 1, borderColor: cat === c ? "#6f86ff" : colors.divider, backgroundColor: cat === c ? "rgba(111,134,255,0.3)" : undefined }}>
-              <T size={13}>{c || "All"}</T>
+        <View style={{ flexDirection: "row", alignSelf: "center", gap: 4, padding: 4, borderRadius: 999, backgroundColor: colors.surface }}>
+          {(["Posts", "Shop"] as const).map((t) => (
+            <Pressable key={t} accessibilityRole="button" accessibilityState={{ selected: tab === t }} onPress={() => setTab(t)} style={{ paddingHorizontal: 28, paddingVertical: 8, borderRadius: 999, backgroundColor: tab === t ? fixed.accent : "transparent" }}>
+              <T semi style={tab === t ? { color: fixed.onAccent } : undefined}>
+                {t}
+              </T>
             </Pressable>
           ))}
-        </ScrollView>
-        {items.length === 0 ? (
-          <T muted>No products yet. Businesses can add theirs in Settings → Royal Business on the website.</T>
+        </View>
+
+        {tab === "Posts" ? (
+          <PostFeed />
         ) : (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-            {items.map((it) => (
-              <Pressable key={it.id} accessibilityRole="button" accessibilityLabel={`${it.name} from ${it.business.name}`} onPress={() => router.push({ pathname: "/member/[id]", params: { id: it.owner.id } })} style={{ width: "48%", borderRadius: 18, overflow: "hidden", backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.divider, opacity: it.available ? 1 : 0.6 }}>
-                <View style={{ aspectRatio: 1.1, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.06)" }}>
-                  {it.photo ? <Image source={{ uri: `${API_URL}/api/catalog/${it.id}/photo`, headers: auth }} style={{ width: "100%", height: "100%" }} /> : <T size={36}>🛍️</T>}
-                </View>
-                <View style={{ padding: 10, gap: 2 }}>
-                  <T semi numberOfLines={1}>
-                    {it.name}
-                  </T>
-                  <T heavy style={{ color: "#ffd36b" }}>
-                    {money(it.price, it.currency)}
-                  </T>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                    <T muted size={12} numberOfLines={1} style={{ flexShrink: 1 }}>
-                      {it.business.name}
-                    </T>
-                    {it.owner.verified ? <VerifiedBadge size={12} /> : null}
-                  </View>
-                  {!it.available ? (
-                    <T muted size={11}>
-                      Sold out
-                    </T>
-                  ) : null}
-                </View>
-              </Pressable>
-            ))}
-          </View>
+          <>
+            <Label>Catalogue feed</Label>
+            <View style={{ justifyContent: "center" }}>
+              <Search size={16} color={colors.muted} style={{ position: "absolute", left: 14, zIndex: 1 }} />
+              <TextInput accessibilityLabel="Search the catalogue" value={q} onChangeText={setQ} placeholder="Search products, services and shops" placeholderTextColor={colors.muted} selectionColor={fixed.accent} style={[inputStyle(colors), { paddingLeft: 38 }]} />
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+              {["", ...cats].map((c) => (
+                <Pressable key={c || "all"} accessibilityRole="button" onPress={() => setCat(c)} style={{ paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, borderWidth: 1, borderColor: cat === c ? "#6f86ff" : colors.divider, backgroundColor: cat === c ? "rgba(111,134,255,0.3)" : undefined }}>
+                  <T size={13}>{c || "All"}</T>
+                </Pressable>
+              ))}
+            </ScrollView>
+            {items.length === 0 ? (
+              <T muted>No products yet. Businesses can add theirs in Settings → Royal Business on the website.</T>
+            ) : (
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+                {items.map((it) => (
+                  <Pressable key={it.id} accessibilityRole="button" accessibilityLabel={`${it.name} from ${it.business.name}`} onPress={() => router.push({ pathname: "/member/[id]", params: { id: it.owner.id } })} style={{ width: "48%", borderRadius: 18, overflow: "hidden", backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.divider, opacity: it.available ? 1 : 0.6 }}>
+                    <View style={{ aspectRatio: 1.1, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.06)" }}>
+                      {it.photo ? <Image source={{ uri: `${API_URL}/api/catalog/${it.id}/photo`, headers: auth }} style={{ width: "100%", height: "100%" }} /> : <T size={36}>🛍️</T>}
+                    </View>
+                    <View style={{ padding: 10, gap: 2 }}>
+                      <T semi numberOfLines={1}>
+                        {it.name}
+                      </T>
+                      <T heavy style={{ color: "#ffd36b" }}>
+                        {money(it.price, it.currency)}
+                      </T>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                        <T muted size={12} numberOfLines={1} style={{ flexShrink: 1 }}>
+                          {it.business.name}
+                        </T>
+                        {it.owner.verified ? <VerifiedBadge size={12} /> : null}
+                      </View>
+                      {!it.available ? (
+                        <T muted size={11}>
+                          Sold out
+                        </T>
+                      ) : null}
+                    </View>
+                  </Pressable>
+                ))}
+              </View>
+            )}
+          </>
         )}
       </ScrollView>
       <StoryModal group={viewing} onClose={() => { setViewing(null); loadTop(); }} onChanged={loadTop} />

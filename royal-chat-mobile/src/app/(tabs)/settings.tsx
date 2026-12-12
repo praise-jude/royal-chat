@@ -2,7 +2,7 @@ import { useRouter } from "expo-router";
 import { useEffect, useState, type ComponentType } from "react";
 import { ScrollView, Switch, View } from "react-native";
 import { Award, Music2, Megaphone, LockKeyhole, Bell, BookUser, ImagePlus, ShieldCheck, Briefcase, CalendarClock, ChevronRight, Crown, Globe, Lock, Moon, Palette, Phone, Reply, Share2, Sparkles, UserPlus, Users, UserCog, Wallet } from "lucide-react-native";
-import { Avatar, Row, Screen, Header, T } from "@/components/ui";
+import { Avatar, IconTile, Row, Screen, Header, T } from "@/components/ui";
 import { api, avatarUrl, initials } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { fixed, useTheme } from "@/lib/theme";
@@ -20,30 +20,30 @@ export default function SettingsTab() {
       .catch(() => {});
   }, [token]);
 
-  const items: { label: string; Icon: IconType; onPress?: () => void; soon?: boolean }[] = [
-    { label: "Edit info & encryption key", Icon: UserCog, onPress: () => router.push("/profile") },
-    { label: "Friends & followers", Icon: UserPlus, onPress: () => router.push("/friends") },
-    { label: "Followers & features (unlocks)", Icon: Award, onPress: () => router.push("/features") },
-    { label: "My pictures & song", Icon: ImagePlus, onPress: () => router.push("/my-media") },
-    { label: "Broadcast lists", Icon: Megaphone, onPress: () => router.push("/broadcast") },
-    { label: "Chat lock (PIN)", Icon: LockKeyhole, onPress: () => router.push("/chat-lock") },
-    { label: "Contacts", Icon: BookUser, onPress: () => router.push("/contacts") },
-    { label: "Notifications", Icon: Bell, onPress: () => router.push("/notifications") },
-    { label: "Language", Icon: Globe, onPress: () => router.push("/language") },
-    { label: "Accounts", Icon: Lock, onPress: () => router.push("/accounts") },
-    { label: "Royal Premium", Icon: Crown, onPress: () => router.push("/premium") },
-    { label: "Auto-reply (AI chat automation)", Icon: Reply, onPress: () => router.push("/auto-reply") },
-    { label: "Invite friends", Icon: Share2, onPress: () => router.push("/invite") },
-    { label: "Scheduled messages", Icon: CalendarClock, onPress: () => router.push("/scheduled") },
-    { label: "Calls", Icon: Phone, onPress: () => router.push("/(tabs)/calls") },
-    { label: "Communities", Icon: Users, onPress: () => router.push("/(tabs)/communities") },
-    { label: "Creator earnings & supporters", Icon: Wallet, onPress: () => router.push("/earnings") },
-    { label: "Royal Radio & music library", Icon: Music2, onPress: () => router.push("/radio") },
-    { label: "Royal AI", Icon: Sparkles, onPress: () => router.push("/ai") },
-    { label: "Chat background & theme", Icon: Palette, onPress: () => router.push("/profile") },
-    { label: "Royal Business", Icon: Briefcase, onPress: () => router.push("/business") },
-    ...(isAdmin ? [{ label: "Admin control center", Icon: ShieldCheck, onPress: () => router.push("/admin") }] : []),
-    { label: "Royal Pay", Icon: Wallet, soon: true },
+  const items: { label: string; Icon: IconType; hue: keyof typeof fixed.hues; onPress?: () => void; soon?: boolean }[] = [
+    { label: "Edit info & encryption key", Icon: UserCog, hue: "settings" as const, onPress: () => router.push("/profile") },
+    { label: "Friends & followers", Icon: UserPlus, hue: "calls" as const, onPress: () => router.push("/friends") },
+    { label: "Followers & features (unlocks)", Icon: Award, hue: "gold" as const, onPress: () => router.push("/features") },
+    { label: "My pictures & song", Icon: ImagePlus, hue: "updates" as const, onPress: () => router.push("/my-media") },
+    { label: "Broadcast lists", Icon: Megaphone, hue: "communities" as const, onPress: () => router.push("/broadcast") },
+    { label: "Chat lock (PIN)", Icon: LockKeyhole, hue: "ai" as const, onPress: () => router.push("/chat-lock") },
+    { label: "Contacts", Icon: BookUser, hue: "music" as const, onPress: () => router.push("/contacts") },
+    { label: "Notifications", Icon: Bell, hue: "live" as const, onPress: () => router.push("/notifications") },
+    { label: "Language", Icon: Globe, hue: "music" as const, onPress: () => router.push("/language") },
+    { label: "Accounts", Icon: Lock, hue: "ai" as const, onPress: () => router.push("/accounts") },
+    { label: "Royal Premium", Icon: Crown, hue: "gold" as const, onPress: () => router.push("/premium") },
+    { label: "Auto-reply (AI chat automation)", Icon: Reply, hue: "chats" as const, onPress: () => router.push("/auto-reply") },
+    { label: "Invite friends", Icon: Share2, hue: "calls" as const, onPress: () => router.push("/invite") },
+    { label: "Scheduled messages", Icon: CalendarClock, hue: "music" as const, onPress: () => router.push("/scheduled") },
+    { label: "Calls", Icon: Phone, hue: "calls" as const, onPress: () => router.push("/(tabs)/calls") },
+    { label: "Communities", Icon: Users, hue: "communities" as const, onPress: () => router.push("/(tabs)/communities") },
+    { label: "Creator earnings & supporters", Icon: Wallet, hue: "gold" as const, onPress: () => router.push("/earnings") },
+    { label: "Royal Radio & music library", Icon: Music2, hue: "music" as const, onPress: () => router.push("/radio") },
+    { label: "Royal AI", Icon: Sparkles, hue: "ai" as const, onPress: () => router.push("/ai") },
+    { label: "Chat background & theme", Icon: Palette, hue: "updates" as const, onPress: () => router.push("/profile") },
+    { label: "Royal Business", Icon: Briefcase, hue: "home" as const, onPress: () => router.push("/business") },
+    ...(isAdmin ? [{ label: "Admin control center", Icon: ShieldCheck, hue: "live" as const, onPress: () => router.push("/admin") }] : []),
+    { label: "Royal Pay", Icon: Wallet, hue: "gold" as const, soon: true },
   ];
 
   return (
@@ -63,9 +63,9 @@ export default function SettingsTab() {
           <ChevronRight size={20} color={colors.muted} />
         </Row>
 
-        {items.map(({ label, Icon, onPress, soon }) => (
+        {items.map(({ label, Icon, hue, onPress, soon }) => (
           <Row key={label} onPress={onPress} disabled={soon}>
-            <Icon size={22} color={colors.text} strokeWidth={1.8} />
+            <IconTile Icon={Icon} hue={hue} />
             <T semi style={{ flex: 1 }}>
               {label}
             </T>
@@ -80,7 +80,7 @@ export default function SettingsTab() {
         ))}
 
         <Row>
-          <Moon size={22} color={colors.text} strokeWidth={1.8} />
+          <IconTile Icon={Moon} hue="settings" />
           <T semi style={{ flex: 1 }}>
             Dark mode
           </T>

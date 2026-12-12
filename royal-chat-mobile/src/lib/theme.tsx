@@ -28,6 +28,19 @@ export const fixed = {
   onAccent: "#ffffff",
   online: "#2ed47a",
   grad: ["#4a6cff", "#8a4dff"] as [string, string],
+  // One gradient per section of the app, matching the website.
+  hues: {
+    home: ["#6d5cf6", "#4a6cff"],
+    chats: ["#4a6cff", "#8a4dff"],
+    calls: ["#12a875", "#0c8599"],
+    communities: ["#e8741b", "#d6405a"],
+    live: ["#e11d55", "#e8701f"],
+    updates: ["#9b33e0", "#d9347f"],
+    music: ["#0e8fb8", "#5563e8"],
+    ai: ["#8b3cf0", "#0e95b8"],
+    gold: ["#c98500", "#cf5320"],
+    settings: ["#5a68e8", "#8163e6"],
+  } satisfies Record<string, [string, string]>,
   tones: {
     default: { colors: ["#6a85ff", "#9b5cff"] as [string, string], fg: "#ffffff" },
     neutral: { colors: ["#2fb8c9", "#3a7bd5"] as [string, string], fg: "#ffffff" },

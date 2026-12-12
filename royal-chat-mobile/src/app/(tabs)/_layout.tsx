@@ -1,30 +1,54 @@
 import { Tabs } from "expo-router/js-tabs";
-import { CircleDashed, House, MessageSquare, Phone, Radio, Settings, Users } from "lucide-react-native";
-import { font, useTheme } from "@/lib/theme";
+import { LinearGradient } from "expo-linear-gradient";
+import { CircleDashed, Radio } from "lucide-react-native";
+import { View } from "react-native";
+import OminetIcon from "@/components/OminetIcon";
+import type { OminetName } from "@/lib/ominet-icons";
+import { fixed, font, useTheme } from "@/lib/theme";
 
 export default function TabsLayout() {
-  const { colors } = useTheme();
-  const icon =
-    (Icon: typeof Phone) =>
-    ({ color }: { color: unknown }) => <Icon size={22} color={color as string} strokeWidth={1.8} />;
+  const { colors, mode } = useTheme();
+  // Outline icon in the section's colour; a filled gradient pill once you are there.
+  const tab = (title: string, icon: OminetName | typeof Radio, hue: keyof typeof fixed.hues) => {
+    const [a, b] = fixed.hues[hue];
+    // Live and Updates have no match in the Ominet set yet, so they keep their old outline icons.
+    const draw = (color: string, size: number) => {
+      if (typeof icon === "string") return <OminetIcon name={icon} size={size} color={color} />;
+      const Icon = icon;
+      return <Icon size={size} color={color} strokeWidth={1.8} />;
+    };
+    return {
+      title,
+      tabBarActiveTintColor: mode === "dark" ? colors.text : a,
+      tabBarIcon: ({ focused }: { focused: boolean }) =>
+        focused ? (
+          <LinearGradient colors={[a, b]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ width: 46, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center" }}>
+            {draw(fixed.onAccent, 19)}
+          </LinearGradient>
+        ) : (
+          <View style={{ width: 46, height: 28, alignItems: "center", justifyContent: "center" }}>
+            {draw(a, 22)}
+          </View>
+        ),
+    };
+  };
 
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: colors.accentText,
         tabBarInactiveTintColor: colors.muted,
         tabBarLabelStyle: { fontFamily: font.semi, fontSize: 11 },
         tabBarStyle: { backgroundColor: colors.bg, borderTopColor: colors.divider, borderTopWidth: 1 },
       }}
     >
-      <Tabs.Screen name="home" options={{ title: "Home", tabBarIcon: icon(House) }} />
-      <Tabs.Screen name="chats" options={{ title: "Chats", tabBarIcon: icon(MessageSquare) }} />
-      <Tabs.Screen name="live" options={{ title: "Live", tabBarIcon: icon(Radio) }} />
-      <Tabs.Screen name="calls" options={{ title: "Calls", tabBarIcon: icon(Phone) }} />
-      <Tabs.Screen name="communities" options={{ title: "Communities", href: null, tabBarIcon: icon(Users) }} />
-      <Tabs.Screen name="updates" options={{ title: "Updates", tabBarIcon: icon(CircleDashed) }} />
-      <Tabs.Screen name="settings" options={{ title: "Settings", tabBarIcon: icon(Settings) }} />
+      <Tabs.Screen name="home" options={tab("Home", "home", "home")} />
+      <Tabs.Screen name="chats" options={tab("Chats", "comment", "chats")} />
+      <Tabs.Screen name="live" options={tab("Live", Radio, "live")} />
+      <Tabs.Screen name="calls" options={tab("Calls", "call", "calls")} />
+      <Tabs.Screen name="communities" options={{ ...tab("Communities", "community", "communities"), href: null }} />
+      <Tabs.Screen name="updates" options={tab("Updates", CircleDashed, "updates")} />
+      <Tabs.Screen name="settings" options={tab("Settings", "settings", "settings")} />
     </Tabs>
   );
 }

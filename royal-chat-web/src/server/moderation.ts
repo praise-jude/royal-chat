@@ -11,7 +11,7 @@ import { notifyUsers } from "./notify";
 // temporarily restricts posting. Context (quotes, discussion, jokes) lowers the severity.
 
 export type { Verdict };
-export type Source = "message" | "status" | "live" | "profile" | "community" | "business";
+export type Source = "message" | "status" | "live" | "profile" | "community" | "business" | "post" | "comment";
 
 let matcher: { at: number; m: Matcher } = { at: 0, m: buildMatcher(SEED) };
 async function getMatcher(): Promise<Matcher> {
@@ -67,6 +67,8 @@ export async function postingBlock(userId: string): Promise<string | null> {
 async function setHidden(source: Source, ref: string | undefined, hidden: boolean) {
   if (!ref || !/^\d+$/.test(ref)) return;
   if (source === "status") await pool.query("UPDATE statuses SET hidden = $2 WHERE id = $1", [ref, hidden]);
+  else if (source === "post") await pool.query("UPDATE posts SET hidden = $2 WHERE id = $1", [ref, hidden]);
+  else if (source === "comment") await pool.query("UPDATE post_comments SET hidden = $2 WHERE id = $1", [ref, hidden]);
   else if (source === "community") await pool.query("UPDATE community_posts SET hidden = $2 WHERE id = $1", [ref, hidden]);
 }
 /** Put hidden content back (an admin decided it was fine). */

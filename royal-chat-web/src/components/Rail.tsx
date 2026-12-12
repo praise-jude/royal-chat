@@ -2,22 +2,24 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CircleDashed, House, LogOut, MessageSquare, Music2, Phone, Radio, Settings, ShieldCheck, Sparkles, Users } from "lucide-react";
+import { CircleDashed, LogOut, Radio } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, initials } from "@/lib/api";
 import { setLang, useT } from "@/lib/i18n";
 import { useAuth } from "./AuthGate";
 import ThemeToggle from "./ThemeToggle";
+import OminetIcon from "./OminetIcon";
+import type { OminetName } from "@/lib/ominet-icons";
 
-const items = [
-  { href: "/home", label: "Home", Icon: House },
-  { href: "/", label: "Chats", Icon: MessageSquare },
-  { href: "/calls", label: "Calls", Icon: Phone },
-  { href: "/communities", label: "Communities", Icon: Users },
-  { href: "/live", label: "Live", Icon: Radio },
-  { href: "/updates", label: "Updates", Icon: CircleDashed },
-  { href: "/music", label: "Radio", Icon: Music2 },
-  { href: "/ai", label: "Royal AI", Icon: Sparkles },
+const items: { href: string; label: string; seg: string; icon: OminetName | null; Icon?: typeof Radio }[] = [
+  { href: "/home", label: "Home", seg: "home", icon: "home" },
+  { href: "/", label: "Chats", seg: "chats", icon: "comment" },
+  { href: "/calls", label: "Calls", seg: "calls", icon: "call" },
+  { href: "/communities", label: "Communities", seg: "communities", icon: "community" },
+  { href: "/live", label: "Live", seg: "live", icon: null, Icon: Radio },
+  { href: "/updates", label: "Updates", seg: "updates", icon: null, Icon: CircleDashed },
+  { href: "/music", label: "Radio", seg: "music", icon: "media" },
+  { href: "/ai", label: "Royal AI", seg: "ai", icon: "aitools" },
 ];
 
 // Left rail on desktop; becomes the bottom tab bar on phones (see globals.css).
@@ -47,22 +49,23 @@ export default function Rail() {
     <nav className="rail" aria-label="Main">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img className="rail-brand" src="/logo.svg" alt="Royal Chat" width={40} height={40} style={{ background: "none", borderRadius: 12 }} />
-      {items.map(({ href, label, Icon }) => (
+      {items.map(({ href, label, seg, icon, Icon }) => (
         <Link
           key={label}
           href={href}
           className="rail-link"
+          data-seg={seg}
           aria-label={label}
           title={label}
           aria-current={current(href) ? "page" : undefined}
         >
-          <Icon size={22} strokeWidth={1.8} />
+          {icon ? <OminetIcon name={icon} /> : Icon && <Icon size={22} strokeWidth={1.8} />}
           <span className="rail-label">{t(label)}</span>
         </Link>
       ))}
       {admin && (
-        <Link href="/admin" className="rail-link" aria-label="Admin" title="Admin control center" aria-current={current("/admin") ? "page" : undefined}>
-          <ShieldCheck size={22} strokeWidth={1.8} />
+        <Link href="/admin" className="rail-link" data-seg="admin" aria-label="Admin" title="Admin control center" aria-current={current("/admin") ? "page" : undefined}>
+          <OminetIcon name="trustcentre" />
           <span className="rail-label">{t("Admin")}</span>
         </Link>
       )}
@@ -71,11 +74,12 @@ export default function Rail() {
         <Link
           href="/settings"
           className="rail-link"
+          data-seg="settings"
           aria-label="Settings"
           title={t("Settings")}
           aria-current={current("/settings") ? "page" : undefined}
         >
-          <Settings size={22} strokeWidth={1.8} />
+          <OminetIcon name="settings" />
           <span className="rail-label">{t("Settings")}</span>
         </Link>
         <button type="button" className="rail-link" onClick={logout} aria-label="Log out" title={t("Log out")}>

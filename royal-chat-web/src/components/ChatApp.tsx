@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import ReactionIcon, { reaction } from "./ReactionIcon";
 import { Archive, ArrowLeft, Ban, Bell, BellOff, Clock, Gift as GiftIcon, UserPlus, Check, CheckCheck, CornerUpLeft, FileText, Forward, Info, Lock, Mic, MoreHorizontal, Paperclip, Pencil, Phone, Pin, PinOff, BarChart3, Plus, Eye, LockKeyhole, FolderPlus, UserCheck, BellRing, Languages, ScanSearch, Search, Send, SquarePen, Star, Timer, Trash2, Users, Video, X } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import ForwardDialog from "@/components/ForwardDialog";
@@ -1416,9 +1417,10 @@ export default function ChatApp() {
                   {m.reactions.length > 0 && (
                     <div className="reactions">
                       {m.reactions.map((r) => (
-                        <span key={r.emoji} className={r.mine ? "mine" : ""}>
-                          {r.emoji} {r.count > 1 ? r.count : ""}
-                        </span>
+                        <button key={r.emoji} type="button" data-r={reaction(r.emoji)?.name} className={r.mine ? "mine" : ""} aria-pressed={r.mine} aria-label={`${reaction(r.emoji)?.label ?? r.emoji}, ${r.count}`} onClick={() => react(m, r.emoji)}>
+                          <ReactionIcon emoji={r.emoji} size={15} />
+                          {r.count > 1 ? <b>{r.count}</b> : null}
+                        </button>
                       ))}
                     </div>
                   )}
@@ -1438,11 +1440,14 @@ export default function ChatApp() {
                       {menuFor === m.id && (
                         <div className="menu" role="menu" onClick={(e) => e.stopPropagation()}>
                           <div className="emoji-row">
-                            {REACTIONS.map((emoji) => (
-                              <button key={emoji} type="button" role="menuitem" onClick={() => react(m, emoji)}>
-                                {emoji}
-                              </button>
-                            ))}
+                            {REACTIONS.map((emoji) => {
+                              const on = m.reactions.some((r) => r.mine && r.emoji === emoji);
+                              return (
+                                <button key={emoji} type="button" role="menuitemcheckbox" aria-checked={on} data-r={reaction(emoji)?.name} title={reaction(emoji)?.label} aria-label={reaction(emoji)?.label} onClick={() => react(m, emoji)}>
+                                  <ReactionIcon emoji={emoji} size={20} />
+                                </button>
+                              );
+                            })}
                           </div>
                           <button
                             type="button"
@@ -1659,8 +1664,8 @@ export default function ChatApp() {
                     </button>
                   )}
                   {draft.trim() || pending.length ? (
-                    <button type="submit" className="btn btn-primary">
-                      Send
+                    <button type="submit" className="btn btn-primary btn-icon send-btn" aria-label="Send" title="Send">
+                      <Send size={19} />
                     </button>
                   ) : (
                     <button type="button" className="btn btn-ghost btn-icon" aria-label="Record a voice note" disabled={busy} onClick={toggleRecord}>

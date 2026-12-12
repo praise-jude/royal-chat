@@ -1,5 +1,6 @@
 import { LinearGradient } from "expo-linear-gradient";
-import type { ReactNode } from "react";
+import { cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import { Archive, BarChart3, Clock, Ellipsis, Info, Mic, Paperclip, Phone, PinOff, Search, Sparkles, SquarePen, Star, Trash2, UserPlus, Users, Video } from "lucide-react-native";
 import { Image, Pressable, Text, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { fixed, font, useTheme } from "@/lib/theme";
@@ -151,7 +152,7 @@ export function Button({
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [{ opacity: disabled ? 0.45 : pressed ? 0.85 : 1, borderRadius: 16, overflow: "hidden" }, style]}
+      style={({ pressed }) => [{ opacity: disabled ? 0.45 : pressed ? 0.88 : 1, borderRadius: 999, overflow: "hidden", transform: [{ scale: pressed ? 0.96 : 1 }] }, style]}
     >
       {primary ? (
         <Grad style={{ paddingVertical: 15, paddingHorizontal: 18, alignItems: "center" }}>
@@ -168,7 +169,7 @@ export function Button({
             backgroundColor: colors.surface,
             borderWidth: 1,
             borderColor: colors.divider,
-            borderRadius: 16,
+            borderRadius: 999,
           }}
         >
           <T heavy size={15}>
@@ -207,6 +208,27 @@ export function Header({ title, right, left }: { title?: string; right?: ReactNo
   );
 }
 
+// Icon buttons take their colour from what they do: [on dark, on light].
+const INK = new Map<unknown, [string, string]>([
+  [Phone, ["#3fe0a5", "#0b7f58"]],
+  [UserPlus, ["#3fe0a5", "#0b7f58"]],
+  [Video, ["#c59bff", "#7c3aed"]],
+  [Sparkles, ["#c59bff", "#7c3aed"]],
+  [Search, ["#4fd8f5", "#0e7490"]],
+  [Paperclip, ["#4fd8f5", "#0e7490"]],
+  [Star, ["#ffcb47", "#996a00"]],
+  [BarChart3, ["#ffb066", "#b45a00"]],
+  [Users, ["#ffb066", "#b45a00"]],
+  [Mic, ["#ff7eb3", "#c2366b"]],
+  [Trash2, ["#ff6f7f", "#c22a45"]],
+  [SquarePen, ["#8fa5ff", "#3a58e6"]],
+  [Clock, ["#8fa5ff", "#3a58e6"]],
+  [Ellipsis, ["#8fa5ff", "#3a58e6"]],
+  [Info, ["#8fa5ff", "#3a58e6"]],
+  [Archive, ["#8fa5ff", "#3a58e6"]],
+  [PinOff, ["#8fa5ff", "#3a58e6"]],
+]);
+
 export function IconButton({
   children,
   onPress,
@@ -218,6 +240,8 @@ export function IconButton({
   label: string;
   disabled?: boolean;
 }) {
+  const { colors, mode } = useTheme();
+  const ink = isValidElement(children) ? INK.get(children.type)?.[mode === "dark" ? 0 : 1] : undefined;
   return (
     <Pressable
       accessibilityRole="button"
@@ -225,9 +249,18 @@ export function IconButton({
       disabled={disabled}
       onPress={onPress}
       hitSlop={8}
-      style={{ width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center", opacity: disabled ? 0.45 : 1 }}
+      style={({ pressed }) => ({
+        width: 38,
+        height: 38,
+        borderRadius: 14,
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: disabled ? 0.45 : 1,
+        backgroundColor: ink ? `${ink}${pressed ? "45" : "1f"}` : pressed ? colors.surfaceStrong : colors.surface,
+        transform: [{ scale: pressed ? 0.9 : 1 }],
+      })}
     >
-      {children}
+      {ink ? cloneElement(children as ReactElement<{ color?: string }>, { color: ink }) : children}
     </Pressable>
   );
 }
@@ -264,6 +297,15 @@ export function Row({
     >
       {children}
     </Pressable>
+  );
+}
+
+/** A glossy gradient square with a white icon, used to colour-code lists and menus. */
+export function IconTile({ Icon, hue, size = 36 }: { Icon: React.ComponentType<{ size?: number; color?: string; strokeWidth?: number }>; hue: keyof typeof fixed.hues; size?: number }) {
+  return (
+    <LinearGradient colors={fixed.hues[hue]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ width: size, height: size, borderRadius: size * 0.34, alignItems: "center", justifyContent: "center" }}>
+      <Icon size={Math.round(size * 0.55)} color={fixed.onAccent} strokeWidth={1.8} />
+    </LinearGradient>
   );
 }
 

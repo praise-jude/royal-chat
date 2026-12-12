@@ -9,7 +9,8 @@ import { Archive, ArrowLeft, BarChart3, Eye, LockKeyhole, Ban, PinOff, BellOff, 
 import { AttachmentView } from "@/components/attachments";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import { useCall } from "@/components/CallProvider";
-import { Avatar, Button, Grad, Header, IconButton, Screen, T, inputStyle } from "@/components/ui";
+import ReactionIcon, { ReactionPill, reaction } from "@/components/ReactionIcon";
+import { Avatar, Button, Grad, Header, IconButton, IconTile, Screen, T, inputStyle } from "@/components/ui";
 import { API_URL, DISAPPEAR, REACTIONS, api, disappearLabel, presenceText, shortTime, uploadFile, type ChatMessage, type Conversation, type Peer } from "@/lib/api";
 import { enableEncryption, loadChat, openMessages, safetyCode, sealText, type Plain } from "@/lib/e2e";
 import { useKeys } from "@/lib/keys";
@@ -17,7 +18,7 @@ import { useWallpaper } from "@/lib/wallpaper";
 import { useSession } from "@/lib/session";
 import { fixed, useTheme } from "@/lib/theme";
 
-function Bubble({ m, other, group, token, plain, replyPlain, onLongPress, onVote }: { m: ChatMessage; other: string; group: boolean; token: string | null; plain?: Plain; replyPlain?: Plain; onLongPress: () => void; onVote: (i: number) => void }) {
+function Bubble({ m, other, group, token, plain, replyPlain, onLongPress, onVote, onReact }: { m: ChatMessage; other: string; group: boolean; token: string | null; plain?: Plain; replyPlain?: Plain; onLongPress: () => void; onVote: (i: number) => void; onReact: (emoji: string) => void }) {
   const { colors } = useTheme();
   const [viewing, setViewing] = useState(false);
   const align = { maxWidth: "80%" as const, alignSelf: m.mine ? ("flex-end" as const) : ("flex-start" as const) };
@@ -126,14 +127,17 @@ function Bubble({ m, other, group, token, plain, replyPlain, onLongPress, onVote
       {m.reactions.length > 0 ? (
         <View style={{ flexDirection: "row", gap: 4, alignSelf: m.mine ? "flex-end" : "flex-start", marginTop: -4, paddingHorizontal: 6 }}>
           {m.reactions.map((r) => (
-            <View
+            <Pressable
               key={r.emoji}
-              style={{ paddingHorizontal: 7, paddingVertical: 1, borderRadius: 999, backgroundColor: colors.bg, borderWidth: 1, borderColor: r.mine ? "#6f86ff" : colors.divider }}
+              accessibilityRole="button"
+              accessibilityLabel={`${reaction(r.emoji)?.label ?? r.emoji}, ${r.count}`}
+              accessibilityState={{ selected: r.mine }}
+              hitSlop={6}
+              onPress={() => onReact(r.emoji)}
+              style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.88 : 1 }] })}
             >
-              <T size={13}>
-                {r.emoji} {r.count > 1 ? r.count : ""}
-              </T>
-            </View>
+              <ReactionPill emoji={r.emoji} count={r.count} mine={r.mine} />
+            </Pressable>
           ))}
         </View>
       ) : null}
@@ -144,7 +148,7 @@ function Bubble({ m, other, group, token, plain, replyPlain, onLongPress, onVote
 export default function Conversation_() {
   const { id, draft: draftParam } = useLocalSearchParams<{ id: string; draft?: string }>();
   const router = useRouter();
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
   const { token } = useSession();
   const [conv, setConv] = useState<Conversation | null>(null);
   const textOf = (m: ChatMessage) => (m.enc ? (plain[m.id]?.locked ? "" : (plain[m.id]?.text ?? "")) : m.body);
@@ -728,7 +732,7 @@ export default function Conversation_() {
               </View>
             ) : undefined
           }
-          renderItem={({ item }) => <Bubble m={item} other={name} group={group} token={token} plain={plain[item.id]} replyPlain={plain[-item.id]} onLongPress={() => setSheet(item)} onVote={(o) => vote(item, o)} />}
+          renderItem={({ item }) => <Bubble m={item} other={name} group={group} token={token} plain={plain[item.id]} replyPlain={plain[-item.id]} onLongPress={() => setSheet(item)} onVote={(o) => vote(item, o)} onReact={(e) => void react(item, e)} />}
         />
         {error ? (
           <T size={13} style={{ color: "#ff6b7a", paddingHorizontal: 16 }}>
@@ -829,11 +833,12 @@ export default function Conversation_() {
         <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }} onPress={() => setAttachSheet(false)}>
           <Pressable style={{ padding: 16, paddingBottom: 52, gap: 6, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
             {[
-              { label: "Photo library", icon: ImageIcon, run: () => pickPhoto(false) },
-              { label: "Camera", icon: Camera, run: () => pickPhoto(true) },
-              { label: "File", icon: FileText, run: pickFile },
+              { hue: "updates" as const, label: "Photo library", icon: ImageIcon, run: () => pickPhoto(false) },
+              { hue: "live" as const, label: "Camera", icon: Camera, run: () => pickPhoto(true) },
+              { hue: "music" as const, label: "File", icon: FileText, run: pickFile },
               {
                 label: "Poll",
+                hue: "communities" as const,
                 icon: BarChart3,
                 run: () => {
                   setAttachSheet(false);
@@ -842,9 +847,9 @@ export default function Conversation_() {
                   setPollOpen(true);
                 },
               },
-            ].map(({ label, icon: Icon, run }) => (
-              <Pressable key={label} accessibilityRole="button" onPress={run} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14 }}>
-                <Icon size={20} color={colors.text} />
+            ].map(({ label, icon: Icon, hue, run }) => (
+              <Pressable key={label} accessibilityRole="button" onPress={run} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 10, paddingVertical: 8 }}>
+                <IconTile Icon={Icon} hue={hue} />
                 <T semi>{label}</T>
               </Pressable>
             ))}
@@ -856,11 +861,17 @@ export default function Conversation_() {
         <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }} onPress={() => setSheet(null)}>
           <Pressable style={{ padding: 16, paddingBottom: 52, gap: 6, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bgEnd }}>
             <View style={{ flexDirection: "row", justifyContent: "space-around", paddingVertical: 8 }}>
-              {REACTIONS.map((emoji) => (
-                <Pressable key={emoji} accessibilityRole="button" accessibilityLabel={`React ${emoji}`} onPress={() => sheet && react(sheet, emoji)} style={{ padding: 8 }}>
-                  <T size={28}>{emoji}</T>
-                </Pressable>
-              ))}
+              {REACTIONS.map((emoji) => {
+                const on = !!sheet?.reactions.some((r) => r.mine && r.emoji === emoji);
+                const tint = reaction(emoji)?.[mode] ?? colors.accentText;
+                return (
+                  <Pressable key={emoji} accessibilityRole="button" accessibilityLabel={reaction(emoji)?.label ?? emoji} accessibilityState={{ selected: on }} onPress={() => sheet && react(sheet, emoji)} style={({ pressed }) => ({ transform: [{ scale: pressed ? 1.2 : 1 }] })}>
+                    <LinearGradient colors={on ? fixed.grad : ["transparent", "transparent"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderColor: on ? "rgba(255,255,255,0.35)" : `${tint}66` }}>
+                      <ReactionIcon emoji={emoji} size={24} active={on} />
+                    </LinearGradient>
+                  </Pressable>
+                );
+              })}
             </View>
             <Pressable
               accessibilityRole="button"
@@ -868,34 +879,34 @@ export default function Conversation_() {
                 setReplyTo(sheet);
                 setSheet(null);
               }}
-              style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14 }}
+              style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 10, paddingVertical: 8 }}
             >
-              <CornerUpLeft size={20} color={colors.text} />
+              <IconTile Icon={CornerUpLeft} hue="calls" size={32} />
               <T semi>Reply</T>
             </Pressable>
             {sheet && !sheet.enc ? (
-              <Pressable accessibilityRole="button" onPress={() => pinMessage(pinned?.id === sheet.id ? null : sheet)} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14 }}>
-                <Pin size={20} color={colors.text} />
+              <Pressable accessibilityRole="button" onPress={() => pinMessage(pinned?.id === sheet.id ? null : sheet)} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 10, paddingVertical: 8 }}>
+                <IconTile Icon={Pin} hue="chats" size={32} />
                 <T semi>{pinned?.id === sheet.id ? "Unpin" : "Pin to top"}</T>
               </Pressable>
             ) : null}
-            <Pressable accessibilityRole="button" onPress={() => sheet && star(sheet)} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14 }}>
-              <Star size={20} color={colors.text} />
+            <Pressable accessibilityRole="button" onPress={() => sheet && star(sheet)} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 10, paddingVertical: 8 }}>
+              <IconTile Icon={Star} hue="gold" size={32} />
               <T semi>{sheet?.starred ? "Unstar" : "Star"}</T>
             </Pressable>
-            <Pressable accessibilityRole="button" onPress={() => sheet && startForward(sheet)} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14 }}>
-              <Forward size={20} color={colors.text} />
+            <Pressable accessibilityRole="button" onPress={() => sheet && startForward(sheet)} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 10, paddingVertical: 8 }}>
+              <IconTile Icon={Forward} hue="music" size={32} />
               <T semi>Forward</T>
             </Pressable>
             {sheet?.mine && sheet && textOf(sheet) ? (
-              <Pressable accessibilityRole="button" onPress={() => sheet && startEdit(sheet)} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14 }}>
-                <Pencil size={20} color={colors.text} />
+              <Pressable accessibilityRole="button" onPress={() => sheet && startEdit(sheet)} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 10, paddingVertical: 8 }}>
+                <IconTile Icon={Pencil} hue="updates" size={32} />
                 <T semi>Edit</T>
               </Pressable>
             ) : null}
             {sheet?.mine ? (
-              <Pressable accessibilityRole="button" onPress={() => sheet && remove(sheet)} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14 }}>
-                <Trash2 size={20} color="#ff6b7a" />
+              <Pressable accessibilityRole="button" onPress={() => sheet && remove(sheet)} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 10, paddingVertical: 8 }}>
+                <IconTile Icon={Trash2} hue="live" size={32} />
                 <T semi style={{ color: "#ff6b7a" }}>
                   Delete for everyone
                 </T>
@@ -980,8 +991,8 @@ export default function Conversation_() {
               ...(!conv?.encrypted && keys.state === "ready" ? [{ label: "Turn on end-to-end encryption", Icon: Lock, run: turnOnEncryption }] : []),
               ...(conv?.encrypted && !group ? [{ label: "Verify security code", Icon: Lock, run: verifyCode }] : []),
             ].map(({ label, Icon, run }) => (
-              <Pressable key={label} accessibilityRole="button" onPress={run} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14 }}>
-                <Icon size={20} color={colors.text} />
+              <Pressable key={label} accessibilityRole="button" onPress={run} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 10, paddingVertical: 8 }}>
+                <IconTile Icon={Icon} hue={Icon === Ban ? "live" : Icon === Lock || Icon === LockKeyhole ? "ai" : Icon === BarChart3 ? "communities" : Icon === Pin ? "chats" : Icon === Eye ? "updates" : "settings"} size={32} />
                 <T semi>{label}</T>
               </Pressable>
             ))}

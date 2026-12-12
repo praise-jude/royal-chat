@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Coins, MessageCircle, Plus, Radio, Search } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import MemberProfile from "@/components/MemberProfile";
+import PostFeed from "@/components/PostFeed";
 import StoryViewer from "@/components/StoryViewer";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import { ago, api, money, peek, type Person, type StatusGroup, type Wallet } from "@/lib/api";
@@ -28,6 +29,7 @@ export default function HomeView() {
   const [requests, setRequests] = useState(0);
   const [bdays, setBdays] = useState<Person[]>([]);
   const [msg, setMsg] = useState("");
+  const [tab, setTab] = useState<"posts" | "shop">("posts");
 
   const loadTop = useCallback(() => {
     api<{ user: { displayName: string } }>("/me").then((r) => setMe(r.user)).catch(() => {});
@@ -173,7 +175,14 @@ export default function HomeView() {
         </section>
       )}
 
-      <section aria-label="Catalogue feed">
+      <div className="seg feed-switch" role="group" aria-label="Show">
+        <button type="button" aria-pressed={tab === "posts"} onClick={() => setTab("posts")}>Posts</button>
+        <button type="button" aria-pressed={tab === "shop"} onClick={() => setTab("shop")}>Shop</button>
+      </div>
+
+      {tab === "posts" && <PostFeed onProfile={setProfile} />}
+
+      <section aria-label="Catalogue feed" hidden={tab !== "shop"}>
         <h3 className="section-label" style={{ padding: 0 }}>Catalogue feed</h3>
         <div className="feed-tools">
           <span style={{ position: "relative", flex: 1, minWidth: 180 }}>
