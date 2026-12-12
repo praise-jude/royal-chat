@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, Circle, Maximize2, Mic, MicOff, PhoneOff, PictureInPicture2, Video, VideoOff } from "lucide-react";
+import { ChevronDown, Circle, Link2, Maximize2, Mic, MicOff, MonitorUp, PhoneOff, PictureInPicture2, UserPlus, Video, VideoOff } from "lucide-react";
+import PeoplePicker from "@/components/PeoplePicker";
 import { api } from "@/lib/api";
 
 type Part = { id: string; name: string; joinedAt: number };
@@ -10,7 +11,7 @@ type Sig = { n: number; from: string; data: { type: "offer" | "answer"; sdp: str
 type Peer = { pc: RTCPeerConnection; pending: RTCIceCandidateInit[]; state: string };
 type Recorder = { mr: MediaRecorder; ac: AudioContext; dest: MediaStreamAudioDestinationNode; worker: Worker; chunks: Blob[]; connected: Set<string> };
 
-function Tile({ stream, name, local, state, muted, hidden }: { stream: MediaStream | null; name: string; local?: boolean; state?: string; muted?: boolean; hidden?: boolean }) {
+function Tile({ stream, name, local, state, muted, hidden, speaking, screen }: { stream: MediaStream | null; name: string; local?: boolean; state?: string; muted?: boolean; hidden?: boolean; speaking?: boolean; screen?: boolean }) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     if (ref.current && stream && ref.current.srcObject !== stream) {
@@ -20,8 +21,8 @@ function Tile({ stream, name, local, state, muted, hidden }: { stream: MediaStre
   }, [stream]);
   const hasVideo = !!stream?.getVideoTracks().some((t) => t.readyState === "live" && t.enabled);
   return (
-    <div style={{ position: "relative", borderRadius: 18, overflow: "hidden", background: "#0b0b22", minHeight: 140, display: hidden ? "none" : "grid", placeItems: "center" }}>
-      <video ref={ref} autoPlay playsInline muted={local} style={{ width: "100%", height: "100%", objectFit: "cover", transform: local ? "scaleX(-1)" : undefined, opacity: hasVideo ? 1 : 0.15 }} />
+    <div style={{ position: "relative", borderRadius: 18, overflow: "hidden", background: "#0b0b22", minHeight: 140, outline: speaking ? "3px solid #3ddc84" : "3px solid transparent", outlineOffset: -3, display: hidden ? "none" : "grid", placeItems: "center" }}>
+      <video ref={ref} autoPlay playsInline muted={local} style={{ width: "100%", height: "100%", objectFit: "cover", transform: local && !screen ? "scaleX(-1)" : undefined, opacity: hasVideo ? 1 : 0.15 }} />
       {!hasVideo && <span style={{ position: "absolute", fontSize: 40 }}>{name.slice(0, 1).toUpperCase()}</span>}
       <span style={{ position: "absolute", left: 8, bottom: 8, padding: "2px 8px", borderRadius: 999, background: "rgba(0,0,0,.55)", fontSize: 12 }}>
         {local ? "You" : name}
@@ -56,6 +57,13 @@ export default function GroupCall({ convId, title, video, onClose }: { convId: s
   const startedAt = useRef(0);
   const box = useRef<HTMLDivElement>(null);
   const recorder = useRef<Recorder | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [note, setNote] = useState("");
+  const [speaker, setSpeaker] = useState(""); // who is talking right now
+  const screenTrack = useRef<MediaStreamTrack | null>(null);
+  const levels = useRef(new Map<string, { an: AnalyserNode; id: string }>());
+  const levelCtx = useRef<AudioContext | null>(null);
 
   const send = useCallback((to: string, data: unknown) => api(`/group-calls/${convId}/signal`, { body: { to, data } }).catch(() => {}), [convId]);
 
@@ -272,6 +280,7 @@ export default function GroupCall({ convId, title, video, onClose }: { convId: s
       closed.current = true;
       if (timer) clearInterval(timer);
       saveRecording(); // leaving saves whatever was recorded so far
+      screenTrack.current?.stop();
       void api(`/group-calls/${convId}`, { method: "DELETE" }).catch(() => {});
       map.forEach((p) => p.pc.close());
       map.clear();
@@ -283,6 +292,92 @@ export default function GroupCall({ convId, title, video, onClose }: { convId: s
     const t = setInterval(() => setSecs(startedAt.current ? Math.floor((Date.now() - startedAt.current) / 1000) : 0), 1000);
     return () => clearInterval(t);
   }, []);
+
+  // Highlight whoever is speaking: listen to each incoming voice and pick the loudest.
+  useEffect(() => {
+    for (const [id, ms] of Object.entries(streams)) {
+      const key = ms.id + id;
+      if (levels.current.has(key) || !ms.getAudioTracks().length) continue;
+      levelCtx.current ??= new AudioContext();
+      const an = levelCtx.current.createAnalyser();
+      an.fftSize = 512;
+      levelCtx.current.createMediaStreamSource(new MediaStream(ms.getAudioTracks())).connect(an);
+      levels.current.set(key, { an, id });
+    }
+  }, [streams]);
+  useEffect(() => {
+    const buf = new Uint8Array(512);
+    const iv = setInterval(() => {
+      let best = "";
+      let top = 0.04;
+      levels.current.forEach(({ an, id }) => {
+        an.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (const v of buf) sum += ((v - 128) / 128) ** 2;
+        const l = Math.sqrt(sum / buf.length);
+        if (l > top) {
+          top = l;
+          best = id;
+        }
+      });
+      setSpeaker(best);
+    }, 300);
+    return () => {
+      clearInterval(iv);
+      void levelCtx.current?.close().catch(() => {});
+      levelCtx.current = null;
+    };
+  }, []);
+
+  // Screen sharing: swap the picture everyone receives for my screen, and back to the camera when I stop.
+  async function swapVideo(track: MediaStreamTrack) {
+    for (const [, peer] of peers.current) await peer.pc.getSenders().find((x) => x.track?.kind === "video")?.replaceTrack(track).catch(() => {});
+  }
+  async function stopShare() {
+    screenTrack.current?.stop();
+    screenTrack.current = null;
+    const cam = local.current?.getVideoTracks()[0];
+    if (cam) await swapVideo(cam);
+    setSharing(false);
+    setLocalStream(local.current ? new MediaStream(local.current.getTracks()) : null);
+  }
+  async function toggleShare() {
+    if (sharing) return void stopShare();
+    try {
+      const d = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      const track = d.getVideoTracks()[0];
+      screenTrack.current = track;
+      track.onended = () => void stopShare();
+      await swapVideo(track);
+      setSharing(true);
+      setLocalStream(new MediaStream([track]));
+    } catch {
+      /* the person closed the picker */
+    }
+  }
+  async function shareLink() {
+    const url = `${window.location.origin}/call/${convId}`;
+    try {
+      if (navigator.share) await navigator.share({ title: "Join my Royal Chat call", url });
+      else {
+        await navigator.clipboard.writeText(url);
+        setNote("Call link copied. Send it to people with a Royal Chat account.");
+        setTimeout(() => setNote(""), 4000);
+      }
+    } catch {
+      /* cancelled */
+    }
+  }
+  async function addPeople(ids: string[]) {
+    setAdding(false);
+    try {
+      await api(`/group-calls/${convId}/invite`, { body: { userIds: ids } });
+      setNote("Ringing them now…");
+    } catch (e) {
+      setNote((e as Error).message);
+    }
+    setTimeout(() => setNote(""), 4000);
+  }
 
   const others = parts.filter((p) => p.id !== me?.id);
   const cols = others.length <= 1 ? 1 : others.length <= 4 ? 2 : 3;
@@ -327,11 +422,13 @@ export default function GroupCall({ convId, title, video, onClose }: { convId: s
         <div style={{ display: "grid", gridTemplateColumns: mini ? "1fr" : `repeat(${cols}, minmax(0, 1fr))`, gap: 10, minHeight: 0, alignContent: "center" }}>
           {others.length === 0 && !mini && <p className="text-muted" style={{ gridColumn: "1 / -1", textAlign: "center" }}>Waiting for others to join…</p>}
           {others.map((p, i) => (
-            <Tile key={p.id} stream={streams[p.id] ?? null} name={p.name} state={states[p.id]} hidden={mini && i > 0} />
+            <Tile key={p.id} stream={streams[p.id] ?? null} name={p.name} state={states[p.id]} speaking={speaker === p.id} hidden={mini && i > 0} />
           ))}
-          <Tile stream={localStream} name={me?.name ?? "You"} local muted={muted} hidden={mini && others.length > 0} />
+          <Tile stream={localStream} name={me?.name ?? "You"} local screen={sharing} muted={muted} hidden={mini && others.length > 0} />
         </div>
       )}
+      {note && <p role="status" style={{ position: "absolute", bottom: 80, left: "50%", transform: "translateX(-50%)", margin: 0, padding: "8px 14px", borderRadius: 999, background: "rgba(10,10,40,.95)", whiteSpace: "nowrap", maxWidth: "92vw", overflow: "hidden", textOverflow: "ellipsis" }}>{note}</p>}
+      {adding && <PeoplePicker title="Add people to this call" confirm="Ring them" max={5} exclude={parts.map((x) => x.id)} onPick={(ids) => void addPeople(ids)} onClose={() => setAdding(false)} />}
       <footer style={{ display: "flex", gap: mini ? 6 : 12, justifyContent: "center", paddingBottom: mini ? 0 : 6, flexWrap: "wrap" }}>
         <button type="button" className="btn btn-secondary btn-icon" aria-label={muted ? "Unmute" : "Mute"} onClick={() => { local.current?.getAudioTracks().forEach((t) => (t.enabled = muted)); setMuted(!muted); }}>
           {muted ? <MicOff size={20} /> : <Mic size={20} />}
@@ -352,6 +449,17 @@ export default function GroupCall({ convId, title, video, onClose }: { convId: s
             >
               <Circle size={20} fill={rec ? "#ff3b4e" : "none"} color={rec ? "#ff3b4e" : "currentColor"} />
             </button>
+            <button type="button" className="btn btn-secondary btn-icon" aria-label="Add people" title="Add people" onClick={() => setAdding(true)}>
+              <UserPlus size={20} />
+            </button>
+            <button type="button" className="btn btn-secondary btn-icon" aria-label="Share call link" title="Share call link" onClick={() => void shareLink()}>
+              <Link2 size={20} />
+            </button>
+            {video && (
+              <button type="button" className="btn btn-secondary btn-icon" aria-label={sharing ? "Stop sharing my screen" : "Share my screen"} aria-pressed={sharing} title="Share screen" onClick={() => void toggleShare()} style={sharing ? { background: "rgba(61,220,132,.35)" } : undefined}>
+                <MonitorUp size={20} />
+              </button>
+            )}
             <button type="button" className="btn btn-secondary btn-icon" aria-label="Picture in picture" onClick={pip}>
               <PictureInPicture2 size={20} />
             </button>

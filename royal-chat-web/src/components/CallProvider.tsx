@@ -3,6 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Maximize2, Mic, MicOff, Phone, PhoneOff, Video, X } from "lucide-react";
 import GroupCall from "@/components/GroupCall";
+import IncomingConference from "@/components/IncomingConference";
+import PeoplePicker from "@/components/PeoplePicker";
 import { CallPanel, CallToolbar, QualityBars, type CallPrefs, type Devices, type Quality } from "@/components/CallToolbar";
 import { FxPipeline, NO_FX, fxActive, presetBackgrounds, type Fx } from "@/lib/videoFx";
 import { api } from "@/lib/api";
@@ -16,17 +18,18 @@ type CallView = {
   reason: string | null;
   incoming: boolean;
   peerName: string;
+  peerId?: string;
   answeredAt: number | null;
 };
 type Poll = { call: CallView | null; iceServers?: RTCIceServer[] };
-type Signal = { n: number; data: { type: "offer" | "answer"; sdp: string } | { type: "ice"; candidate: RTCIceCandidateInit } | { type: "rec-req" | "rec-ok" | "rec-no" | "rec-stop" } };
+type Signal = { n: number; data: { type: "offer" | "answer"; sdp: string } | { type: "ice"; candidate: RTCIceCandidateInit } | { type: "rec-req" | "rec-ok" | "rec-no" | "rec-stop" } | { type: "upgrade"; room: string; title: string; video: boolean } };
 
 const SIZE: Record<Quality, { w: number; h: number; f: number }> = { auto: { w: 1280, h: 720, f: 30 }, hd: { w: 1920, h: 1080, f: 30 }, saver: { w: 480, h: 270, f: 15 } };
 const BITRATE: Record<Quality, number> = { auto: 2_500_000, hd: 4_000_000, saver: 300_000 };
 const PIPE_W: Record<Quality, number> = { auto: 1280, hd: 1920, saver: 480 };
 const DEFAULT_PREFS: CallPrefs = { fx: NO_FX, presetId: null, quality: "auto", mirror: true };
 
-const Ctx = createContext<{ startCall: (conversationId: string, video: boolean) => Promise<void>; inCall: boolean; startGroupCall: (conversationId: string, title: string, video: boolean) => void; inGroupCall: boolean } | null>(null);
+const Ctx = createContext<{ startCall: (conversationId: string, video: boolean) => Promise<void>; inCall: boolean; startGroupCall: (conversationId: string, title: string, video: boolean) => void; inGroupCall: boolean; startConference: (userIds: string[], video: boolean) => Promise<void> } | null>(null);
 export const useCall = () => useContext(Ctx);
 
 /** One-to-one voice/video calls over WebRTC. Signaling goes through the server; media flows directly between the two browsers. */
@@ -62,6 +65,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const [panel, setPanel] = useState<"effects" | "settings" | null>(null);
   const [sharing, setSharing] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [adding, setAdding] = useState(false); // choosing people to add to this call
   const [mini, setMini] = useState(false); // minimized into a small floating window so you can keep using the app
   const [groupCall, setGroupCall] = useState<{ convId: string; title: string; video: boolean } | null>(null);
   // Recording needs the other person's permission. "mine" = I am recording (they agreed); "theirs" = they are recording me.
@@ -147,6 +151,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     setRec("off");
     setRecPrompt(false);
     setMini(false);
+    setAdding(false);
     if (meter.current) {
       clearInterval(meter.current.iv);
       void meter.current.ac.close().catch(() => {});
@@ -273,6 +278,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const handleSignal = useCallback(
     async (id: string, s: Signal) => {
       const d = s.data;
+      // The other person added someone: this one-to-one call becomes a conference. Move over to it.
+      if (d.type === "upgrade") return setGroupCall({ convId: d.room, title: d.title, video: d.video });
       if (d.type === "rec-req") return setRecPrompt(true);
       if (d.type === "rec-ok") return recCtl.current.start();
       if (d.type === "rec-no") {
@@ -790,6 +797,23 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   }
   const popOut = () => void remoteEl.current?.requestPictureInPicture?.().catch(() => setError("Pop-out isn't available in this browser."));
 
+  // Add people to a one-to-one call: start a conference with the person I'm talking to plus the new ones, move both of us there.
+  async function upgradeCall(ids: string[]) {
+    setAdding(false);
+    if (!call?.peerId) return;
+    try {
+      const r = await api<{ id: string; title: string }>("/group-calls", { body: { userIds: [call.peerId, ...ids], video: call.video } });
+      await sendSignal(call.id, { type: "upgrade", room: r.id, title: r.title, video: call.video });
+      const next = { convId: r.id, title: r.title, video: call.video };
+      setTimeout(() => {
+        void hangUp("end");
+        setGroupCall(next);
+      }, 1500);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
   function toggleCam() {
     autoAudio.current = false;
     local.current?.getVideoTracks().forEach((t) => (t.enabled = camOff));
@@ -825,7 +849,17 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   }, [netQ, callVideo, callActive]);
 
   const startGroupCall = useCallback((convId: string, title: string, video: boolean) => setGroupCall((g) => g ?? { convId, title, video }), []);
-  const value = useMemo(() => ({ startCall, inCall: live || !!groupCall, startGroupCall, inGroupCall: !!groupCall }), [startCall, live, groupCall, startGroupCall]);
+  // A conference with any people: ask the server to create it (their devices ring), then open the call screen.
+  const startConference = useCallback(async (userIds: string[], video: boolean) => {
+    setError("");
+    try {
+      const r = await api<{ id: string; title: string }>("/group-calls", { body: { userIds, video } });
+      setGroupCall({ convId: r.id, title: r.title, video });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+  const value = useMemo(() => ({ startCall, inCall: live || !!groupCall, startGroupCall, inGroupCall: !!groupCall, startConference }), [startCall, live, groupCall, startGroupCall, startConference]);
   const ringing = call?.state === "ringing";
   const label = !call ? "" : call.state === "active" ? (mediaUp ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}` : "Connecting…") : call.incoming ? `Incoming ${call.video ? "video" : "voice"} call` : "Calling…";
   return (
@@ -838,6 +872,17 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         </div>
       )}
       {groupCall && <GroupCall key={groupCall.convId} convId={groupCall.convId} title={groupCall.title} video={groupCall.video} onClose={() => setGroupCall(null)} />}
+      {!live && !groupCall && <IncomingConference onAccept={(c) => setGroupCall({ convId: c.id, title: c.title, video: c.video })} />}
+      {adding && call && (
+        <PeoplePicker
+          title="Add people to this call"
+          confirm="Add and ring"
+          max={4}
+          exclude={call.peerId ? [call.peerId] : []}
+          onClose={() => setAdding(false)}
+          onPick={(ids) => void upgradeCall(ids)}
+        />
+      )}
       {live && call && (
         <div ref={overlayEl} className={`call-overlay ${call.video ? "meet" : ""} ${swap ? "swap" : ""} ${mini && !(ringing && call.incoming) ? "mini" : ""}`} role="dialog" aria-label="Call">
           <video ref={remoteEl} className="call-remote" autoPlay playsInline muted onClick={() => swap && setSwap(false)} />
@@ -916,7 +961,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
               {panel && (
                 <CallPanel kind={panel} prefs={prefs} devices={devices} video={call.video} onFx={changeFx} onQuality={changeQuality} onMirror={(m) => savePrefs({ ...prefsRef.current, mirror: m })} onCamera={pickCamera} onMic={pickMic} onSpeaker={pickSpeaker} onTest={testSpeaker} onClose={() => setPanel(null)} onCustomBg={customBackground} />
               )}
-              <CallToolbar video={call.video} muted={muted} camOff={camOff} sharing={sharing} panel={panel} fullscreen={fullscreen} canFlip={devices.cams.length > 1} canShare={canShare} onMute={toggleMute} onCam={toggleCam} onShare={toggleShare} onFlip={flipCamera} onPanel={setPanel} onFullscreen={toggleFullscreen} onEnd={() => hangUp("end")} rec={rec} onRecord={onRecord} onPip={popOut} onMinimize={() => setMini(true)} />
+              <CallToolbar video={call.video} muted={muted} camOff={camOff} sharing={sharing} panel={panel} fullscreen={fullscreen} canFlip={devices.cams.length > 1} canShare={canShare} onMute={toggleMute} onCam={toggleCam} onShare={toggleShare} onFlip={flipCamera} onPanel={setPanel} onFullscreen={toggleFullscreen} onEnd={() => hangUp("end")} rec={rec} onRecord={onRecord} onPip={popOut} onMinimize={() => setMini(true)} onAdd={call.state === "active" ? () => setAdding(true) : undefined} />
             </>
           )}
         </div>

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Video } from "lucide-react";
 import Avatar from "@/components/Avatar";
+import PeoplePicker from "@/components/PeoplePicker";
 import { useCall } from "@/components/CallProvider";
 import { api, shortTime } from "@/lib/api";
 
@@ -12,6 +13,7 @@ type Item = { id: string; conversationId: string | null; video: boolean; at: str
 export default function CallsView() {
   const calls = useCall();
   const [items, setItems] = useState<Item[] | null>(null);
+  const [picking, setPicking] = useState<"video" | "voice" | null>(null);
   useEffect(() => {
     const load = () => api<{ calls: Item[] }>("/calls/history").then((r) => setItems(r.calls)).catch(() => setItems((x) => x ?? []));
     const t0 = setTimeout(load, 0);
@@ -32,6 +34,27 @@ export default function CallsView() {
       <div className="pane-head">
         <h2 id="calls-title">Calls</h2>
       </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", padding: "8px 16px" }}>
+        <button type="button" className="btn btn-primary" disabled={!!calls?.inCall} onClick={() => setPicking("video")}>
+          <Video size={16} /> New video conference
+        </button>
+        <button type="button" className="btn btn-secondary" disabled={!!calls?.inCall} onClick={() => setPicking("voice")}>
+          <Phone size={16} /> New voice conference
+        </button>
+      </div>
+      {picking && (
+        <PeoplePicker
+          title={picking === "video" ? "New video conference" : "New voice conference"}
+          confirm="Call"
+          max={5}
+          onClose={() => setPicking(null)}
+          onPick={(ids) => {
+            const video = picking === "video";
+            setPicking(null);
+            void calls?.startConference(ids, video);
+          }}
+        />
+      )}
       <div className="rows">
         {items === null && <p className="text-muted" style={{ padding: 16 }}>Loading…</p>}
         {items?.length === 0 && <p className="text-muted" style={{ padding: 16 }}>No calls yet. Open a chat and tap the phone or video button to call someone.</p>}

@@ -13,6 +13,7 @@ const view = (c: NonNullable<ReturnType<typeof currentCall>>, me: string) => ({
   reason: c.reason ?? null,
   incoming: c.callee.id === me,
   peerName: c.callee.id === me ? c.caller.name : c.callee.name,
+  peerId: c.callee.id === me ? c.caller.id : c.callee.id,
   answeredAt: c.answeredAt ?? null,
 });
 
