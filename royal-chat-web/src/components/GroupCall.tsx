@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, Circle, Link2, Maximize2, Mic, MicOff, MonitorUp, PhoneOff, PictureInPicture2, UserPlus, Video, VideoOff } from "lucide-react";
 import PeoplePicker from "@/components/PeoplePicker";
+import { adaptVideo, cushion } from "@/lib/rtc";
 import { api } from "@/lib/api";
 
 type Part = { id: string; name: string; joinedAt: number };
 type Rec = { by: string; byName: string; ok: string[] };
 type Sig = { n: number; from: string; data: { type: "offer" | "answer"; sdp: string } | { type: "ice"; candidate: RTCIceCandidateInit } };
-type Peer = { pc: RTCPeerConnection; pending: RTCIceCandidateInit[]; state: string };
+type Peer = { pc: RTCPeerConnection; pending: RTCIceCandidateInit[]; state: string; since: number; up: boolean };
 type Recorder = { mr: MediaRecorder; ac: AudioContext; dest: MediaStreamAudioDestinationNode; worker: Worker; chunks: Blob[]; connected: Set<string> };
 
 function Tile({ stream, name, local, state, muted, hidden, speaking, screen }: { stream: MediaStream | null; name: string; local?: boolean; state?: string; muted?: boolean; hidden?: boolean; speaking?: boolean; screen?: boolean }) {
@@ -75,12 +76,13 @@ export default function GroupCall({ convId, title, video, onClose }: { convId: s
   const makePeer = useCallback(
     (id: string) => {
       const pc = new RTCPeerConnection({ iceServers: ice.current });
-      const peer: Peer = { pc, pending: [], state: "connecting" };
+      const peer: Peer = { pc, pending: [], state: "connecting", since: Date.now(), up: false };
       peers.current.set(id, peer);
       local.current?.getTracks().forEach((t) => pc.addTrack(t, local.current!));
       pc.onicecandidate = (e) => e.candidate && void send(id, { type: "ice", candidate: e.candidate.toJSON() });
       pc.ontrack = (e) => {
         const ms = e.streams[0] ?? new MediaStream([e.track]);
+        cushion(pc);
         setStreams((s) => ({ ...s, [id]: ms }));
       };
       pc.onconnectionstatechange = () => setStates((s) => ({ ...s, [id]: pc.connectionState }));
@@ -254,6 +256,20 @@ export default function GroupCall({ convId, title, video, onClose }: { convId: s
             setParts(st.participants ?? []);
             setRec(st.rec ?? null);
             const ids = new Set((st.participants ?? []).map((p) => p.id));
+            // A link that broke (or never came up) is thrown away, and built again just below by whoever started it.
+            for (const [id, peer] of map) {
+              const state = peer.pc.connectionState;
+              if (state === "connected") {
+                peer.up = true;
+                peer.since = Date.now();
+              } else if (state === "failed" || Date.now() - peer.since > (peer.up ? 8000 : 20000)) {
+                const older = (st.participants ?? []).find((p) => p.id === id);
+                if (older && (older.joinedAt < myJoin.current || (older.joinedAt === myJoin.current && id < meId.current))) {
+                  peer.pc.close();
+                  map.delete(id);
+                }
+              }
+            }
             for (const p of st.participants ?? []) {
               if (p.id === meId.current || map.has(p.id)) continue;
               // The newer person calls the older ones, so each pair only starts once.
@@ -341,6 +357,9 @@ export default function GroupCall({ convId, title, video, onClose }: { convId: s
       levelCtx.current = null;
     };
   }, []);
+
+  // Everybody gets their own copy of my picture, so share the upload between them and ease off when the network struggles.
+  useEffect(() => adaptVideo(() => [...peers.current.values()].map((p) => p.pc), (n) => Math.min(800_000, Math.floor(2_000_000 / n))), []);
 
   // Screen sharing: swap the picture everyone receives for my screen, and back to the camera when I stop.
   async function swapVideo(track: MediaStreamTrack) {

@@ -166,7 +166,7 @@ export default function HomeView() {
               <button key={l.id} type="button" className="story-tile" onClick={() => router.push(`/live?watch=${l.id}`)}>
                 <Avatar name={l.host.name} size={64} ring="new" userId={l.host.id} v={l.host.avatarV} />
                 <b>{l.host.name.split(" ")[0]}</b>
-                <small className="live-tag"><Radio size={10} /> {l.viewers}</small>
+                <small className="live-tag"><Radio size={10} /> LIVE{l.viewers > 0 ? ` · ${l.viewers}` : ""}</small>
               </button>
             ))}
           </div>

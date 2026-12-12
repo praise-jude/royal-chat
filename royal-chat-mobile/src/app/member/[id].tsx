@@ -131,7 +131,7 @@ export default function MemberProfile() {
               <T muted size={13}>
                 {p.followers} follower{p.followers === 1 ? "" : "s"} · {p.following} following
               </T>
-              {p.liveId ? <Button label="🔴 Watch live now" onPress={() => router.push({ pathname: "/live/[id]", params: { id: p.liveId!, host: "0" } })} /> : null}
+              {p.liveId ? <Button label="🟢 Watch live now" onPress={() => router.push({ pathname: "/live/[id]", params: { id: p.liveId!, host: "0" } })} /> : null}
             </View>
 
             {!p.me ? (

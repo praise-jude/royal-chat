@@ -8,12 +8,13 @@ import { useCall } from "@/components/CallProvider";
 import PeoplePicker from "@/components/PeoplePicker";
 import { T } from "@/components/ui";
 import { API_URL, api } from "@/lib/api";
+import { adaptVideo } from "@/lib/rtc";
 import { useSession } from "@/lib/session";
 
 type Part = { id: string; name: string; joinedAt: number };
 type Ice = { urls: string | string[]; username?: string; credential?: string }[];
 type Sig = { n: number; from: string; data: { type: "offer" | "answer"; sdp: string } | { type: "ice"; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } } };
-type Peer = { pc: RTCPeerConnection; pending: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null }[] };
+type Peer = { pc: RTCPeerConnection; pending: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null }[]; since: number; up: boolean };
 
 // Defined outside the screen so the video pictures aren't rebuilt (and flicker) every time the screen updates.
 function Tile({ url, name, self, video, speaking }: { url: string | null; name: string; self?: boolean; video: boolean; speaking?: boolean }) {
@@ -64,7 +65,7 @@ export default function GroupCallScreen() {
   const makePeer = useCallback(
     (pid: string) => {
       const pc = new RTCPeerConnection({ iceServers: ice.current });
-      const peer: Peer = { pc, pending: [] };
+      const peer: Peer = { pc, pending: [], since: Date.now(), up: false };
       peers.current.set(pid, peer);
       local.current?.getTracks().forEach((t) => pc.addTrack(t, local.current!));
       pc.addEventListener("icecandidate", (e) => e.candidate && void send(pid, { type: "ice", candidate: e.candidate.toJSON() }));
@@ -136,6 +137,20 @@ export default function GroupCallScreen() {
             gone.current = 0;
             setParts(st.participants ?? []);
             const ids = new Set((st.participants ?? []).map((p) => p.id));
+            // A link that broke (or never came up) is thrown away, and built again just below by whoever started it.
+            for (const [pid, peer] of map) {
+              const state = peer.pc.connectionState;
+              if (state === "connected") {
+                peer.up = true;
+                peer.since = Date.now();
+              } else if (state === "failed" || Date.now() - peer.since > (peer.up ? 8000 : 20000)) {
+                const older = (st.participants ?? []).find((p) => p.id === pid);
+                if (older && (older.joinedAt < myJoin.current || (older.joinedAt === myJoin.current && pid < myId))) {
+                  peer.pc.close();
+                  map.delete(pid);
+                }
+              }
+            }
             for (const p of st.participants ?? []) {
               if (p.id === myId || map.has(p.id)) continue;
               if (p.joinedAt < myJoin.current || (p.joinedAt === myJoin.current && p.id < myId)) {
@@ -205,6 +220,9 @@ export default function GroupCallScreen() {
     }, 700);
     return () => clearInterval(t);
   }, []);
+
+  // Everybody gets their own copy of my picture, so share the upload between them and ease off when the network struggles.
+  useEffect(() => adaptVideo(() => [...peers.current.values()].map((p) => p.pc), (n) => Math.min(700_000, Math.floor(1_800_000 / n))), []);
 
   async function addPeople(ids: string[]) {
     setAdding(false);

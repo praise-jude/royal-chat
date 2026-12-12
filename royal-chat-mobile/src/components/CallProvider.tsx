@@ -5,6 +5,7 @@ import { Mic, MicOff, Phone, PhoneOff, Video, VideoOff, Volume2, VolumeX } from 
 import { MediaStream, RTCIceCandidate, RTCPeerConnection, RTCSessionDescription, RTCView, mediaDevices } from "react-native-webrtc";
 import { T } from "@/components/ui";
 import { api } from "@/lib/api";
+import { adaptVideo, watchLink } from "@/lib/rtc";
 import { useSession } from "@/lib/session";
 import { router } from "expo-router";
 import { UserPlus } from "lucide-react-native";
@@ -40,12 +41,15 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const lastSig = useRef(0);
   const ice = useRef<Poll["iceServers"]>([{ urls: "stun:stun.l.google.com:19302" }]);
   const pendingIce = useRef<Signal["data"][]>([]);
+  const linkStop = useRef<(() => void) | null>(null);
   const busy = useRef(false);
   const answering = useRef(false);
   const again = useRef(false);
   const refreshRef = useRef<() => void>(() => {});
 
   const teardown = useCallback(() => {
+    linkStop.current?.();
+    linkStop.current = null;
     pc.current?.close();
     pc.current = null;
     local.current?.getTracks().forEach((t) => t.stop());
@@ -101,6 +105,24 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       conn.addEventListener("track", (e) => {
         if (e.streams[0]) setRemoteUrl(e.streams[0].toURL());
       });
+      // If the link drops (Wi-Fi to mobile data, a weak signal), the caller sets it up again and keeps trying until it works.
+      if (caller) {
+        linkStop.current?.();
+        linkStop.current = watchLink(
+          () => pc.current,
+          () => {
+            if (!conn.remoteDescription && conn.signalingState === "have-local-offer") return; // still ringing
+            if (conn.signalingState === "have-local-offer") return void send(c.id, { type: "offer", sdp: conn.localDescription!.sdp }); // the last offer never got an answer
+            conn
+              .createOffer({ iceRestart: true })
+              .then(async (o) => {
+                await conn.setLocalDescription(o);
+                await send(c.id, { type: "offer", sdp: o.sdp });
+              })
+              .catch(() => {});
+          },
+        );
+      }
       if (caller) {
         const offer = await conn.createOffer({});
         await conn.setLocalDescription(offer);
@@ -200,6 +222,9 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     }, 2000);
     return () => clearInterval(t);
   }, [handleSignal, token]);
+
+  // Ease the picture down when the network struggles, so it keeps moving instead of freezing.
+  useEffect(() => adaptVideo(() => (pc.current ? [pc.current] : []), () => 1_800_000), []);
 
   // Ringtone: a ring (and vibration) for the person being called, a ringback tone for the caller.
   const isRinging = call?.state === "ringing";

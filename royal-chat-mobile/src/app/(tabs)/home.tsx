@@ -177,8 +177,8 @@ export default function Home() {
                   <T size={12} semi numberOfLines={1}>
                     {l.host.name.split(" ")[0]}
                   </T>
-                  <T size={11} style={{ color: "#ff5468" }}>
-                    🔴 {l.viewers}
+                  <T size={11} heavy style={{ color: "#22c55e" }}>
+                    ● LIVE{l.viewers > 0 ? ` · ${l.viewers}` : ""}
                   </T>
                 </Pressable>
               ))}

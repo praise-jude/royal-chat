@@ -8,6 +8,7 @@ import GiftTray from "@/components/GiftTray";
 import MemberProfile from "@/components/MemberProfile";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import { api, type Wallet } from "@/lib/api";
+import { adaptVideo, cushion, watchLink } from "@/lib/rtc";
 import LiveSettingsPanel, { type HostSettings, type LivePrefs } from "@/components/LiveSettingsPanel";
 import { DEFAULT_SFX, giftSfx, isAssetId, loadSfxPrefs, playAssetSound, playSfx, saveSfxPrefs, setSfxEnabled, sfxCat, type SfxPrefs } from "@/lib/sfx";
 import { FxPipeline, NO_FX, NO_TUNE, fxActive, presetBackgrounds, type Fx } from "@/lib/videoFx";
@@ -640,6 +641,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
       if (video.current && e.streams[0]) {
         video.current.srcObject = e.streams[0];
         void video.current.play().catch(() => {});
+        cushion(pc, 400); // a live can afford a little more delay than a call, for steadier playback
         setConnected(true);
       }
     };
@@ -699,6 +701,24 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
       else pendingIce.current.set("host", [...(pendingIce.current.get("host") ?? []), s.data.candidate]);
     }
   }, [sendSig]);
+
+  // The host eases each viewer's picture down when that line struggles, and back up when it clears.
+  useEffect(() => {
+    if (!host) return;
+    return adaptVideo(
+      () => [...pcs.current.entries()].filter(([k]) => !k.startsWith("guest:")).map(([, p]) => p),
+      (n) => Math.max(450_000, Math.min(2_500_000, Math.floor(5_000_000 / Math.max(1, n)))),
+    );
+  }, [host]);
+
+  // A viewer whose picture stops (network blip, the host changed network) reconnects without pressing anything.
+  useEffect(() => {
+    if (host) return;
+    return watchLink(
+      () => pcs.current.get("host"),
+      () => void connectViewer(),
+    );
+  }, [host, connectViewer]);
 
   // start camera (host) or join (viewer)
   useEffect(() => {

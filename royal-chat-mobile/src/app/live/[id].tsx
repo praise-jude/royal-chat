@@ -10,6 +10,7 @@ import { MediaStream, RTCIceCandidate, RTCPeerConnection, RTCSessionDescription,
 import GiftSheet from "@/components/GiftSheet";
 import { T, inputStyle } from "@/components/ui";
 import { API_URL, api, type Wallet } from "@/lib/api";
+import { adaptVideo, watchLink } from "@/lib/rtc";
 import { useSession } from "@/lib/session";
 import { fixed, useTheme } from "@/lib/theme";
 
@@ -292,6 +293,23 @@ export default function LiveRoom() {
     if (router.canGoBack()) router.back();
     else router.replace("/(tabs)/live");
   }, [router]);
+
+  // A viewer whose picture stops (network blip, the host changed network) reconnects without pressing anything.
+  useEffect(() => {
+    if (host) return;
+    return watchLink(
+      () => pcs.current.get("host"),
+      () => void connectViewer(),
+    );
+  }, [host, connectViewer]);
+  // The host eases each viewer's picture down when that line struggles, and back up when it clears.
+  useEffect(() => {
+    if (!host) return;
+    return adaptVideo(
+      () => [...pcs.current.entries()].filter(([k]) => !k.startsWith("guest:")).map(([, p]) => p),
+      (n) => Math.max(400_000, Math.min(2_000_000, Math.floor(4_000_000 / Math.max(1, n)))),
+    );
+  }, [host]);
 
   // start camera (host) or join (viewer)
   useEffect(() => {
@@ -624,7 +642,7 @@ export default function LiveRoom() {
       ) : null}
 
       <View style={{ position: "absolute", top: 44, left: 12, right: 12, flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        <View style={{ paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: "#e5162f" }}>
+        <View style={{ paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: "#16a34a" }}>
           <T heavy size={12} style={{ color: "#fff" }}>
             LIVE
           </T>

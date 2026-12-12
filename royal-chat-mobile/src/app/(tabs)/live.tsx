@@ -65,7 +65,7 @@ export default function LiveTab() {
             </Pressable>
           ))}
         </View>
-        <Button label={busy ? "Starting…" : "🔴 Go live"} disabled={busy} onPress={goLive} />
+        <Button label={busy ? "Starting…" : "🟢 Go live"} disabled={busy} onPress={goLive} />
         {err ? <T style={{ color: "#ff9aa5" }}>{err}</T> : null}
         <T heavy size={16} style={{ marginTop: 6 }}>
           Live now
@@ -105,7 +105,7 @@ export default function LiveTab() {
               ) : null}
             </View>
             <View style={{ alignItems: "flex-end", gap: 2 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: "#e5162f" }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: "#16a34a" }}>
                 <Radio size={11} color="#fff" />
                 <T heavy size={11} style={{ color: "#fff" }}>
                   LIVE

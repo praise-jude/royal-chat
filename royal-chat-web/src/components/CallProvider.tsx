@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Maximize2, Mic, MicOff, Phone, PhoneOff, Video, X } from "lucide-react";
 import GroupCall from "@/components/GroupCall";
+import { cushion, watchLink } from "@/lib/rtc";
 import IncomingConference from "@/components/IncomingConference";
 import PeoplePicker from "@/components/PeoplePicker";
 import { CallPanel, CallToolbar, QualityBars, type CallPrefs, type Devices, type Quality } from "@/components/CallToolbar";
@@ -56,7 +57,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const [remoteCam, setRemoteCam] = useState(false);
   const audioCtx = useRef<AudioContext | null>(null);
   const [ringHint, setRingHint] = useState(false);
-  const restartTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const linkStop = useRef<(() => void) | null>(null);
   const remote = useRef<MediaStream | null>(null);
   const remoteAudio = useRef<HTMLAudioElement>(null);
   const [soundBlocked, setSoundBlocked] = useState(false);
@@ -180,7 +181,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     setSoundBlocked(false);
     setMediaUp(false);
     setRemoteCam(false);
-    if (restartTimer.current) clearTimeout(restartTimer.current);
+    linkStop.current?.();
+    linkStop.current = null;
     setupId.current = null;
     lastSig.current = 0;
     pendingIce.current = [];
@@ -244,26 +246,30 @@ export default function CallProvider({ children }: { children: ReactNode }) {
           e.track.onmute = () => setRemoteCam(false);
           e.track.onended = () => setRemoteCam(false);
         }
+        cushion(conn);
         playRemote();
         setMediaUp(true);
       };
       ctrl.current.afterSetup();
-      // If the link drops (switching from Wi-Fi to mobile data, a weak signal), the caller quietly sets it up again.
-      const retry = () => {
-        if (!caller || conn.signalingState !== "stable") return;
-        conn
-          .createOffer({ iceRestart: true })
-          .then(async (o) => {
-            await conn.setLocalDescription(o);
-            await sendSignal(c.id, { type: "offer", sdp: o.sdp });
-          })
-          .catch(() => {});
-      };
-      conn.oniceconnectionstatechange = () => {
-        if (restartTimer.current) clearTimeout(restartTimer.current);
-        if (conn.iceConnectionState === "failed") retry();
-        else if (conn.iceConnectionState === "disconnected") restartTimer.current = setTimeout(retry, 3000);
-      };
+      // If the link drops (switching from Wi-Fi to mobile data, a weak signal), the caller sets it up again, and keeps
+      // trying until it works: the first try often happens while the network is still down.
+      if (caller) {
+        linkStop.current?.();
+        linkStop.current = watchLink(
+          () => pc.current,
+          () => {
+            if (!conn.remoteDescription && conn.signalingState === "have-local-offer") return; // still ringing
+            if (conn.signalingState === "have-local-offer") return void sendSignal(c.id, { type: "offer", sdp: conn.localDescription!.sdp }); // the last offer never got an answer
+            conn
+              .createOffer({ iceRestart: true })
+              .then(async (o) => {
+                await conn.setLocalDescription(o);
+                await sendSignal(c.id, { type: "offer", sdp: o.sdp });
+              })
+              .catch(() => {});
+          },
+        );
+      }
       if (caller) {
         const offer = await conn.createOffer();
         await conn.setLocalDescription(offer);
@@ -727,7 +733,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         const level = rtt > 0.45 || loss > 0.08 ? "poor" : rtt > 0.22 || loss > 0.03 ? "fair" : "good";
         setNetQ(level);
         if (prefsRef.current.quality === "auto") {
-          netBitrate.current = level === "poor" ? 400_000 : level === "fair" ? 1_200_000 : 2_500_000;
+          // Step down fast when the network struggles, climb back slowly, so the picture doesn't swing between sharp and frozen.
+          netBitrate.current = level === "poor" ? Math.max(250_000, netBitrate.current * 0.6) : level === "fair" ? Math.max(500_000, netBitrate.current * 0.85) : Math.min(2_500_000, netBitrate.current * 1.2);
           if (!shareTrack.current) tuneSender(netBitrate.current);
         }
       } catch {
