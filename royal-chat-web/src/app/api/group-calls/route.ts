@@ -37,7 +37,7 @@ export async function POST(req: Request) {
     const picked = await callable(me.id, b.userIds.map(String), video);
     if (!picked.length) return fail("None of those people can be called right now (they may have calls turned off).", 403);
     id = randomUUID();
-    title = picked.map((p) => p.name.split(" ")[0]).join(", ").slice(0, 60) || "Conference";
+    title = [me.displayName, ...picked.map((p) => p.name)].map((n) => n.split(" ")[0]).join(", ").slice(0, 60);
     ring = picked.map((p) => p.id);
     res = joinRoom(id, user, title, video, { open: true, invite: ring });
   } else {

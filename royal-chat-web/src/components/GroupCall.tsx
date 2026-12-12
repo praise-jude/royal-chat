@@ -54,6 +54,11 @@ export default function GroupCall({ convId, title, video, onClose }: { convId: s
   const lastSig = useRef(0);
   const meId = useRef("");
   const closed = useRef(false);
+  const gone = useRef(0); // polls in a row that said I am no longer in the call
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
   const startedAt = useRef(0);
   const box = useRef<HTMLDivElement>(null);
   const recorder = useRef<Recorder | null>(null);
@@ -237,7 +242,15 @@ export default function GroupCall({ convId, title, video, onClose }: { convId: s
           if (closed.current) return;
           try {
             const st = await api<{ active: boolean; participants?: Part[]; signals?: Sig[]; rec?: Rec | null }>(`/group-calls/${convId}?after=${lastSig.current}`);
-            if (!st.active) return;
+            if (!st.active) {
+              // The server dropped me (no connection for a while, or the computer slept): don't sit on a dead call.
+              if (++gone.current === 3) {
+                setErr("You were disconnected from the call.");
+                setTimeout(() => close.current(), 2500);
+              }
+              return;
+            }
+            gone.current = 0;
             setParts(st.participants ?? []);
             setRec(st.rec ?? null);
             const ids = new Set((st.participants ?? []).map((p) => p.id));
