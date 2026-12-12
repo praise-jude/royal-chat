@@ -224,7 +224,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   }, [handleSignal, token]);
 
   // Ease the picture down when the network struggles, so it keeps moving instead of freezing.
-  useEffect(() => adaptVideo(() => (pc.current ? [pc.current] : []), () => 1_500_000), []);
+  useEffect(() => adaptVideo(() => (pc.current ? [pc.current] : []), () => 1_000_000), []);
 
   // Ringtone: a ring (and vibration) for the person being called, a ringback tone for the caller.
   const isRinging = call?.state === "ringing";

@@ -26,9 +26,9 @@ type Poll = { call: CallView | null; iceServers?: RTCIceServer[] };
 type Signal = { n: number; data: { type: "offer" | "answer"; sdp: string } | { type: "ice"; candidate: RTCIceCandidateInit } | { type: "rec-req" | "rec-ok" | "rec-no" | "rec-stop" } | { type: "upgrade"; room: string; title: string; video: boolean } };
 
 const SIZE: Record<Quality, { w: number; h: number; f: number }> = { auto: { w: 960, h: 540, f: 30 }, hd: { w: 1920, h: 1080, f: 30 }, saver: { w: 480, h: 270, f: 15 } };
-const BITRATE: Record<Quality, number> = { auto: 1_800_000, hd: 4_000_000, saver: 300_000 };
+const BITRATE: Record<Quality, number> = { auto: 1_000_000, hd: 4_000_000, saver: 300_000 };
 // Auto starts low and climbs while the line stays clean: starting high is what makes a mobile network freeze and skip.
-const AUTO_START = 900_000;
+const AUTO_START = 500_000;
 const PIPE_W: Record<Quality, number> = { auto: 1280, hd: 1920, saver: 480 };
 const DEFAULT_PREFS: CallPrefs = { fx: NO_FX, presetId: null, quality: "auto", mirror: true };
 

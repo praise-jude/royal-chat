@@ -201,7 +201,8 @@ svg.lucide { stroke-width: 1.8; }
 .post-compose-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .post-compose-row .post-act { width: auto; padding-inline: 14px; }
 .post-preview { display: grid; gap: 8px; justify-items: start; }
-.post-preview img { max-width: 100%; max-height: 260px; border-radius: 14px; }
+.post-preview img,
+.post-preview video { max-width: 100%; max-height: 260px; border-radius: 14px; }
 .post-comments { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .post-comment { display: flex; gap: 8px; }
 .post-comment > div { min-width: 0; }

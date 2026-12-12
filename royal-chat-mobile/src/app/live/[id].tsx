@@ -307,7 +307,7 @@ export default function LiveRoom() {
     if (!host) return;
     return adaptVideo(
       () => [...pcs.current.entries()].filter(([k]) => !k.startsWith("guest:")).map(([, p]) => p),
-      (n) => Math.max(400_000, Math.min(2_000_000, Math.floor(4_000_000 / Math.max(1, n)))),
+      (n) => Math.max(400_000, Math.min(1_000_000, Math.floor(3_000_000 / Math.max(1, n)))),
     );
   }, [host]);
 

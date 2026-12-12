@@ -5,15 +5,33 @@ import Avatar from "@/components/Avatar";
 import OminetIcon from "@/components/OminetIcon";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import { ago, api, peek } from "@/lib/api";
-import { POST_REACTIONS, REPORT_REASONS, mergeFirstPage, withReaction, type FeedPost, type PostCard, type PostComment, type ReactionKind } from "@/lib/posts";
+import { MAX_PHOTO, MAX_VIDEO, PHOTO_TYPES, POST_REACTIONS, REPORT_REASONS, VIDEO_TYPES, mergeFirstPage, withReaction, type FeedPost, type PostCard, type PostComment, type ReactionKind } from "@/lib/posts";
 
-/** Sends a post: a picture goes as the request body with the words in a header, anything else as JSON. */
-async function publish(text: string, photo: File | null, repostOf?: number) {
-  if (!photo) return api<{ post: FeedPost; warning?: string }>("/posts", { body: { body: text, repostOf } });
-  const res = await fetch("/api/posts", { method: "POST", headers: { "content-type": photo.type, "x-body": encodeURIComponent(text) }, body: photo });
-  const d = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(d.error ?? "Upload failed.");
-  return d as { post: FeedPost; warning?: string };
+type Posted = { post: FeedPost; warning?: string };
+
+/** Sends a post: a picture or video goes as the request body with the words in a header, anything else as JSON. */
+async function publish(text: string, media: File | null, repostOf?: number, onProgress?: (percent: number) => void): Promise<Posted> {
+  if (!media) return api<Posted>("/posts", { body: { body: text, repostOf } });
+  // XMLHttpRequest rather than fetch: it says how much of the file has gone, which matters for a video on a slow line.
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    const lost = () => reject(new Error("The upload didn't finish. Check your connection and try again."));
+    x.open("POST", "/api/posts");
+    x.setRequestHeader("content-type", media.type);
+    x.setRequestHeader("x-body", encodeURIComponent(text));
+    x.upload.onprogress = (e) => e.lengthComputable && onProgress?.(Math.floor((e.loaded / e.total) * 100));
+    x.onerror = lost;
+    x.onabort = lost;
+    x.onload = () => {
+      let d: Partial<Posted> & { error?: string } = {};
+      try {
+        d = JSON.parse(x.responseText);
+      } catch {}
+      if (x.status >= 200 && x.status < 300 && d.post) resolve(d as Posted);
+      else reject(new Error(d.error ?? "Upload failed."));
+    };
+    x.send(media);
+  });
 }
 
 function Composer({ onPosted, onNote }: { onPosted: (p: FeedPost) => void; onNote: (m: string) => void }) {
@@ -21,9 +39,17 @@ function Composer({ onPosted, onNote }: { onPosted: (p: FeedPost) => void; onNot
   const [photo, setPhoto] = useState<File | null>(null);
   const [preview, setPreview] = useState("");
   const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(0);
   const file = useRef<HTMLInputElement>(null);
+  const isVideo = !!photo && VIDEO_TYPES.includes(photo.type);
 
   function pick(f: File | null) {
+    if (f) {
+      const video = VIDEO_TYPES.includes(f.type);
+      if (!video && !PHOTO_TYPES.includes(f.type)) return onNote("Choose a JPEG, PNG or WebP picture, or an MP4, WebM or MOV video.");
+      if (f.size > (video ? MAX_VIDEO : MAX_PHOTO)) return onNote(`${video ? "Videos" : "Pictures"} can be up to ${(video ? MAX_VIDEO : MAX_PHOTO) / 1048576} MB.`);
+      onNote("");
+    }
     if (preview) URL.revokeObjectURL(preview);
     setPhoto(f);
     setPreview(f ? URL.createObjectURL(f) : "");
@@ -33,7 +59,8 @@ function Composer({ onPosted, onNote }: { onPosted: (p: FeedPost) => void; onNot
     e.preventDefault();
     setBusy(true);
     try {
-      const r = await publish(text.trim(), photo);
+      setSent(0);
+      const r = await publish(text.trim(), photo, undefined, setSent);
       onPosted(r.post);
       setText("");
       pick(null);
@@ -49,10 +76,14 @@ function Composer({ onPosted, onNote }: { onPosted: (p: FeedPost) => void; onNot
       <textarea className="input" aria-label="Write a post" placeholder="What's on your mind?" rows={2} maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} />
       {preview && (
         <div className="post-preview">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={preview} alt="Picture to post" />
-          <button type="button" className="btn btn-secondary" onClick={() => pick(null)}>
-            Remove picture
+          {isVideo ? (
+            <video src={preview} controls playsInline preload="metadata" />
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={preview} alt="Picture to post" />
+          )}
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => pick(null)}>
+            {isVideo ? "Remove video" : "Remove picture"}
           </button>
         </div>
       )}
@@ -60,7 +91,7 @@ function Composer({ onPosted, onNote }: { onPosted: (p: FeedPost) => void; onNot
         <input
           ref={file}
           type="file"
-          accept="image/jpeg,image/png,image/webp"
+          accept={[...PHOTO_TYPES, ...VIDEO_TYPES].join(",")}
           hidden
           onChange={(e) => {
             pick(e.target.files?.[0] ?? null);
@@ -68,10 +99,10 @@ function Composer({ onPosted, onNote }: { onPosted: (p: FeedPost) => void; onNot
           }}
         />
         <button type="button" className="post-act" onClick={() => file.current?.click()}>
-          <OminetIcon name="image" /> Photo
+          <OminetIcon name="image" /> Photo / Video
         </button>
         <button type="submit" className="btn btn-primary" disabled={busy || (!text.trim() && !photo)}>
-          {busy ? "Posting…" : "Post"}
+          {busy ? (photo && sent < 100 ? `Uploading ${sent}%` : "Posting…") : "Post"}
         </button>
       </div>
     </form>
@@ -97,6 +128,7 @@ function Content({ post }: { post: PostCard }) {
   return (
     <>
       {post.body && <p className="post-text">{post.body}</p>}
+      {post.video && <video className="post-photo" src={`/api/posts/${post.id}/photo`} controls playsInline preload="metadata" />}
       {post.photo && (
         // eslint-disable-next-line @next/next/no-img-element
         <img className="post-photo" src={`/api/posts/${post.id}/photo`} alt={post.body || `Picture from ${post.author.displayName}`} loading="lazy" />

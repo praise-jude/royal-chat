@@ -116,7 +116,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
 
   // Smooth video: cap each viewer's bitrate by how many are watching (the host uploads one copy per viewer), keep the frame rate steady.
   const tune = useCallback((pc: RTCPeerConnection, viewers: number) => {
-    const bitrate = Math.max(400_000, Math.min(1_800_000, Math.floor(4_000_000 / Math.max(1, viewers))));
+    const bitrate = Math.max(400_000, Math.min(1_000_000, Math.floor(3_000_000 / Math.max(1, viewers))));
     pc.getSenders().forEach((snd) => {
       if (snd.track?.kind !== "video") return;
       const p = snd.getParameters() as RTCRtpSendParameters & { degradationPreference?: string };
@@ -707,7 +707,7 @@ function Room({ id, host, onExit, onSwitch }: { id: string; host: boolean; onExi
     if (!host) return;
     return adaptVideo(
       () => [...pcs.current.entries()].filter(([k]) => !k.startsWith("guest:")).map(([, p]) => p),
-      (n) => Math.max(400_000, Math.min(1_800_000, Math.floor(4_000_000 / Math.max(1, n)))),
+      (n) => Math.max(400_000, Math.min(1_000_000, Math.floor(3_000_000 / Math.max(1, n)))),
     );
   }, [host]);
 

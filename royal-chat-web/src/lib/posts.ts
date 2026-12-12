@@ -1,5 +1,11 @@
 export type PostAuthor = { id: string; username: string; displayName: string; avatarV: number; verified: boolean };
-export type PostCard = { id: number; body: string; at: string; photo: boolean; author: PostAuthor };
+export type PostCard = { id: number; body: string; at: string; photo: boolean; video?: boolean; author: PostAuthor };
+
+// What a post can carry. The server enforces the same limits.
+export const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+export const VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime"];
+export const MAX_PHOTO = 8 * 1024 * 1024;
+export const MAX_VIDEO = 50 * 1024 * 1024;
 export type FeedPost = PostCard & {
   mine: boolean;
   hidden: boolean;

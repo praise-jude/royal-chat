@@ -20,18 +20,19 @@ export const postId = (s: string) => {
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 };
 
-type Card = { id: number; body: string; at: string; photo: boolean; author: { id: string; username: string; displayName: string; avatarV: number; verified: boolean } };
+type Card = { id: number; body: string; at: string; photo: boolean; video: boolean; author: { id: string; username: string; displayName: string; avatarV: number; verified: boolean } };
 
 const card = (r: Record<string, unknown>, p: string): Card => ({
   id: Number(r[`${p}id`]),
   body: r[`${p}body`] as string,
   at: r[`${p}at`] as string,
   photo: r[`${p}photo`] as boolean,
+  video: r[`${p}video`] as boolean,
   author: { id: r[`${p}user_id`] as string, username: r[`${p}username`] as string, displayName: r[`${p}display_name`] as string, avatarV: r[`${p}avatar_v`] as number, verified: r[`${p}verified`] as boolean },
 });
 
 const COLS = (p: string, u: string, as: string) =>
-  `${p}.id AS ${as}id, ${p}.body AS ${as}body, ${p}.created_at AS ${as}at, (${p}.photo_mime IS NOT NULL) AS ${as}photo, ${u}.id AS ${as}user_id, ${u}.username AS ${as}username, ${u}.display_name AS ${as}display_name, ${u}.avatar_v AS ${as}avatar_v, ${u}.verified AS ${as}verified`;
+  `${p}.id AS ${as}id, ${p}.body AS ${as}body, ${p}.created_at AS ${as}at, COALESCE(${p}.photo_mime LIKE 'image/%', false) AS ${as}photo, COALESCE(${p}.photo_mime LIKE 'video/%', false) AS ${as}video, ${u}.id AS ${as}user_id, ${u}.username AS ${as}username, ${u}.display_name AS ${as}display_name, ${u}.avatar_v AS ${as}avatar_v, ${u}.verified AS ${as}verified`;
 
 /** The feed (newest first, 20 at a time), or a single post when `only` is given. Counts skip blocked people's content. */
 export async function listPosts(viewer: string, opts: { before?: number | null; only?: number; author?: string | null } = {}) {
