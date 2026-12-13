@@ -14,9 +14,10 @@ const archivo = Archivo({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://www.royalmancloud.com"),
+  metadataBase: new URL("https://royalchat.royalmancloud.com"),
   title: "Royal Chat",
   description: "Messaging built for the world. Private, fast, and yours.",
+  openGraph: { siteName: "Royal Chat", images: ["/og.png"] },
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#070b24" };
