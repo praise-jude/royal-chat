@@ -58,5 +58,5 @@ export async function POST(req: Request) {
   }
   if (typeof res === "string") return fail(res, 409);
   if (ring.length) void notifyUsers(ring, title, `${me.displayName} is calling: group ${video ? "video" : "voice"} call. Tap to join.`, id, true).catch(() => {});
-  return json({ id, video: res.room.video, title: res.room.title, participants: publicParts(res.room), startedAt: res.room.startedAt, iceServers: await iceServers(), max: MAX_PEOPLE }, 201);
+  return json({ id, video: res.room.video, title: res.room.title, participants: publicParts(res.room), startedAt: res.room.startedAt, iceServers: await iceServers(res.room.video), max: MAX_PEOPLE }, 201);
 }

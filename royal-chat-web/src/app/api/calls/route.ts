@@ -22,7 +22,7 @@ export async function GET(req: Request) {
   const me = await getUser(req);
   if (!me) return fail("Not signed in.", 401);
   const c = currentCall(me.id);
-  return json({ call: c ? view(c, me.id) : null, iceServers: c ? await iceServers() : undefined });
+  return json({ call: c ? view(c, me.id) : null, iceServers: c ? await iceServers(c.video) : undefined });
 }
 
 // Start a call in a one-to-one chat. Body: { conversationId, video }
@@ -58,5 +58,5 @@ export async function POST(req: Request) {
     if (++rings > 8 || getCall(call.id, other.id)?.state !== "ringing") return clearInterval(again);
     void notifyUsers([other.id], me.displayName, ringText, convId, true);
   }, 4000);
-  return json({ id: call.id, iceServers: await iceServers() }, 201);
+  return json({ id: call.id, iceServers: await iceServers(call.video) }, 201);
 }

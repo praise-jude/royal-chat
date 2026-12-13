@@ -47,7 +47,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/lives/[id]">) {
     top: [...l.gifters.entries()].sort((a, b) => b[1].coins - a[1].coins).slice(0, 5).map(([id, g]) => ({ id, name: g.name, coins: g.coins })),
     startedAt: l.startedAt,
     chat: l.chat.filter((c) => c.n > after),
-    iceServers: after === 0 ? await iceServers() : undefined,
+    iceServers: after === 0 ? await iceServers(true) : undefined,
   });
 }
 

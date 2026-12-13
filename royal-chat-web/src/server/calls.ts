@@ -130,18 +130,23 @@ function ownRelay(): Ice[] {
   return [{ urls: [`turn:${host}:3478?transport=udp`, `turn:${host}:3478?transport=tcp`], username, credential }];
 }
 
-/** ICE servers for a call. Our own relay comes first; with Twilio set up we also hand out relay (TURN) logins so calls connect across phone networks and strict firewalls.
+/** ICE servers for a call. Voice uses our own relay first; video (calls, lives) uses Twilio's, which is closer to our members.
+ *  Both hand out relay (TURN) logins so calls connect across phone networks and strict firewalls.
  *  Answers instantly from the cache and renews it in the background, so starting or answering a call never waits on Twilio. */
-export async function iceServers(): Promise<Ice[]> {
+export async function iceServers(video = false): Promise<Ice[]> {
   const servers: Ice[] = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
-  servers.push(...ownRelay());
   const urls = process.env.TURN_URLS?.split(",").map((s) => s.trim()).filter(Boolean);
   if (urls?.length && process.env.TURN_USER && process.env.TURN_PASS) servers.push({ urls, username: process.env.TURN_USER, credential: process.env.TURN_PASS });
+  const twilio: Ice[] = [];
   if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN) {
     if (!iceCache.servers.length) await loadRelays();
     else if (Date.now() - iceCache.at > 6 * 3600_000) void loadRelays();
-    servers.push(...iceCache.servers);
+    twilio.push(...iceCache.servers);
   }
+  // For video with Twilio available, ours is the backup: offered over TCP only, which devices rank below Twilio's UDP.
+  const own = ownRelay();
+  servers.push(...(video && twilio.length ? own.map((o) => ({ ...o, urls: [o.urls].flat().filter((u) => u.endsWith("transport=tcp")) })) : own));
+  servers.push(...twilio);
   return servers;
 }
 
