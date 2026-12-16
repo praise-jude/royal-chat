@@ -50,7 +50,7 @@ export default function AboutPage() {
       <header className="about-top">
         <span className="about-brand">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.svg" alt="" width={36} height={36} /> Royal Chat
+          <img src="/logo.png" alt="" width={36} height={36} /> Royal Chat
         </span>
         <a className="btn btn-secondary" href="/welcome">Sign in</a>
       </header>

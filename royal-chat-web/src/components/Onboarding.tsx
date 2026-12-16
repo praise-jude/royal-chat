@@ -174,7 +174,7 @@ export default function Onboarding() {
       {step === "welcome" && (
         <div className="onboard-card center">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.svg" alt="" width={88} height={88} style={{ borderRadius: 24, boxShadow: "0 10px 40px rgba(111,134,255,.45)" }} />
+          <img src="/logo.png" alt="" width={88} height={88} style={{ borderRadius: 24, boxShadow: "0 10px 40px rgba(111,134,255,.45)" }} />
           <h1>Royal Chat</h1>
           <p className="text-muted">Messaging built for the world. Private, fast, and yours.</p>
           <button type="button" className="btn btn-primary block" onClick={() => go("phone")}>

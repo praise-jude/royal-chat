@@ -35,7 +35,7 @@ export default function DownloadApp() {
       <div className="onboard-card" style={{ maxWidth: 520, display: "grid", gap: 14 }}>
         <div style={{ textAlign: "center" }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.svg" alt="" width={72} height={72} style={{ borderRadius: 20, boxShadow: "0 10px 40px rgba(111,134,255,.45)" }} />
+          <img src="/logo.png" alt="" width={72} height={72} style={{ borderRadius: 20, boxShadow: "0 10px 40px rgba(111,134,255,.45)" }} />
           <h1 style={{ margin: "10px 0 2px" }}>Royal Chat for Android</h1>
           <p className="text-muted" style={{ margin: 0 }}>Chats, calls, lives and more. Free.</p>
         </div>
